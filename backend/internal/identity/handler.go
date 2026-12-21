@@ -1,0 +1,223 @@
+package identity
+
+import (
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
+)
+
+// Handler exposes the identity flows over HTTP.
+type Handler struct {
+	svc *Service
+	log *slog.Logger
+}
+
+// NewHandler returns the identity HTTP handler.
+func NewHandler(svc *Service, log *slog.Logger) *Handler { return &Handler{svc: svc, log: log} }
+
+// Routes mounts the auth endpoints.
+func (h *Handler) Routes(r chi.Router) {
+	r.Route("/v1/auth", func(r chi.Router) {
+		r.Post("/otp/request", h.otpRequest)
+		r.Post("/otp/verify", h.otpVerify)
+		r.Post("/signup", h.signup)
+		r.Post("/login", h.staffLogin)
+		r.Post("/totp/setup", h.totpSetup)
+		r.Post("/totp/confirm", h.totpConfirm)
+		r.Post("/totp/verify", h.totpVerify)
+		r.Post("/refresh", h.refresh)
+		r.Post("/logout", h.logout)
+	})
+	r.With(h.svc.verify.Middleware()).Get("/v1/me", h.me)
+}
+
+type otpRequestBody struct {
+	Phone string `json:"phone"`
+	App   string `json:"app"`
+}
+
+func (h *Handler) otpRequest(w http.ResponseWriter, r *http.Request) {
+	var b otpRequestBody
+	if !decode(w, r, &b) {
+		return
+	}
+	if err := h.svc.RequestOTP(r.Context(), b.Phone, b.App, clientIP(r)); err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (h *Handler) otpVerify(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Phone string `json:"phone"`
+		Code  string `json:"code"`
+		App   string `json:"app"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	res, err := h.svc.VerifyOTP(r.Context(), b.Phone, b.Code, b.App)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) signup(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		SignupToken string `json:"signup_token"`
+		FullName    string `json:"full_name"`
+		DateOfBirth string `json:"date_of_birth"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	t, err := h.svc.SignupCustomer(r.Context(), b.SignupToken, b.FullName, b.DateOfBirth)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, LoginResult{Status: "ok", Tokens: t})
+}
+
+func (h *Handler) staffLogin(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+		App      string `json:"app"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	res, err := h.svc.StaffLogin(r.Context(), b.Email, b.Password, b.App)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}
+
+type mfaBody struct {
+	MFAToken string `json:"mfa_token"`
+	Code     string `json:"code"`
+}
+
+func (h *Handler) totpSetup(w http.ResponseWriter, r *http.Request) {
+	var b mfaBody
+	if !decode(w, r, &b) {
+		return
+	}
+	e, err := h.svc.StartTOTPSetup(r.Context(), b.MFAToken)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.JSON(w, http.StatusOK, e)
+}
+
+func (h *Handler) totpConfirm(w http.ResponseWriter, r *http.Request) {
+	var b mfaBody
+	if !decode(w, r, &b) {
+		return
+	}
+	t, err := h.svc.ConfirmTOTPSetup(r.Context(), b.MFAToken, b.Code)
+	h.tokens(w, t, err)
+}
+
+func (h *Handler) totpVerify(w http.ResponseWriter, r *http.Request) {
+	var b mfaBody
+	if !decode(w, r, &b) {
+		return
+	}
+	t, err := h.svc.VerifyTOTP(r.Context(), b.MFAToken, b.Code)
+	h.tokens(w, t, err)
+}
+
+type refreshBody struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
+	var b refreshBody
+	if !decode(w, r, &b) {
+		return
+	}
+	t, err := h.svc.Refresh(r.Context(), b.RefreshToken)
+	h.tokens(w, t, err)
+}
+
+func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
+	var b refreshBody
+	if !decode(w, r, &b) {
+		return
+	}
+	if err := h.svc.Logout(r.Context(), b.RefreshToken); err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
+	c, _ := auth.FromContext(r.Context())
+	id, err := c.UserID()
+	if err != nil {
+		h.fail(w, errInvalidToken)
+		return
+	}
+	u, err := h.svc.Me(r.Context(), id)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, u)
+}
+
+func (h *Handler) tokens(w http.ResponseWriter, t *Tokens, err error) {
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.JSON(w, http.StatusOK, LoginResult{Status: "ok", Tokens: t})
+}
+
+func (h *Handler) fail(w http.ResponseWriter, err error) {
+	var e *Error
+	if errors.As(err, &e) {
+		httpx.Fail(w, e.Status, e.Code, e.Message)
+		return
+	}
+	h.log.Error("identity: request failed", "err", err)
+	httpx.Fail(w, http.StatusInternalServerError, "internal", "something went wrong")
+}
+
+// decode reads a small JSON body, rejecting unknown fields.
+func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "body must be valid JSON")
+		return false
+	}
+	return true
+}
+
+// clientIP uses RemoteAddr, which chi's RealIP middleware sets from the load
+// balancer's X-Forwarded-For header.
+func clientIP(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
+	}
+	return r.RemoteAddr
+}

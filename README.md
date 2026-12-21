@@ -10,6 +10,8 @@ See [docs/architecture.md](docs/architecture.md) for how the pieces fit.
 ```
 backend/            Go services (one module, one binary per service)
   cmd/catalog/      restaurant discovery and menus  (:8081)
+  cmd/identity/     logins and tokens                (:8082)
+  cmd/idctl/        create staff/admin/rider accounts, generate dev keys
   cmd/seed/         loads fake Kolkata restaurants
   db/migrations/    golang-migrate SQL migrations
   db/queries/       SQL for sqlc
@@ -26,11 +28,13 @@ Needs Docker, Go 1.26+, and (for apps later) Node 20+ with pnpm.
 ```sh
 cp .env.example .env
 make tools          # sqlc + migrate, once
+make keys           # dev secrets into .env, once
 make up             # Postgres/PostGIS, Redis, Kafka
 make migrate        # create tables
 make seed           # 12 fake Kolkata restaurants with menus
 make test           # unit + integration tests
-REDIS_URL=redis://localhost:6379/0 make run-catalog
+make run-catalog    # :8081
+make run-identity   # :8082, prints OTPs to its log in dev
 ```
 
 Try it:
@@ -42,6 +46,20 @@ curl "localhost:8081/v1/restaurants?lat=22.5535&lng=88.3520&radius_m=4000"
 curl "localhost:8081/v1/restaurants?lat=22.5535&lng=88.3520&q=biryani"
 # One restaurant with its full menu (cached)
 curl "localhost:8081/v1/restaurants/<id>"
+```
+
+### Log in (identity)
+
+```sh
+# Customer: OTP, then sign up if the number is new
+curl -XPOST localhost:8082/v1/auth/otp/request -d '{"phone":"9830012345","app":"customer"}'
+curl -XPOST localhost:8082/v1/auth/otp/verify  -d '{"phone":"9830012345","code":"<from log>","app":"customer"}'
+curl -XPOST localhost:8082/v1/auth/signup      -d '{"signup_token":"...","full_name":"Priya Sen","date_of_birth":"1995-08-15"}'
+
+# Staff: create an account, then email + password + authenticator app
+IDCTL_PASSWORD='a long password' go run ./backend/cmd/idctl create-staff -email admin@example.com -name Admin -role admin
+curl -XPOST localhost:8082/v1/auth/login -d '{"email":"admin@example.com","password":"a long password","app":"admin"}'
+# -> totp_setup_required: POST /v1/auth/totp/setup, scan otpauth_url, POST /v1/auth/totp/confirm
 ```
 
 ## API conventions

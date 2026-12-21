@@ -1,7 +1,10 @@
+-include .env
+export
+
 DATABASE_URL ?= postgres://delivery:delivery@localhost:5432/delivery?sslmode=disable
 MIGRATE := migrate -path backend/db/migrations -database "$(DATABASE_URL)"
 
-.PHONY: up down tools migrate migrate-down seed sqlc test vet run-catalog
+.PHONY: up down tools keys migrate migrate-down seed sqlc test vet run-catalog run-identity
 
 up:            ## Start Postgres/PostGIS, Redis and Kafka
 	docker compose up -d --wait
@@ -12,6 +15,9 @@ down:          ## Stop local infrastructure
 tools:         ## Install Go dev tools (sqlc, migrate)
 	go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.29.0
 	go install -tags postgres github.com/golang-migrate/migrate/v4/cmd/migrate@v4.18.3
+
+keys:          ## Append fresh dev secrets (JWT key, encryption key, OTP pepper) to .env
+	cd backend && go run ./cmd/idctl keygen >> ../.env
 
 migrate:       ## Apply all migrations
 	$(MIGRATE) up
@@ -33,3 +39,6 @@ test:          ## Run Go tests (integration tests need `make up migrate`)
 
 run-catalog:   ## Run the catalog service on :8081
 	cd backend && DATABASE_URL="$(DATABASE_URL)" go run ./cmd/catalog
+
+run-identity:  ## Run the identity service on :8082 (needs `make keys` once)
+	cd backend && go run ./cmd/identity
