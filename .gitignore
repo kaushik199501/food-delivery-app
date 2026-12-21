@@ -1,0 +1,11 @@
+node_modules/
+.turbo/
+dist/
+.next/
+.expo/
+.env
+.env.*.local
+*.log
+coverage/
+backend/bin/
+.DS_Store

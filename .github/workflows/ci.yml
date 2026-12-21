@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4-alpine
+        env:
+          POSTGRES_USER: delivery
+          POSTGRES_PASSWORD: delivery
+          POSTGRES_DB: delivery
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U delivery -d delivery"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://delivery:delivery@localhost:5432/delivery?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Install tools
+        run: make tools
+      - name: Generated code is up to date
+        run: cd backend && sqlc diff
+      - name: gofmt
+        run: test -z "$(gofmt -l backend)"
+      - name: Vet
+        run: make vet
+      - name: Migrate up, down, up
+        run: make migrate && make migrate-down && make migrate
+      - name: Test
+        run: make test
