@@ -48,3 +48,35 @@ type CatalogRestaurant struct {
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
+
+type IdentityRefreshToken struct {
+	ID        uuid.UUID          `json:"id"`
+	UserID    uuid.UUID          `json:"user_id"`
+	FamilyID  uuid.UUID          `json:"family_id"`
+	TokenHash []byte             `json:"token_hash"`
+	App       string             `json:"app"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt pgtype.Timestamptz `json:"revoked_at"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type IdentityUser struct {
+	ID            uuid.UUID          `json:"id"`
+	Phone         pgtype.Text        `json:"phone"`
+	Email         pgtype.Text        `json:"email"`
+	PasswordHash  pgtype.Text        `json:"password_hash"`
+	TotpSecretEnc []byte             `json:"totp_secret_enc"`
+	TotpEnabled   bool               `json:"totp_enabled"`
+	FullName      string             `json:"full_name"`
+	DateOfBirth   pgtype.Date        `json:"date_of_birth"`
+	Status        string             `json:"status"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+type IdentityUserRole struct {
+	UserID    uuid.UUID          `json:"user_id"`
+	Role      string             `json:"role"`
+	ScopeID   pgtype.UUID        `json:"scope_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}

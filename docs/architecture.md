@@ -4,8 +4,8 @@
 
 | Service    | Owns (Postgres schema) | Status       |
 |------------|------------------------|--------------|
-| catalog    | `catalog`: restaurants, menus | this PR |
-| identity   | `identity`: users, OTP, roles, sessions | planned |
+| catalog    | `catalog`: restaurants, menus | done |
+| identity   | `identity`: users, roles, refresh tokens (OTPs and rate limits in Redis) | done |
 | order      | `orders`: carts, orders, status history | planned |
 | dispatch   | `dispatch`: riders, offers, assignments | planned |
 | ledger     | `ledger`: double-entry accounts and postings, paise | planned |
@@ -34,3 +34,18 @@ PostGIS 16, Redis 7, Kafka 3.9 (single-node KRaft).
 
 Customer and rider apps in React Native (Expo, Android first); restaurant
 dashboard and admin in Next.js. Added in follow-up PRs.
+
+## Auth
+
+- Customers and riders: phone OTP (6 digits, 5 min, 5 tries, 30 s resend, 5 per hour per
+  number, 30 per hour per IP). New customers give name and date of birth; under-18s are
+  refused. Riders can't self-register; they are created with `idctl create-rider`.
+- Restaurant and admin users: email + password (argon2id, 12+ chars) + mandatory TOTP.
+  5 failed logins lock the email for 15 minutes. TOTP secrets are AES-GCM encrypted at rest.
+- Access token: Ed25519-signed JWT, 15 min, carries roles (`restaurant_owner` etc. scoped to
+  a restaurant ID). Other services verify it with `AUTH_JWT_PUBLIC_KEY` and
+  `auth.Verifier.Middleware(roles...)`; they never call identity per request.
+- Refresh token: opaque, 30 days, stored hashed, rotated on every use. Reusing an old one
+  revokes every token from that login.
+- SMS provider is not chosen yet: OTPs go to the service log in dev, and the service
+  refuses to start with `APP_ENV=production` until a provider is wired in.
