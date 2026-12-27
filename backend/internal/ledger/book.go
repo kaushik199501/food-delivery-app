@@ -26,12 +26,14 @@ type OrderEvent struct {
 	TipPaise         int64      `json:"tip_paise"`
 	DiscountPaise    int64      `json:"discount_paise"`
 	// Added in #21 (0 on older events).
-	SmallCartFeePaise       int64  `json:"small_cart_fee_paise"`
-	SurgeFeePaise           int64  `json:"surge_fee_paise"`
-	RestaurantDiscountPaise int64  `json:"restaurant_discount_paise"`
-	TotalPaise              int64  `json:"total_paise"`
-	PaymentMethod           string `json:"payment_method"`
-	PaymentStatus           string `json:"payment_status"`
+	SmallCartFeePaise       int64 `json:"small_cart_fee_paise"`
+	SurgeFeePaise           int64 `json:"surge_fee_paise"`
+	RestaurantDiscountPaise int64 `json:"restaurant_discount_paise"`
+	// Added in #22: where a refund went, "source" or "wallet".
+	RefundTo      string `json:"refund_to"`
+	TotalPaise    int64  `json:"total_paise"`
+	PaymentMethod string `json:"payment_method"`
+	PaymentStatus string `json:"payment_status"`
 }
 
 // DecodeOrderEvent parses a Kafka message from the orders service.
@@ -78,7 +80,7 @@ func (s *Service) HandleMessage(ctx context.Context, topic string, value []byte)
 // replay: each entry kind is written at most once per order.
 func (s *Service) HandleOrderEvent(ctx context.Context, e OrderEvent) error {
 	switch {
-	case e.Status == "placed" && e.PaymentMethod == "online" && e.PaymentStatus == "paid":
+	case e.Status == "placed" && (e.PaymentMethod == "online" || e.PaymentMethod == "wallet") && e.PaymentStatus == "paid":
 		_, err := s.Post(ctx, KindPaymentCaptured, e.OrderID, "Online payment for "+e.Code, s.capture(e))
 		return err
 	case e.Status == "delivered":
@@ -104,17 +106,27 @@ func (s *Service) HandleOrderEvent(ctx context.Context, e OrderEvent) error {
 		})
 		return err
 	case (e.Status == "cancelled" || e.Status == "rejected") && e.PaymentStatus == "refunded":
+		to := accGateway // back to the card/UPI it came from
+		if e.RefundTo == "wallet" || e.PaymentMethod == "wallet" {
+			to = accWallet(e.CustomerID)
+		}
 		_, err := s.Post(ctx, KindRefund, e.OrderID, "Refund for "+e.Code, []Line{
 			dr(accPrepaid(e.CustomerID), e.TotalPaise),
-			cr(accGateway, e.TotalPaise),
+			cr(to, e.TotalPaise),
 		})
 		return err
 	}
 	return nil
 }
 
+// capture books money paid before delivery: from the gateway, or out of
+// the customer's wallet.
 func (s *Service) capture(e OrderEvent) []Line {
-	return []Line{dr(accGateway, e.TotalPaise), cr(accPrepaid(e.CustomerID), e.TotalPaise)}
+	from := accGateway
+	if e.PaymentMethod == "wallet" {
+		from = accWallet(e.CustomerID)
+	}
+	return []Line{dr(from, e.TotalPaise), cr(accPrepaid(e.CustomerID), e.TotalPaise)}
 }
 
 // Split is how a delivered order's money divides. Exported for tests and

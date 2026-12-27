@@ -176,6 +176,46 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   per restaurant plus the ones good everywhere), cached a minute in the service and dropped on
   every admin edit. The app's **Offers** chip filters the loaded list on the phone with it.
 
+### Payments, refunds and the wallet (#22)
+
+- **Gateway behind an interface** (`internal/payments/provider.go`: create order, look up, refund,
+  list captured for a day, parse a signed webhook). The only one built is `sim`, a test gateway
+  with its own tables and checkout page (`/v1/payments/sim/{id}`: UPI, card, net banking, wallet
+  apps, plus a "make this payment fail" button). A real gateway (Razorpay, Cashfree…) is one more
+  file that implements the interface; nothing else changes. Production refuses `sim` unless
+  `PAYMENTS_ALLOW_SIM=1`.
+- **Pay after placing.** An online order is saved as `awaiting_payment` (restaurants can't see
+  it) with `payment_expires_at` 15 minutes ahead and no outbox event. `POST /v1/orders/{id}/pay`
+  opens a fresh attempt (`payments.payments`, one row per attempt) and returns the checkout URL;
+  the app opens it in an in-app browser and, when it closes, calls `/payment-check`, which asks
+  the gateway directly in case the webhook is late. The customer can also switch to cash
+  (`/pay-cash`) or cancel. A job every 20 s looks up and then cancels unpaid orders past expiry.
+- **Webhook** `POST /v1/payments/webhook/{provider}` (no token; HMAC signature, 401 if wrong).
+  Capture locks the attempt row and, in the same transaction, moves the order to `placed`
+  (`placed_at` = now, so the restaurant's clock starts at payment) and writes the outbox
+  `order.placed` event. Replays are no-ops. Money that arrives for an order that is no longer
+  waiting (expired or already paid by another attempt) is refunded to source automatically.
+- **Refunds** (`payments.refunds`, one per order): cancelling a paid order refunds it in the same
+  transaction as the status change. The customer picks the destination: **wallet** (credited at
+  once) or **source** (row stays `pending`; a worker sends it to the gateway every 30 s or right
+  after commit, backing off, and marks it `failed` after 10 tries for a person to look at).
+  Wallet-paid orders always go back to the wallet.
+- **Wallet** (`payments.wallets` + `wallet_txns`, balance and history in paise): the row is locked
+  for every change, `balance_after` is stored per line, and a refund or order payment can be
+  written only once per order (unique index). Paying with the wallet happens inside the order
+  transaction (409 `wallet_low` if it doesn't cover the total); the quote returns
+  `wallet_balance_paise` so the cart offers it only when it does.
+- **Daily reconciliation** (`payments.recon_runs`, `recon_items`): after 02:00 Kolkata time one
+  instance (advisory lock) compares yesterday's captured payments with the gateway's list by
+  payment id and records `missing_at_gateway`, `missing_here` and `amount_differs`. Admins see it
+  under **Payments → Daily check** and can re-run any day.
+- **Ledger:** wallet payments book `Dr customer wallet` instead of the gateway; refunds credit
+  the gateway or the customer's wallet (`customer:{id}:wallet`, a liability).
+- Settings: `PAYMENTS_PROVIDER` (default `sim`), `PAYMENTS_WEBHOOK_SECRET` (required in
+  production), `PAYMENTS_PUBLIC_URL` (base of checkout links; empty = paths the app resolves
+  against the orders URL), `PAYMENTS_RETURN_SCHEMES` (app link schemes the payment page may send
+  the customer back to; default `fdcustomer,exp,exps`), `PAYMENTS_ALLOW_SIM`.
+
 ### Running it all (#14)
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`
@@ -251,8 +291,9 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   "Cart pricing and coupons (#21)" above.
 - Placing is idempotent: the app sends an `idempotency_key`; a retry returns the same order.
 - Status flow and who may move it are one table in `internal/orders/states.go`
-  (placed, accepted, ready, picked_up, delivered; exits rejected and cancelled). Customers can
-  cancel only before the restaurant accepts.
+  ([awaiting_payment,] placed, accepted, ready, picked_up, delivered; exits rejected and
+  cancelled). Customers can cancel only before the restaurant accepts; see "Payments" above for
+  `awaiting_payment`.
 - Two 4-digit OTPs per order: the rider shows the pickup OTP to the restaurant at handover,
   and the customer gives the delivery OTP to the rider at the door. Each party's view of
   an order leaves out what it shouldn't see (restaurants never get the address).
@@ -321,10 +362,10 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
 
   | Event | Entry | Postings |
   |---|---|---|
-  | `placed`, online and paid | `payment_captured` | Dr gateway, Cr customer prepaid (total) |
+  | `placed`, online or wallet, paid | `payment_captured` | Dr gateway (online) or customer wallet (wallet), Cr customer prepaid (total) |
   | `delivered` | `order_delivered` | Dr customer prepaid (online) or rider cash (COD) for the total, Dr discounts (the platform-funded part); Cr restaurant payable (food less the restaurant-funded discount, minus commission and its GST), commission, GST collected (order GST + GST on commission), delivery fees (+ surge), platform fees (+ small-cart fee), rider payable (tip) |
   | `delivered` | `rider_payout` | Dr rider payouts, Cr rider payable (trip pay from dispatch's internal `GET /internal/v1/trips/{id}`) |
-  | `cancelled`/`rejected`, refunded | `refund` | Dr customer prepaid, Cr gateway |
+  | `cancelled`/`rejected`, refunded | `refund` | Dr customer prepaid, Cr gateway (refund to source) or customer wallet (refund to wallet, or a wallet-paid order) |
 
 - Commission: 20% of items plus 18% GST on it (`ledger.Rules`; per-restaurant contracts in #18).
   The order event carries the full bill so the ledger never calls orders.

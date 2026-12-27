@@ -300,3 +300,39 @@ func TestCouponAndExtraFees(t *testing.T) {
 		t.Fatalf("want ErrBadEvent, got %v", err)
 	}
 }
+
+// #22: refund to the wallet, then the next order paid from it.
+func TestWalletRefundAndPayment(t *testing.T) {
+	s, trips, _ := setup(t)
+	ctx := context.Background()
+	first := order("online", trips.rider)
+	first.Status = "placed"
+	if err := s.HandleOrderEvent(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	first.Status, first.PaymentStatus, first.RefundTo = "cancelled", "refunded", "wallet"
+	if err := s.HandleOrderEvent(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	wallet := accWallet(first.CustomerID).Code
+	if got := balance(t, s, wallet); got != first.TotalPaise { // we owe it to the customer
+		t.Fatalf("wallet after refund = %d", got)
+	}
+	if got := balance(t, s, accGateway.Code); got != first.TotalPaise {
+		t.Fatalf("gateway keeps the money: %d", got)
+	}
+
+	second := order("wallet", trips.rider)
+	second.CustomerID = first.CustomerID
+	second.Status = "placed"
+	if err := s.HandleOrderEvent(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	if got := balance(t, s, wallet); got != 0 {
+		t.Fatalf("wallet after paying from it = %d", got)
+	}
+	if got := balance(t, s, accPrepaid(first.CustomerID).Code); got != second.TotalPaise {
+		t.Fatalf("prepaid = %d", got)
+	}
+	trial(t, s)
+}

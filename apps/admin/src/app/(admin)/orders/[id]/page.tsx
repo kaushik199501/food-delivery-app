@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { ErrorNote, Pill, rupees, when } from "@/components/ui";
+import { payLabel } from "@/lib/payments";
 
 export default function OrderShow() {
   const { id } = useParams<{ id: string }>();
@@ -80,7 +81,8 @@ export default function OrderShow() {
             </tbody>
           </table>
           <p className="muted">
-            {o.payment_method === "cod" ? "Cash on delivery" : "Paid online"} · payment {o.payment_status}
+            {payLabel(o)}
+            {o.status === "awaiting_payment" && o.payment_expires_at ? ` · cancelled at ${when(o.payment_expires_at)} if still unpaid` : ""}
           </p>
         </section>
         <section className="panel">

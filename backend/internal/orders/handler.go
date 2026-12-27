@@ -35,6 +35,9 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/orders", h.listMine)
 		r.Get("/v1/offers", h.badges)
 		r.Post("/v1/orders/{id}/cancel", h.change(StatusCancelled))
+		r.Post("/v1/orders/{id}/pay", h.payOrder)
+		r.Post("/v1/orders/{id}/pay-cash", h.payCash)
+		r.Post("/v1/orders/{id}/payment-check", h.paymentCheck)
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware())
@@ -167,6 +170,57 @@ func (h *Handler) putPricing(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, out)
 }
 
+func customerID(r *http.Request) uuid.UUID {
+	c, _ := auth.FromContext(r.Context())
+	uid, _ := c.UserID()
+	return uid
+}
+
+func (h *Handler) payOrder(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var b struct {
+		ReturnURL string `json:"return_url"`
+	}
+	if r.ContentLength != 0 && !decode(w, r, &b) {
+		return
+	}
+	link, err := h.svc.Pay(r.Context(), customerID(r), id, b.ReturnURL)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, link)
+}
+
+func (h *Handler) payCash(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	o, err := h.svc.PayCash(r.Context(), customerID(r), id)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, o)
+}
+
+func (h *Handler) paymentCheck(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	o, err := h.svc.CheckPayment(r.Context(), customerID(r), id)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, o)
+}
+
 func (h *Handler) badges(w http.ResponseWriter, r *http.Request) {
 	b, err := h.svc.Badges(r.Context())
 	if err != nil {
@@ -258,6 +312,7 @@ func (h *Handler) riderTrips(w http.ResponseWriter, r *http.Request) {
 }
 
 type changeBody struct {
+	RefundTo    string `json:"refund_to"`
 	PrepMinutes int    `json:"prep_minutes"`
 	Reason      string `json:"reason"`
 	OTP         string `json:"otp"`
@@ -274,7 +329,7 @@ func (h *Handler) change(to string) http.HandlerFunc {
 			return
 		}
 		c, _ := auth.FromContext(r.Context())
-		o, err := h.svc.Transition(r.Context(), c, id, Change{To: to, PrepMinutes: b.PrepMinutes, Reason: b.Reason, OTP: b.OTP})
+		o, err := h.svc.Transition(r.Context(), c, id, Change{To: to, PrepMinutes: b.PrepMinutes, Reason: b.Reason, OTP: b.OTP, RefundTo: b.RefundTo})
 		if err != nil {
 			h.fail(w, err)
 			return

@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/kaushik199501/food-delivery-app/backend/internal/payments"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
@@ -65,6 +66,8 @@ func uuidOr(id *uuid.UUID) uuid.UUID {
 
 type fixture struct {
 	svc        *Service
+	pay        *payments.Service
+	sim        *payments.Sim
 	cat        *fakeCatalog
 	restaurant uuid.UUID
 	biryani    uuid.UUID
@@ -94,7 +97,8 @@ func setup(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(ctx, `TRUNCATE orders.orders, orders.outbox, orders.coupons CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE orders.orders, orders.outbox, orders.coupons, payments.payments, payments.refunds,
+		payments.wallets, payments.wallet_txns, payments.sim_gateway, payments.recon_runs CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	f := &fixture{restaurant: uuid.New(), biryani: uuid.New(), kebab: uuid.New()}
@@ -107,7 +111,10 @@ func setup(t *testing.T) *fixture {
 			f.kebab:   {Name: "Reshmi Kebab", PricePaise: 26000, Available: true},
 		},
 	}
-	f.svc = NewService(pool, f.cat, DefaultPricing(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	f.sim = payments.NewSim(pool, "", "test-webhook-secret")
+	f.pay = payments.NewService(pool, f.sim, []string{"fdcustomer"}, log)
+	f.svc = NewService(pool, f.cat, DefaultPricing(), f.pay, log)
 	f.customer = claims("customer", auth.Role{Name: auth.RoleCustomer})
 	f.other = claims("customer", auth.Role{Name: auth.RoleCustomer})
 	rid := f.restaurant
@@ -238,28 +245,6 @@ func TestOrderLifecycle(t *testing.T) {
 	mine, err := f.svc.ListMine(ctx, cid, nil)
 	if err != nil || len(mine) != 1 || len(mine[0].Items) != 2 {
 		t.Fatalf("history list wrong: %+v %v", mine, err)
-	}
-}
-
-func TestCancelBeforeAcceptRefundsOnline(t *testing.T) {
-	f := setup(t)
-	ctx := context.Background()
-	cid, _ := f.customer.UserID()
-	o, err := f.svc.Place(ctx, cid, PlaceRequest{Cart: f.cart(), PaymentMethod: "online", IdempotencyKey: "key-cancel-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if o.PaymentStatus != "paid" {
-		t.Fatalf("online order should be paid, got %s", o.PaymentStatus)
-	}
-	_, err = f.svc.Transition(ctx, f.customer, o.ID, Change{To: StatusCancelled})
-	wantErr(t, err, "invalid_request") // reason required
-	c, err := f.svc.Transition(ctx, f.customer, o.ID, Change{To: StatusCancelled, Reason: "ordered by mistake"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Status != StatusCancelled || c.PaymentStatus != "refunded" || c.CancelReason != "ordered by mistake" {
-		t.Fatalf("cancel wrong: %+v", c)
 	}
 }
 

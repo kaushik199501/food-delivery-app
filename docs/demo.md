@@ -2,7 +2,7 @@
 
 Everything runs on your computer with Docker. Phones (customer and rider apps) talk to it over
 your Wi-Fi. Outside services that aren't signed up yet are simulated: SMS codes are printed
-in the log instead of sent, payments are cash on delivery, maps use straight-line distance.
+in the log instead of sent, online payments go through a test payment page (no real money), maps use straight-line distance.
 
 ## 1. Start it (about 3 minutes the first time)
 
@@ -121,6 +121,14 @@ the rider app on another. Admin on a second browser tab.
     on with "Rain": the next bill has a "Rain fee" line. Switch it off again. In admin **Coupons**
     make a private code and type it in the cart. After the order, the restaurant's card says
     "Your offer THAKUR20: ₹… off", and admin **Orders** shows who paid for the discount.
+15. **Paying online.** In the cart leave **UPI, cards, net banking** selected and tap **Pay ₹…**.
+    The test payment page opens: pick UPI and tap **Pay**. Back in the app the order is waiting for
+    the restaurant as usual. Order again and tap **Make this payment fail**: the order screen says
+    no money was taken, counts down the 15 minutes left, and offers **Pay ₹… now** and **Pay cash
+    on delivery instead**. Pay, then cancel before the restaurant accepts and choose **Wallet
+    (instant)**: the money is in **Your orders → Wallet** at once, and the next cart offers
+    **Wallet (₹…)** as a way to pay. In admin **Payments** see each attempt, the refund, and under
+    **Daily check** tap **Check this day now** for today: every payment matches the gateway.
 
 ## When something goes wrong
 

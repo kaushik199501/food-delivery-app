@@ -6,8 +6,9 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { Empty, ErrorNote, Pager, Pill, rupees, when } from "@/components/ui";
+import { payLabel } from "@/lib/payments";
 
-const STATUSES = ["placed", "accepted", "ready", "picked_up", "delivered", "rejected", "cancelled"];
+const STATUSES = ["awaiting_payment", "placed", "accepted", "ready", "picked_up", "delivered", "rejected", "cancelled"];
 
 export default function OrdersList() {
   const { tableQuery, currentPage, setCurrentPage, pageCount, setFilters } = useTable<Order>({
@@ -87,7 +88,7 @@ export default function OrdersList() {
               </td>
               <td className="num">{rupees(o.bill.total_paise)}</td>
               <td>
-                {o.payment_method === "cod" ? "Cash" : "Online"} · {o.payment_status}
+                {payLabel(o)}
               </td>
               <td>{when(o.placed_at)}</td>
             </tr>

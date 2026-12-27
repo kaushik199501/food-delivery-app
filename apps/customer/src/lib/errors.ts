@@ -32,6 +32,12 @@ export function errorKey(body: unknown): MessageKey {
       return "cart.itemUnavailable";
     case "coupon_invalid":
       return "cart.couponInvalid";
+    case "wallet_low":
+      return "cart.walletLow";
+    case "payment_expired":
+      return "order.paymentExpired";
+    case "not_awaiting_payment":
+      return "order.alreadyPaid";
     default:
       return "common.error";
   }

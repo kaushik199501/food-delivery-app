@@ -3,15 +3,20 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/orders"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/payments"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/config"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
@@ -27,6 +32,32 @@ func main() {
 	if err := run(log); err != nil {
 		log.Error("exit", "err", err)
 		os.Exit(1)
+	}
+}
+
+// newPayments picks the payment gateway. Only the simulated one exists
+// until a real gateway is chosen; it is refused in production unless
+// PAYMENTS_ALLOW_SIM=1 says the environment is a test.
+func newPayments(pool *pgxpool.Pool, log *slog.Logger) (*payments.Service, error) {
+	prod := config.Env("APP_ENV", "dev") == "production"
+	secret := config.Env("PAYMENTS_WEBHOOK_SECRET", "")
+	if secret == "" {
+		if prod {
+			return nil, errors.New("PAYMENTS_WEBHOOK_SECRET is required in production")
+		}
+		secret = "dev-only-webhook-secret"
+	}
+	switch p := config.Env("PAYMENTS_PROVIDER", "sim"); p {
+	case "sim":
+		if prod && config.Env("PAYMENTS_ALLOW_SIM", "") != "1" {
+			return nil, errors.New("the simulated gateway takes no real money; set PAYMENTS_ALLOW_SIM=1 to use it in production for testing")
+		}
+		log.Warn("payments: using the simulated gateway (no real money)")
+		sim := payments.NewSim(pool, config.Env("PAYMENTS_PUBLIC_URL", ""), secret)
+		schemes := strings.Split(config.Env("PAYMENTS_RETURN_SCHEMES", "fdcustomer,exp,exps"), ",")
+		return payments.NewService(pool, sim, schemes, log), nil
+	default:
+		return nil, fmt.Errorf("unknown PAYMENTS_PROVIDER %q", p)
 	}
 }
 
@@ -60,7 +91,13 @@ func run(log *slog.Logger) error {
 
 	internalKey := config.Env("INTERNAL_API_KEY", "")
 	catalog := &orders.HTTPCatalog{BaseURL: config.Env("CATALOG_INTERNAL_URL", "http://localhost:8081"), InternalKey: internalKey}
-	svc := orders.NewService(pool, catalog, orders.DefaultPricing(), log)
+	pay, err := newPayments(pool, log)
+	if err != nil {
+		return err
+	}
+	svc := orders.NewService(pool, catalog, orders.DefaultPricing(), pay, log)
+	go pay.Run(ctx)
+	go svc.RunPaymentExpiry(ctx)
 
 	producer, err := events.NewProducer(config.Env("KAFKA_BROKERS", "localhost:9092"))
 	if err != nil {
@@ -80,6 +117,7 @@ func run(log *slog.Logger) error {
 	})
 	h := orders.NewHandler(svc, verifier, log)
 	h.Routes(r)
+	payments.NewHandler(pay, verifier, log).Routes(r)
 	r.Group(func(r chi.Router) {
 		r.Use(auth.InternalOnly(internalKey))
 		h.InternalRoutes(r)

@@ -85,8 +85,111 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cancel before the restaurant accepts (customer) */
+        /** Cancel before the restaurant accepts (customer). A paid order is refunded to source or wallet. */
         post: operations["cancelOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orders/{id}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open a payment for an order awaiting one (customer). Each call is a fresh attempt. */
+        post: operations["payOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orders/{id}/pay-cash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Switch an order awaiting payment to cash on delivery (customer) */
+        post: operations["payOrderCash"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orders/{id}/payment-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the gateway about this order's payment now and return the order (customer) */
+        post: operations["checkOrderPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/wallet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Wallet balance and the last 30 lines of history (customer) */
+        get: operations["getWallet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payments/webhook/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gateway webhook (signed; no token) */
+        post: operations["paymentWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payments/sim/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Test gateway's payment page (HTML; only with PAYMENTS_PROVIDER=sim) */
+        get: operations["simCheckoutPage"];
+        put?: never;
+        /** Pay or fail on the test page (form post); redirects to the app */
+        post: operations["simCheckoutPay"];
         delete?: never;
         options?: never;
         head?: never;
@@ -279,6 +382,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Payment attempts, newest first (admin) */
+        get: operations["adminListPayments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Refunds, newest first (admin) */
+        get: operations["adminListRefunds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/payments/recon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The last 60 reconciled days (admin) */
+        get: operations["adminReconRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/payments/recon/{day}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description YYYY-MM-DD, Kolkata */
+                day: string;
+            };
+            cookie?: never;
+        };
+        /** One day's reconciliation with its mismatches (admin) */
+        get: operations["adminReconDay"];
+        put?: never;
+        /** Reconcile a day now (runs by itself every night after 02:00) (admin) */
+        post: operations["adminReconRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -294,7 +469,7 @@ export interface components {
             };
         };
         /** @enum {string} */
-        OrderStatus: "placed" | "accepted" | "ready" | "picked_up" | "delivered" | "rejected" | "cancelled";
+        OrderStatus: "awaiting_payment" | "placed" | "accepted" | "ready" | "picked_up" | "delivered" | "rejected" | "cancelled";
         Address: {
             text: string;
             lat: number;
@@ -323,7 +498,7 @@ export interface components {
         };
         PlaceRequest: components["schemas"]["Cart"] & {
             /** @enum {string} */
-            payment_method: "cod" | "online";
+            payment_method: "cod" | "online" | "wallet";
             delivery_note?: string;
             idempotency_key: string;
         };
@@ -363,6 +538,81 @@ export interface components {
         };
         /** @enum {string} */
         SurgeReason: "rain" | "demand" | "late_night";
+        WalletTxn: {
+            id: number;
+            /** @description + in, - out */
+            amount_paise: number;
+            /** @enum {string} */
+            kind: "refund" | "order_payment" | "adjustment";
+            /** Format: uuid */
+            order_id?: string;
+            note: string;
+            balance_after_paise: number;
+            /** Format: date-time */
+            at: string;
+        };
+        Wallet: {
+            balance_paise: number;
+            txns: components["schemas"]["WalletTxn"][];
+        };
+        Payment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            order_id: string;
+            amount_paise: number;
+            provider: string;
+            provider_payment_id?: string;
+            /** @enum {string} */
+            method: "" | "upi" | "card" | "netbanking" | "wallet_app";
+            /** @enum {string} */
+            status: "created" | "captured" | "failed";
+            failure_reason?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            captured_at?: string;
+        };
+        Refund: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            order_id: string;
+            amount_paise: number;
+            /** @enum {string} */
+            destination: "source" | "wallet";
+            /** @enum {string} */
+            status: "pending" | "processed" | "failed";
+            reason: string;
+            attempts: number;
+            last_error?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            processed_at?: string;
+        };
+        ReconItem: {
+            /** @enum {string} */
+            kind: "missing_at_gateway" | "missing_here" | "amount_differs";
+            provider_payment_id: string;
+            /** Format: uuid */
+            order_id?: string;
+            ours_paise?: number;
+            theirs_paise?: number;
+        };
+        ReconRun: {
+            /** Format: date */
+            day: string;
+            /** Format: date-time */
+            ran_at: string;
+            ours_count: number;
+            ours_paise: number;
+            theirs_count: number;
+            theirs_paise: number;
+            matched: number;
+            mismatches: number;
+            items?: components["schemas"]["ReconItem"][];
+        };
         /** @enum {string} */
         CouponKind: "percent" | "flat" | "free_delivery";
         /** @enum {string} */
@@ -470,6 +720,8 @@ export interface components {
             bill: components["schemas"]["Bill"];
             eta_minutes: number;
             coupon?: components["schemas"]["CouponResult"];
+            /** @description Offer 'pay from wallet' when it covers the total */
+            wallet_balance_paise: number;
             offers: components["schemas"]["Offer"][];
         };
         StatusEvent: {
@@ -495,9 +747,16 @@ export interface components {
             items: components["schemas"]["Line"][];
             bill: components["schemas"]["Bill"];
             /** @enum {string} */
-            payment_method: "cod" | "online";
+            payment_method: "cod" | "online" | "wallet";
             /** @enum {string} */
             payment_status: "pending" | "paid" | "refunded";
+            /**
+             * Format: date-time
+             * @description awaiting_payment: pay by then
+             */
+            payment_expires_at?: string;
+            /** @enum {string} */
+            refund_to?: "source" | "wallet";
             delivery_address?: string;
             delivery_lat?: number;
             delivery_lng?: number;
@@ -729,10 +988,188 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: components["requestBodies"]["Reason"];
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                    /**
+                     * @description Default source (3-5 working days); wallet is instant
+                     * @enum {string}
+                     */
+                    refund_to?: "source" | "wallet";
+                };
+            };
+        };
         responses: {
             200: components["responses"]["Order"];
             409: components["responses"]["Error"];
+        };
+    };
+    payOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description App link the payment page returns to (allowed schemes only); status=captured|failed is added */
+                    return_url?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Payment page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Absolute, or a path relative to this service */
+                        checkout_url: string;
+                        /** Format: date-time */
+                        expires_at: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    payOrderCash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Order"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    checkOrderPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Order"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getWallet: {
+        parameters: {
+            query?: {
+                /** @description id of the last line seen */
+                before?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Wallet */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Wallet"];
+                };
+            };
+        };
+    };
+    paymentWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Applied */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    simCheckoutPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    simCheckoutPay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    /** @enum {string} */
+                    method?: "upi" | "card" | "netbanking" | "wallet_app";
+                    /** @enum {string} */
+                    outcome?: "pay" | "fail";
+                };
+            };
+        };
+        responses: {
+            /** @description Back to the app */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     restaurantOpenOrders: {
@@ -986,6 +1423,128 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    adminListPayments: {
+        parameters: {
+            query?: {
+                status?: "created" | "captured" | "failed";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Payments */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        payments: components["schemas"]["Payment"][];
+                    };
+                };
+            };
+        };
+    };
+    adminListRefunds: {
+        parameters: {
+            query?: {
+                status?: "pending" | "processed" | "failed";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Refunds */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        refunds: components["schemas"]["Refund"][];
+                    };
+                };
+            };
+        };
+    };
+    adminReconRuns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        runs: components["schemas"]["ReconRun"][];
+                    };
+                };
+            };
+        };
+    };
+    adminReconDay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description YYYY-MM-DD, Kolkata */
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconRun"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    adminReconRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description YYYY-MM-DD, Kolkata */
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconRun"];
+                };
+            };
+            400: components["responses"]["Error"];
         };
     };
 }

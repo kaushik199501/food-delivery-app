@@ -345,6 +345,8 @@ type OrdersOrder struct {
 	FoodTaxPaise            int64              `json:"food_tax_paise"`
 	RestaurantDiscountPaise int64              `json:"restaurant_discount_paise"`
 	CouponCode              string             `json:"coupon_code"`
+	PaymentExpiresAt        pgtype.Timestamptz `json:"payment_expires_at"`
+	RefundTo                string             `json:"refund_to"`
 }
 
 type OrdersOrderItem struct {
@@ -385,4 +387,85 @@ type OrdersStatusEvent struct {
 	ActorID    pgtype.UUID        `json:"actor_id"`
 	Note       string             `json:"note"`
 	At         pgtype.Timestamptz `json:"at"`
+}
+
+type PaymentsPayment struct {
+	ID                uuid.UUID          `json:"id"`
+	OrderID           uuid.UUID          `json:"order_id"`
+	CustomerID        uuid.UUID          `json:"customer_id"`
+	AmountPaise       int64              `json:"amount_paise"`
+	Provider          string             `json:"provider"`
+	ProviderOrderID   string             `json:"provider_order_id"`
+	ProviderPaymentID pgtype.Text        `json:"provider_payment_id"`
+	Method            string             `json:"method"`
+	Status            string             `json:"status"`
+	FailureReason     string             `json:"failure_reason"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	CapturedAt        pgtype.Timestamptz `json:"captured_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PaymentsReconItem struct {
+	Day               pgtype.Date `json:"day"`
+	Kind              string      `json:"kind"`
+	ProviderPaymentID string      `json:"provider_payment_id"`
+	OrderID           pgtype.UUID `json:"order_id"`
+	OursPaise         pgtype.Int8 `json:"ours_paise"`
+	TheirsPaise       pgtype.Int8 `json:"theirs_paise"`
+}
+
+type PaymentsReconRun struct {
+	Day         pgtype.Date        `json:"day"`
+	RanAt       pgtype.Timestamptz `json:"ran_at"`
+	OursCount   int32              `json:"ours_count"`
+	OursPaise   int64              `json:"ours_paise"`
+	TheirsCount int32              `json:"theirs_count"`
+	TheirsPaise int64              `json:"theirs_paise"`
+	Matched     int32              `json:"matched"`
+	Mismatches  int32              `json:"mismatches"`
+}
+
+type PaymentsRefund struct {
+	ID               uuid.UUID          `json:"id"`
+	OrderID          uuid.UUID          `json:"order_id"`
+	PaymentID        pgtype.UUID        `json:"payment_id"`
+	CustomerID       uuid.UUID          `json:"customer_id"`
+	AmountPaise      int64              `json:"amount_paise"`
+	Destination      string             `json:"destination"`
+	Status           string             `json:"status"`
+	ProviderRefundID pgtype.Text        `json:"provider_refund_id"`
+	Reason           string             `json:"reason"`
+	Attempts         int32              `json:"attempts"`
+	LastError        string             `json:"last_error"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	ProcessedAt      pgtype.Timestamptz `json:"processed_at"`
+}
+
+type PaymentsSimGateway struct {
+	ProviderOrderID   string             `json:"provider_order_id"`
+	AmountPaise       int64              `json:"amount_paise"`
+	ReturnUrl         string             `json:"return_url"`
+	Status            string             `json:"status"`
+	ProviderPaymentID pgtype.Text        `json:"provider_payment_id"`
+	Method            string             `json:"method"`
+	RefundedPaise     int64              `json:"refunded_paise"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	CapturedAt        pgtype.Timestamptz `json:"captured_at"`
+}
+
+type PaymentsWallet struct {
+	CustomerID   uuid.UUID          `json:"customer_id"`
+	BalancePaise int64              `json:"balance_paise"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PaymentsWalletTxn struct {
+	ID                int64              `json:"id"`
+	CustomerID        uuid.UUID          `json:"customer_id"`
+	AmountPaise       int64              `json:"amount_paise"`
+	Kind              string             `json:"kind"`
+	OrderID           pgtype.UUID        `json:"order_id"`
+	Note              string             `json:"note"`
+	BalanceAfterPaise int64              `json:"balance_after_paise"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }

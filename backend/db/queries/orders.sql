@@ -1,12 +1,12 @@
 -- name: InsertOrder :one
 INSERT INTO orders.orders (
-    code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng,
+    code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, payment_expires_at,
     items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise,
     small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code,
     payment_method, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m,
     delivery_otp, pickup_otp, idempotency_key
 ) VALUES (
-    @code, @customer_id, @restaurant_id, @restaurant_name, @restaurant_lat, @restaurant_lng,
+    @code, @customer_id, @restaurant_id, @restaurant_name, @restaurant_lat, @restaurant_lng, @status, @payment_expires_at,
     @items_total_paise, @delivery_fee_paise, @platform_fee_paise, @tax_paise, @tip_paise, @discount_paise, @total_paise,
     @small_cart_fee_paise, @surge_fee_paise, @surge_reason, @food_tax_paise, @restaurant_discount_paise, @coupon_code,
     @payment_method, @delivery_address, @delivery_lat, @delivery_lng, @delivery_note, @distance_m,
@@ -46,7 +46,7 @@ ORDER BY placed_at;
 
 -- name: ListRestaurantOrdersSince :many
 SELECT * FROM orders.orders
-WHERE restaurant_id = @restaurant_id AND placed_at >= @since
+WHERE restaurant_id = @restaurant_id AND placed_at >= @since AND status <> 'awaiting_payment'
 ORDER BY placed_at DESC
 LIMIT @max_results;
 
@@ -64,6 +64,10 @@ UPDATE orders.orders SET
     prep_time_minutes = coalesce(sqlc.narg('prep_time_minutes'), prep_time_minutes),
     cancel_reason = coalesce(sqlc.narg('cancel_reason'), cancel_reason),
     payment_status = coalesce(sqlc.narg('payment_status'), payment_status),
+    refund_to = coalesce(sqlc.narg('refund_to'), refund_to),
+    payment_expires_at = CASE WHEN @status = 'awaiting_payment' THEN payment_expires_at END,
+    -- A paid order reaches the restaurant now, so its clock starts now.
+    placed_at = CASE WHEN status = 'awaiting_payment' AND @status = 'placed' THEN now() ELSE placed_at END,
     accepted_at = CASE WHEN @status = 'accepted' THEN now() ELSE accepted_at END,
     ready_at = CASE WHEN @status = 'ready' THEN now() ELSE ready_at END,
     picked_up_at = CASE WHEN @status = 'picked_up' THEN now() ELSE picked_up_at END,
@@ -190,3 +194,15 @@ UPDATE orders.coupons SET
     starts_at = @starts_at, ends_at = @ends_at, is_active = @is_active, updated_at = now()
 WHERE id = @id
 RETURNING *;
+
+-- ---------- payments (#22) ----------
+
+-- name: SwitchToCash :exec
+UPDATE orders.orders SET payment_method = 'cod', status = 'placed', payment_expires_at = NULL, placed_at = now(), updated_at = now()
+WHERE id = @id AND status = 'awaiting_payment';
+
+-- name: ListPaymentExpired :many
+SELECT id FROM orders.orders
+WHERE status = 'awaiting_payment' AND payment_expires_at < now()
+ORDER BY payment_expires_at
+LIMIT 50;

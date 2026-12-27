@@ -3,6 +3,7 @@ package orders
 import (
 	"context"
 	"fmt"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/payments"
 	"testing"
 
 	"github.com/google/uuid"
@@ -92,7 +93,7 @@ func TestAdminListAndPricing(t *testing.T) {
 	}
 
 	// A new service instance (another server) reads the saved value.
-	other := NewService(f.svc.pool, f.cat, DefaultPricing(), f.svc.log)
+	other := NewService(f.svc.pool, f.cat, DefaultPricing(), payments.NewService(f.svc.pool, f.sim, nil, f.svc.log), f.svc.log)
 	if got := other.Pricing(ctx).PlatformFeePaise; got != 900 {
 		t.Fatalf("other instance sees %d", got)
 	}

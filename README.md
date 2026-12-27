@@ -102,6 +102,11 @@ curl -XPOST localhost:8083/v1/orders/quote -H "Authorization: Bearer $AT" -d '{
 # a dish with sizes / add-ons: {"item_id":"<id>","quantity":1,"variant_id":"<size id>","addon_ids":["<id>"]}
 # a coupon: add "coupon_code":"THAKUR20"; the quote's "coupon" says if it applies, "offers" lists the rest
 curl localhost:8083/v1/offers -H "Authorization: Bearer $AT"   # offers for restaurant cards
+# online: place with "payment_method":"online" (status awaiting_payment), then
+curl -XPOST localhost:8083/v1/orders/<id>/pay -H "Authorization: Bearer $AT" -d '{}'
+# open http://localhost:8083<checkout_url> in a browser and pay (test page, no real money)
+curl -XPOST localhost:8083/v1/orders/<id>/payment-check -H "Authorization: Bearer $AT"  # now "placed", "paid"
+curl localhost:8083/v1/wallet -H "Authorization: Bearer $AT"     # wallet balance and history
 ```
 
 The seed adds three coupons: `WELCOME` (free delivery, first order), `FEAST100` (₹100 off on ₹499+)

@@ -170,3 +170,6 @@ a { color: inherit; }
   display: flex; flex-direction: column; justify-content: flex-end; padding: 10px 12px; box-shadow: inset 0 -60px 50px -20px rgba(0,0,0,.45); flex: none; }
 .banner-preview span { font-size: 13px; }
 .banner-info { flex: 1; min-width: 280px; }
+.filters label { align-self: center; font-weight: 600; }
+.filters input[type="date"] { min-height: 44px; border-radius: 10px; border: 1px solid var(--line); padding: 0 10px; font-size: 15px; }
+.btn-plain { background: none; border: 0; padding: 0; color: var(--brand); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }

@@ -16,6 +16,7 @@ import { errorKey } from "@/lib/errors";
 import { useI18n } from "@/lib/i18n";
 import { checkAddress, labelOf, useDeliveryPlace } from "@/lib/addresses";
 import { problemKey } from "@/lib/offers";
+import { type PayChoice, payOnline, walletCovers } from "@/lib/payments";
 import { api } from "@/lib/session";
 import { colors, fontFamily, radius, space } from "@/lib/theme";
 
@@ -29,7 +30,7 @@ export default function CartScreen() {
   const saved = place.kind === "saved" ? place.address : undefined;
   const [note, setNote] = useState("");
   const [tip, setTip] = useState(0);
-  const [payment, setPayment] = useState<"cod" | "online">("cod");
+  const [payment, setPayment] = useState<PayChoice>("online");
   const [coupon, setCoupon] = useState("");
   const [offersOpen, setOffersOpen] = useState(false);
   const [placing, setPlacing] = useState(false);
@@ -86,11 +87,14 @@ export default function CartScreen() {
     setError(null);
     try {
       const { data, error: e } = await api.orders.POST("/v1/orders", {
-        body: { ...body, payment_method: payment, delivery_note: note.trim(), idempotency_key: idempotencyKey },
+        body: { ...body, payment_method: method, delivery_note: note.trim(), idempotency_key: idempotencyKey },
       });
       if (data) {
         cart.clear();
         setCoupon("");
+        // Online: go straight to the payment page; whatever happens there, the
+        // order screen picks up from the server's answer (pay again, pay cash, cancel).
+        if (data.status === "awaiting_payment") await payOnline(data.id).catch(() => undefined);
         router.replace({ pathname: "/order/[id]", params: { id: data.id } });
       } else {
         setError(t(errorKey(e)));
@@ -108,6 +112,8 @@ export default function CartScreen() {
   const problem = quote.data?.coupon && !quote.data.coupon.applied ? quote.data.coupon : undefined;
   const best = quote.data?.offers.find((o) => o.usable);
   const offerCount = quote.data?.offers.length ?? 0;
+  const canWallet = walletCovers(quote.data?.wallet_balance_paise, bill?.total_paise);
+  const method: PayChoice = payment === "wallet" && !canWallet ? "online" : payment;
   const quoteErr = quote.error as (Error & { body?: { error?: { code?: string } } }) | null;
 
   return (
@@ -171,8 +177,15 @@ export default function CartScreen() {
 
         <T style={{ fontFamily: fontFamily(locale, "semibold") }}>{t("cart.payment")}</T>
         <View style={styles.row}>
-          <Choice on={payment === "cod"} label={t("cart.cod")} onPress={() => setPayment("cod")} />
           <Choice on={payment === "online"} label={t("cart.online")} onPress={() => setPayment("online")} />
+          <Choice on={payment === "cod"} label={t("cart.cod")} onPress={() => setPayment("cod")} />
+          {canWallet ? (
+            <Choice
+              on={payment === "wallet"}
+              label={t("cart.wallet", { amount: formatMoney(locale, quote.data?.wallet_balance_paise ?? 0) })}
+              onPress={() => setPayment("wallet")}
+            />
+          ) : null}
         </View>
 
         <View style={styles.box}>
@@ -227,7 +240,13 @@ export default function CartScreen() {
       <OffersSheet visible={offersOpen} offers={quote.data?.offers ?? []} onApply={setCoupon} onClose={() => setOffersOpen(false)} />
       <View style={styles.footer}>
         <Button
-          title={bill ? `${t("cart.placeOrder")} · ${formatMoney(locale, bill.total_paise)}` : t("cart.placeOrder")}
+          title={
+            !bill
+              ? t("cart.placeOrder")
+              : method === "online"
+                ? t("cart.payAndOrder", { amount: formatMoney(locale, bill.total_paise) })
+                : `${t("cart.placeOrder")} · ${formatMoney(locale, bill.total_paise)}`
+          }
           onPress={placeOrder}
           loading={placing}
           disabled={!bill}

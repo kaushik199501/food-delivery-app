@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/orders/ordersdb"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/payments"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
@@ -61,6 +62,8 @@ var (
 	errNoZone          = newErr(http.StatusUnprocessableEntity, "not_serviceable", "we don't deliver to this address yet")
 	errWrongOTP        = newErr(http.StatusUnprocessableEntity, "wrong_otp", "that code doesn't match")
 	errNoRider         = newErr(http.StatusConflict, "no_rider", "no delivery partner is assigned yet")
+	errWalletLow       = newErr(http.StatusConflict, "wallet_low", "your wallet balance is less than the total; pick another way to pay")
+	errNotAwaiting     = newErr(http.StatusConflict, "not_awaiting_payment", "this order isn't waiting for a payment")
 )
 
 // Service implements order placement and the order lifecycle.
@@ -70,13 +73,15 @@ type Service struct {
 	catalog Catalog
 	pricing *settings.Store[Pricing]
 	badges  badgeCache
+	pay     *payments.Service
 	log     *slog.Logger
 }
 
-// NewService wires the order service.
 // NewService builds the service. pricing is the built-in default; an admin's
 // saved pricing (orders.settings) overrides it, re-read every 30 s.
-func NewService(pool *pgxpool.Pool, catalog Catalog, pricing Pricing, log *slog.Logger) *Service {
+// pay takes online payments, refunds and the wallet; it is given this
+// service back so a captured payment can place its order.
+func NewService(pool *pgxpool.Pool, catalog Catalog, pricing Pricing, pay *payments.Service, log *slog.Logger) *Service {
 	q := ordersdb.New(pool)
 	store := settings.New("pricing", settings.Backend{
 		Get: q.GetSetting,
@@ -84,7 +89,9 @@ func NewService(pool *pgxpool.Pool, catalog Catalog, pricing Pricing, log *slog.
 			return q.PutSetting(ctx, ordersdb.PutSettingParams{Key: key, Value: value, UpdatedBy: by})
 		},
 	}, func() Pricing { return pricing }, 30*time.Second, log)
-	return &Service{pool: pool, q: q, catalog: catalog, pricing: store, log: log}
+	svc := &Service{pool: pool, q: q, catalog: catalog, pricing: store, pay: pay, log: log}
+	pay.SetOrders(svc)
+	return svc
 }
 
 // CartLine is one line the app sends. Prices come from the catalog, never the app.
@@ -151,9 +158,11 @@ type Quote struct {
 	// Coupon says whether the coupon in the cart applies (absent when none).
 	Coupon *CouponResult `json:"coupon,omitempty"`
 	// Offers are public coupons for this cart, best first.
-	Offers     []Offer `json:"offers"`
-	restaurant CatalogRestaurant
-	coupon     *ordersdb.OrdersCoupon
+	Offers []Offer `json:"offers"`
+	// WalletBalancePaise lets the cart offer "pay from wallet" when it covers the total.
+	WalletBalancePaise int64 `json:"wallet_balance_paise"`
+	restaurant         CatalogRestaurant
+	coupon             *ordersdb.OrdersCoupon
 }
 
 func (s *Service) validateCart(c Cart, p Pricing) error {
@@ -268,6 +277,9 @@ func (s *Service) quote(ctx context.Context, customerID uuid.UUID, c Cart, withO
 		if q.Offers, err = s.offers(ctx, customerID, c.RestaurantID, pricing, lines, dist, c.TipPaise, items); err != nil {
 			return nil, err
 		}
+		if q.WalletBalancePaise, err = s.pay.Balance(ctx, customerID); err != nil {
+			return nil, err
+		}
 	}
 	q.EtaMinutes = geo.ETAMinutes(int(pc.Restaurant.PrepTimeMinutes), dist)
 	return q, nil
@@ -312,8 +324,8 @@ type PlaceRequest struct {
 // Place creates the order. Repeating a request with the same idempotency key
 // returns the first order instead of creating another (safe to retry on bad networks).
 func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceRequest) (*OrderView, error) {
-	if r.PaymentMethod != "cod" && r.PaymentMethod != "online" {
-		return nil, invalid("payment_method must be cod or online")
+	if r.PaymentMethod != "cod" && r.PaymentMethod != "online" && r.PaymentMethod != "wallet" {
+		return nil, invalid("payment_method must be cod, online or wallet")
 	}
 	if k := r.IdempotencyKey; len(k) < 8 || len(k) > 64 {
 		return nil, invalid("idempotency_key must be 8 to 64 characters")
@@ -348,7 +360,14 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 				return err
 			}
 		}
+		status, expires := StatusPlaced, (*time.Time)(nil)
+		if r.PaymentMethod == "online" {
+			// Waits for the payment; the restaurant sees it once paid.
+			t := time.Now().Add(PaymentWindow)
+			status, expires = StatusAwaitingPayment, &t
+		}
 		id, err := qtx.InsertOrder(ctx, ordersdb.InsertOrderParams{
+			Status: status, PaymentExpiresAt: expires,
 			Code: code[:3] + "-" + code[3:], CustomerID: customerID,
 			RestaurantID: r.RestaurantID, RestaurantName: q.RestaurantName,
 			RestaurantLat: q.restaurant.Lat, RestaurantLng: q.restaurant.Lng,
@@ -393,12 +412,21 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 			}
 		}
 		if err := qtx.InsertStatusEvent(ctx, ordersdb.InsertStatusEventParams{
-			OrderID: id, ToStatus: StatusPlaced, ActorRole: ActorCustomer, ActorID: uuid.NullUUID{UUID: customerID, Valid: true},
+			OrderID: id, ToStatus: status, ActorRole: ActorCustomer, ActorID: uuid.NullUUID{UUID: customerID, Valid: true},
 		}); err != nil {
 			return err
 		}
-		if r.PaymentMethod == "online" {
-			// Simulated gateway: paid at once. The payments service (#22) replaces this.
+		switch r.PaymentMethod {
+		case "online":
+			return nil // nothing to announce until it is paid
+		case "wallet":
+			err := s.pay.PayFromWallet(ctx, tx, customerID, id, q.Bill.TotalPaise, code[:3]+"-"+code[3:])
+			if errors.Is(err, payments.ErrWalletLow) {
+				return errWalletLow
+			}
+			if err != nil {
+				return err
+			}
 			if err := qtx.UpdateOrderStatus(ctx, ordersdb.UpdateOrderStatusParams{ID: id, Status: StatusPlaced, PaymentStatus: pgtype.Text{String: "paid", Valid: true}}); err != nil {
 				return err
 			}
@@ -420,34 +448,37 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 // OrderView is an order as one party may see it. OTPs and the exact address
 // are only filled in for the party that needs them.
 type OrderView struct {
-	ID              uuid.UUID     `json:"id"`
-	Code            string        `json:"code"`
-	Status          string        `json:"status"`
-	RestaurantID    uuid.UUID     `json:"restaurant_id"`
-	RestaurantName  string        `json:"restaurant_name"`
-	RestaurantLat   float64       `json:"restaurant_lat"`
-	RestaurantLng   float64       `json:"restaurant_lng"`
-	Items           []QuoteLine   `json:"items"`
-	Bill            Bill          `json:"bill"`
-	PaymentMethod   string        `json:"payment_method"`
-	PaymentStatus   string        `json:"payment_status"`
-	DeliveryAddress string        `json:"delivery_address,omitempty"`
-	DeliveryLat     float64       `json:"delivery_lat,omitempty"`
-	DeliveryLng     float64       `json:"delivery_lng,omitempty"`
-	DeliveryNote    string        `json:"delivery_note,omitempty"`
-	DeliveryOTP     string        `json:"delivery_otp,omitempty"`
-	PickupOTP       string        `json:"pickup_otp,omitempty"`
-	PrepTimeMinutes *int32        `json:"prep_time_minutes,omitempty"`
-	RiderID         *uuid.UUID    `json:"rider_id,omitempty"`
-	CancelReason    string        `json:"cancel_reason,omitempty"`
-	PlacedAt        time.Time     `json:"placed_at"`
-	AcceptedAt      *time.Time    `json:"accepted_at,omitempty"`
-	ReadyAt         *time.Time    `json:"ready_at,omitempty"`
-	PickedUpAt      *time.Time    `json:"picked_up_at,omitempty"`
-	DeliveredAt     *time.Time    `json:"delivered_at,omitempty"`
-	ClosedAt        *time.Time    `json:"closed_at,omitempty"`
-	History         []StatusEvent `json:"history,omitempty"`
-	customerID      uuid.UUID
+	ID              uuid.UUID   `json:"id"`
+	Code            string      `json:"code"`
+	Status          string      `json:"status"`
+	RestaurantID    uuid.UUID   `json:"restaurant_id"`
+	RestaurantName  string      `json:"restaurant_name"`
+	RestaurantLat   float64     `json:"restaurant_lat"`
+	RestaurantLng   float64     `json:"restaurant_lng"`
+	Items           []QuoteLine `json:"items"`
+	Bill            Bill        `json:"bill"`
+	PaymentMethod   string      `json:"payment_method"`
+	PaymentStatus   string      `json:"payment_status"`
+	DeliveryAddress string      `json:"delivery_address,omitempty"`
+	DeliveryLat     float64     `json:"delivery_lat,omitempty"`
+	DeliveryLng     float64     `json:"delivery_lng,omitempty"`
+	DeliveryNote    string      `json:"delivery_note,omitempty"`
+	DeliveryOTP     string      `json:"delivery_otp,omitempty"`
+	PickupOTP       string      `json:"pickup_otp,omitempty"`
+	PrepTimeMinutes *int32      `json:"prep_time_minutes,omitempty"`
+	RiderID         *uuid.UUID  `json:"rider_id,omitempty"`
+	CancelReason    string      `json:"cancel_reason,omitempty"`
+	// Online orders: pay by this time or the order is cancelled.
+	PaymentExpiresAt *time.Time    `json:"payment_expires_at,omitempty"`
+	RefundTo         string        `json:"refund_to,omitempty"`
+	PlacedAt         time.Time     `json:"placed_at"`
+	AcceptedAt       *time.Time    `json:"accepted_at,omitempty"`
+	ReadyAt          *time.Time    `json:"ready_at,omitempty"`
+	PickedUpAt       *time.Time    `json:"picked_up_at,omitempty"`
+	DeliveredAt      *time.Time    `json:"delivered_at,omitempty"`
+	ClosedAt         *time.Time    `json:"closed_at,omitempty"`
+	History          []StatusEvent `json:"history,omitempty"`
+	customerID       uuid.UUID
 }
 
 // StatusEvent is one step in the order's history.
@@ -469,6 +500,7 @@ func toView(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, actor stri
 			FoodTaxPaise: o.FoodTaxPaise, RestaurantDiscountPaise: o.RestaurantDiscountPaise, CouponCode: o.CouponCode,
 		},
 		PaymentMethod: o.PaymentMethod, PaymentStatus: o.PaymentStatus, CancelReason: o.CancelReason,
+		PaymentExpiresAt: o.PaymentExpiresAt, RefundTo: o.RefundTo,
 		PlacedAt: o.PlacedAt, AcceptedAt: o.AcceptedAt, ReadyAt: o.ReadyAt, PickedUpAt: o.PickedUpAt,
 		DeliveredAt: o.DeliveredAt, ClosedAt: o.ClosedAt, Items: []QuoteLine{}, customerID: o.CustomerID,
 	}
@@ -573,7 +605,8 @@ func mayView(c *auth.Claims, actor string, o ordersdb.OrdersOrder) bool {
 	case ActorCustomer:
 		return o.CustomerID == uid
 	case ActorRestaurant:
-		return canActForRestaurant(c, o.RestaurantID)
+		// Unpaid online orders aren't the restaurant's business yet.
+		return o.Status != StatusAwaitingPayment && canActForRestaurant(c, o.RestaurantID)
 	case ActorRider:
 		return o.RiderID.Valid && o.RiderID.UUID == uid
 	case ActorAdmin:
@@ -624,6 +657,9 @@ type Change struct {
 	PrepMinutes int    // accept
 	Reason      string // reject, cancel
 	OTP         string // handover (pickup OTP) and delivery (delivery OTP)
+	// RefundTo is where a paid order's money goes on cancel: source (the
+	// card/UPI it came from) or wallet (instant). Default source.
+	RefundTo string
 }
 
 // Transition applies a status change after checking who is asking and whether
@@ -632,6 +668,7 @@ type Change struct {
 func (s *Service) Transition(ctx context.Context, c *auth.Claims, id uuid.UUID, ch Change) (*OrderView, error) {
 	actor := actorFor(c)
 	uid, _ := c.UserID()
+	refunded := false
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		qtx := s.q.WithTx(tx)
 		o, err := qtx.GetOrderForUpdate(ctx, id)
@@ -661,8 +698,19 @@ func (s *Service) Transition(ctx context.Context, c *auth.Claims, id uuid.UUID, 
 			}
 			p.CancelReason = pgtype.Text{String: reason, Valid: true}
 			if o.PaymentStatus == "paid" {
-				// Simulated refund; the payments service (#22) will refund to source or wallet.
+				if ch.RefundTo != "" && ch.RefundTo != payments.ToSource && ch.RefundTo != payments.ToWallet {
+					return invalid("refund_to must be source or wallet")
+				}
+				dest, err := s.pay.Refund(ctx, tx, payments.RefundRequest{
+					OrderID: id, CustomerID: o.CustomerID, Code: o.Code, AmountPaise: o.TotalPaise,
+					Method: o.PaymentMethod, Destination: ch.RefundTo, Reason: reason,
+				})
+				if err != nil {
+					return err
+				}
+				refunded = true
 				p.PaymentStatus = pgtype.Text{String: "refunded", Valid: true}
+				p.RefundTo = pgtype.Text{String: dest, Valid: true}
 			}
 		case StatusPickedUp:
 			if !o.RiderID.Valid {
@@ -696,6 +744,9 @@ func (s *Service) Transition(ctx context.Context, c *auth.Claims, id uuid.UUID, 
 	})
 	if err != nil {
 		return nil, err
+	}
+	if refunded {
+		s.pay.Kick() // send a refund to source now rather than in 30 s
 	}
 	return s.view(ctx, id, actor)
 }
@@ -755,13 +806,15 @@ type Event struct {
 	TipPaise         int64 `json:"tip_paise"`
 	DiscountPaise    int64 `json:"discount_paise"`
 	// Added in #21; older events have them as 0.
-	SmallCartFeePaise       int64     `json:"small_cart_fee_paise"`
-	SurgeFeePaise           int64     `json:"surge_fee_paise"`
-	RestaurantDiscountPaise int64     `json:"restaurant_discount_paise"`
-	TotalPaise              int64     `json:"total_paise"`
-	PaymentMethod           string    `json:"payment_method"`
-	PaymentStatus           string    `json:"payment_status"`
-	At                      time.Time `json:"at"`
+	SmallCartFeePaise       int64 `json:"small_cart_fee_paise"`
+	SurgeFeePaise           int64 `json:"surge_fee_paise"`
+	RestaurantDiscountPaise int64 `json:"restaurant_discount_paise"`
+	// Added in #22: where a refund went (source or wallet).
+	RefundTo      string    `json:"refund_to,omitempty"`
+	TotalPaise    int64     `json:"total_paise"`
+	PaymentMethod string    `json:"payment_method"`
+	PaymentStatus string    `json:"payment_status"`
+	At            time.Time `json:"at"`
 }
 
 func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.OrdersOrder) error {
@@ -771,7 +824,7 @@ func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.O
 		ItemsTotalPaise: o.ItemsTotalPaise, DeliveryFeePaise: o.DeliveryFeePaise, PlatformFeePaise: o.PlatformFeePaise,
 		TaxPaise: o.TaxPaise, TipPaise: o.TipPaise, DiscountPaise: o.DiscountPaise,
 		SmallCartFeePaise: o.SmallCartFeePaise, SurgeFeePaise: o.SurgeFeePaise, RestaurantDiscountPaise: o.RestaurantDiscountPaise,
-		TotalPaise: o.TotalPaise, PaymentMethod: o.PaymentMethod, PaymentStatus: o.PaymentStatus, At: o.UpdatedAt,
+		RefundTo: o.RefundTo, TotalPaise: o.TotalPaise, PaymentMethod: o.PaymentMethod, PaymentStatus: o.PaymentStatus, At: o.UpdatedAt,
 	}
 	if o.RiderID.Valid {
 		r := o.RiderID.UUID

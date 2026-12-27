@@ -45,6 +45,9 @@ Only accounts with the admin role get in.
 - **Coupons**: every coupon with what it gives, where, who pays (platform or the restaurant), limits,
   uses and total given. Add or edit with field-level errors; switch on/off with one click (instant,
   undone if refused). Codes can't change once made; private coupons work only when typed.
+- **Payments**: every online payment attempt (paid, started, failed), every refund (to wallet or
+  the original payment; waiting, sent, or failed after 10 tries), and the nightly **Daily check**
+  against the gateway with each mismatch explained. Any day can be checked again on demand.
 - **Settings**: customer fees (base delivery fee and distance, per-km fee, cap, platform fee, farthest
   delivery, small-cart limit and fee), a **Surge fee** switch with its amount and the reason customers
   see (rain, high demand, late night), and rider offers and pay (time to accept, riders per round, base and per-km pay, min/max).
