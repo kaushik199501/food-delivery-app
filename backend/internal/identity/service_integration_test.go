@@ -133,11 +133,9 @@ func TestCustomerSignupLoginRefreshLogout(t *testing.T) {
 	if err != nil || res.Status != "ok" || res.Tokens.User.FullName != "Priya Sen" {
 		t.Fatalf("login failed: %+v %v", res, err)
 	}
-	// Not a rider.
+	// Not a rider: refused before any SMS is sent.
 	mr.FastForward(time.Minute)
-	_ = svc.RequestOTP(ctx, phone, AppRider, "1.2.3.4")
-	_, err = svc.VerifyOTP(ctx, phone, sms.code(phone), AppRider)
-	wantCode(t, err, "not_registered")
+	wantCode(t, svc.RequestOTP(ctx, phone, AppRider, "1.2.3.4"), "not_registered")
 
 	// Refresh rotates; reusing the old token kills the whole family.
 	r1 := res.Tokens.RefreshToken

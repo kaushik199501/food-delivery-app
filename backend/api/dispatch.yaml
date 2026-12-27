@@ -1,0 +1,183 @@
+openapi: 3.1.0
+info:
+  title: Dispatch service
+  version: 0.1.0
+  description: |
+    Finds a delivery partner for every accepted order. Riders go online by
+    sending their location (and keep sending it every 15 seconds; after 60
+    seconds without one they count as offline). Each accepted order is offered
+    to the 5 nearest free riders within 3 km for 30 seconds; the first to
+    accept gets it. If nobody does, the next round widens to 5 km, then 7 km.
+    Money is integer paise; distances are metres.
+servers:
+  - url: http://localhost:8084
+security: [{ bearer: [] }]
+paths:
+  /v1/dispatch/rider:
+    get:
+      operationId: getRiderHome
+      summary: Online state, current trip and today's earnings (rider)
+      responses:
+        "200": { $ref: "#/components/responses/RiderHome" }
+  /v1/dispatch/rider/online:
+    post:
+      operationId: riderOnline
+      summary: Go online, or keep online, at this location (rider). Send every 15 seconds.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Location" } } }
+      responses:
+        "200": { $ref: "#/components/responses/RiderHome" }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/rider/offline:
+    post:
+      operationId: riderOffline
+      summary: Stop getting offers (rider). A trip in progress can still be finished.
+      responses:
+        "200": { $ref: "#/components/responses/RiderHome" }
+  /v1/dispatch/rider/offers:
+    get:
+      operationId: listRiderOffers
+      summary: Orders offered to this rider right now, newest first (rider)
+      responses:
+        "200":
+          description: Offers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [offers]
+                properties: { offers: { type: array, items: { $ref: "#/components/schemas/Offer" } } }
+  /v1/dispatch/rider/offers/{orderID}/accept:
+    post:
+      operationId: acceptOffer
+      summary: Take the order. Only the first rider to accept gets it (rider).
+      parameters: [{ $ref: "#/components/parameters/OrderID" }]
+      responses:
+        "200": { description: Trip, content: { application/json: { schema: { $ref: "#/components/schemas/Trip" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/rider/offers/{orderID}/decline:
+    post:
+      operationId: declineOffer
+      summary: Pass on the order (rider)
+      parameters: [{ $ref: "#/components/parameters/OrderID" }]
+      responses:
+        "204": { description: Declined }
+  /v1/dispatch/rider/trips:
+    get:
+      operationId: listRiderTrips
+      summary: The rider's last 50 deliveries with what each paid (rider)
+      responses:
+        "200":
+          description: Trips
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [trips]
+                properties: { trips: { type: array, items: { $ref: "#/components/schemas/Trip" } } }
+  /v1/dispatch/orders/{orderID}/rider:
+    get:
+      operationId: getOrderRiderPosition
+      summary: Live position of the order's delivery partner (the customer, the restaurant or an admin)
+      parameters: [{ $ref: "#/components/parameters/OrderID" }]
+      responses:
+        "200": { description: Position, content: { application/json: { schema: { $ref: "#/components/schemas/RiderPosition" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/settings:
+    get:
+      operationId: getDispatchSettings
+      summary: Offer and rider pay rules in force (admin)
+      responses:
+        "200": { description: Settings, content: { application/json: { schema: { $ref: "#/components/schemas/DispatchSettings" } } } }
+    put:
+      operationId: putDispatchSettings
+      summary: Change offer and rider pay rules; used within 30 seconds (admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DispatchSettings" } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/DispatchSettings" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    OrderID: { name: orderID, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Error:
+      description: Error
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } }
+    RiderHome:
+      description: Rider home
+      content: { application/json: { schema: { $ref: "#/components/schemas/RiderHome" } } }
+  schemas:
+    ErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties: { code: { type: string }, message: { type: string } }
+    Location:
+      type: object
+      required: [lat, lng]
+      additionalProperties: false
+      properties: { lat: { type: number }, lng: { type: number } }
+    RiderHome:
+      type: object
+      required: [online, today_trips, today_payout_paise]
+      properties:
+        online: { type: boolean }
+        busy_order_id: { type: string, format: uuid, description: "The trip in progress, if any" }
+        today_trips: { type: integer }
+        today_payout_paise: { type: integer, format: int64 }
+    Offer:
+      type: object
+      required: [order_id, order_code, pickup_lat, pickup_lng, drop_lat, drop_lng, pickup_m, trip_m, payout_paise, expires_at]
+      properties:
+        order_id: { type: string, format: uuid }
+        order_code: { type: string }
+        pickup_lat: { type: number }
+        pickup_lng: { type: number }
+        drop_lat: { type: number }
+        drop_lng: { type: number }
+        pickup_m: { type: integer, description: "Rider to restaurant when offered" }
+        trip_m: { type: integer, description: "Restaurant to customer" }
+        payout_paise: { type: integer, format: int64 }
+        expires_at: { type: string, format: date-time }
+    TripStatus: { type: string, enum: [searching, assigned, delivered, cancelled] }
+    Trip:
+      type: object
+      required: [order_id, order_code, status, trip_m, payout_paise]
+      properties:
+        order_id: { type: string, format: uuid }
+        order_code: { type: string }
+        status: { $ref: "#/components/schemas/TripStatus" }
+        trip_m: { type: integer }
+        payout_paise: { type: integer, format: int64 }
+        assigned_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+    RiderPosition:
+      type: object
+      required: [order_id, searching]
+      properties:
+        order_id: { type: string, format: uuid }
+        searching: { type: boolean, description: "True while dispatch is still looking for a rider" }
+        rider_id: { type: string, format: uuid }
+        lat: { type: number }
+        lng: { type: number }
+    DispatchSettings:
+      type: object
+      additionalProperties: false
+      required: [offer_ttl_seconds, riders_per_round, base_payout_paise, per_km_paise, min_payout_paise, max_payout_paise]
+      properties:
+        offer_ttl_seconds: { type: integer, minimum: 10, maximum: 120, description: "How long a rider has to accept" }
+        riders_per_round: { type: integer, minimum: 1, maximum: 20 }
+        base_payout_paise: { type: integer, format: int64 }
+        per_km_paise: { type: integer, format: int64 }
+        min_payout_paise: { type: integer, format: int64 }
+        max_payout_paise: { type: integer, format: int64 }

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs ON the server, started by deploy.sh through SSM. Backs up the database,
-# then starts the given image. Usage: server.sh <image> <bucket> <env-parameter> <region>
+# then starts the given version. Usage: server.sh <repository> <tag> <bucket> <env-parameter> <region>
 set -euo pipefail
-image=$1 bucket=$2 param=$3 region=$4
+repo=$1 tag=$2 bucket=$3 param=$4 region=$5
 export AWS_DEFAULT_REGION=$region HOME=/root
 umask 077
 cd /opt/delivery
@@ -13,7 +13,8 @@ chmod 755 caddy
 chmod 644 caddy/Caddyfile
 {
   aws ssm get-parameter --name "$param" --with-decryption --query Parameter.Value --output text
-  echo "IMAGE=$image"
+  echo "REPO=$repo"
+  echo "TAG=$tag"
 } > .env.new
 mv .env.new .env
 
@@ -25,9 +26,9 @@ if [ -n "$(docker compose ps -q postgres)" ]; then
   echo "backup: s3://$bucket/backups/$dump"
 fi
 
-aws ecr get-login-password | docker login --username AWS --password-stdin "${image%%/*}"
+aws ecr get-login-password | docker login --username AWS --password-stdin "${repo%%/*}"
 docker compose pull --quiet
-docker compose up -d --wait --wait-timeout 180 --remove-orphans
+docker compose up -d --wait --wait-timeout 400 --remove-orphans
 # Caddy only reads its config at start, and a changed file alone doesn't restart it.
 docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
 docker image prune -af --filter until=168h >/dev/null

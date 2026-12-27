@@ -5,6 +5,7 @@
 //	IDCTL_PASSWORD=... idctl create-staff -email a@b.in -name "Asha" -role admin
 //	IDCTL_PASSWORD=... idctl create-staff -email o@r.in -name "Owner" -role restaurant_owner -scope <restaurant-id>
 //	idctl create-rider -phone 9830012345 -name "Ravi" -dob 1998-04-02
+//	idctl demo   # demo logins for testing (refused when APP_ENV=production)
 package main
 
 import (
@@ -38,6 +39,8 @@ func main() {
 		err = keygen()
 	case "create-staff":
 		err = createStaff(os.Args[2:])
+	case "demo":
+		err = demo()
 	case "create-rider":
 		err = createRider(os.Args[2:])
 	default:
@@ -50,7 +53,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: idctl keygen | create-staff | create-rider (see -h)")
+	fmt.Fprintln(os.Stderr, "usage: idctl keygen | create-staff | create-rider | demo (see -h)")
 	os.Exit(2)
 }
 
@@ -71,6 +74,10 @@ func keygen() error {
 }
 
 func withQueries(fn func(ctx context.Context, q *identitydb.Queries) error) error {
+	return withTx(func(ctx context.Context, tx pgx.Tx) error { return fn(ctx, identitydb.New(tx)) })
+}
+
+func withTx(fn func(ctx context.Context, tx pgx.Tx) error) error {
 	url, err := config.MustEnv("DATABASE_URL")
 	if err != nil {
 		return err
@@ -81,7 +88,7 @@ func withQueries(fn func(ctx context.Context, q *identitydb.Queries) error) erro
 		return err
 	}
 	defer pool.Close()
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return fn(ctx, identitydb.New(tx)) })
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return fn(ctx, tx) })
 }
 
 func createStaff(args []string) error {

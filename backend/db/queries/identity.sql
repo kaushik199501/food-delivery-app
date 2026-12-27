@@ -50,3 +50,25 @@ UPDATE identity.refresh_tokens SET revoked_at = now() WHERE id = @id AND revoked
 
 -- name: RevokeRefreshFamily :exec
 UPDATE identity.refresh_tokens SET revoked_at = now() WHERE family_id = @family_id AND revoked_at IS NULL;
+
+-- name: AdminListUsers :many
+-- Newest first. role narrows to holders of that role; q matches name, phone or email.
+SELECT u.id, u.full_name, u.phone, u.email, u.status, u.created_at
+FROM identity.users u
+WHERE (sqlc.narg('role')::text IS NULL
+       OR EXISTS (SELECT 1 FROM identity.user_roles r WHERE r.user_id = u.id AND r.role = sqlc.narg('role')))
+  AND (sqlc.narg('q')::text IS NULL
+       OR u.full_name ILIKE '%' || sqlc.narg('q') || '%'
+       OR u.phone LIKE '%' || sqlc.narg('q') || '%'
+       OR u.email ILIKE '%' || sqlc.narg('q') || '%')
+ORDER BY u.created_at DESC
+LIMIT @max_results OFFSET @skip;
+
+-- name: ListRolesForUsers :many
+-- Roles for a page of users in one query.
+SELECT user_id, role, scope_id FROM identity.user_roles
+WHERE user_id = ANY(@user_ids::uuid[])
+ORDER BY user_id, role;
+
+-- name: SetUserStatus :execrows
+UPDATE identity.users SET status = @status, updated_at = now() WHERE id = @id;

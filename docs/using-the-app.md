@@ -1,176 +1,90 @@
 # Using the app
 
-**Status (27 Dec 2026):** there are no screens yet. The mobile apps and dashboards are
-the next things being built. What runs today is the server behind them, so this guide
-uses it from the terminal, exactly as the apps will.
+There are four parts, and they work together on one order:
 
-| Who | Works today | Still to come ([Demo 1 issues](https://github.com/kaushik199501/food-delivery-app/milestone/1)) |
+| Part | Who uses it | Where |
 |---|---|---|
-| Customer | Find restaurants nearby, search, see a menu, sign up and log in with a phone code | App screens, cart, ordering, live tracking |
-| Restaurant | Owner and staff accounts, login with 2FA | Dashboard, receiving orders, marking dishes sold out |
-| Rider | Account, login with a phone code | App, taking deliveries |
-| Admin | Account, login with 2FA | Admin panel |
+| Customer app | People ordering food | Android phone |
+| Restaurant dashboard | The kitchen | Browser |
+| Rider app | Delivery partners | Android phone |
+| Admin panel | You | Browser |
 
-Payments and real SMS need a provider to be chosen first. Groceries come after food.
+**Start it** on your own computer with [demo.md](demo.md), or on a server with
+[deploy-aws.md](deploy-aws.md). `demo.md` also has ready-made logins and a 10-minute script
+that takes one order through all four parts.
 
-## Start it
+**Still simulated (27 Dec 2026):** login codes appear in a log instead of an SMS, paying
+online takes no money, and tracking shows distance and time instead of a map. Groceries
+come after food.
 
-**On your Mac.** Needs Docker and Go 1.26, plus `jq` for readable output
-(`brew install jq`).
+## Customer: order food
 
-```sh
-cp .env.example .env    # first time only; this and the next two lines
-make tools
-make keys
-make up migrate seed
-```
+1. Enter your mobile number, then the 6-digit code. The first time, also give your name and
+   date of birth. You must be 18 or older.
+2. Allow location to see restaurants near you, or skip it to see the ones around Park
+   Street. Search by restaurant name or cuisine, or turn on **Pure veg**.
+3. Open a restaurant and tap **Add** on the dishes you want. A cart holds one restaurant at
+   a time; the app asks before clearing it.
+4. In the cart, type your address, add a note or a tip if you like, and choose **Cash on
+   delivery** or **Pay online (test mode)**. The full bill is shown before you order.
+5. Tap **Place order**. You can cancel until the restaurant accepts.
+6. Watch the order move from the kitchen to your door. When the rider arrives, tell them the
+   4-digit code on your screen.
 
-Then start each service in its own terminal and leave both running:
+Past orders are under **Your orders**. The app starts in your phone's language: English,
+Bengali or Hindi.
 
-```sh
-make run-catalog
-make run-identity
-```
+## Restaurant: take orders
 
-In a third terminal, set where the server is:
+1. Log in with the email and password you were given. The first time, scan the QR code with
+   Google Authenticator and type the code it shows.
+2. Tap **Turn on sound** so new orders ring. Do this each time you open the page.
+3. When an order arrives, choose the cooking time and tap **Accept**, or tap **Can't take
+   it** and give a reason.
+4. Tap **Food is ready** when it's packed.
+5. When the rider comes, type the 4-digit pickup code from their phone and tap **Hand over**.
 
-```sh
-CATALOG=http://localhost:8081 IDENTITY=http://localhost:8082
-```
+If a dish runs out, switch it off under **Menu**. To stop all new orders, switch off
+**Taking orders** at the top.
 
-**On AWS.** After [deploying](deploy-aws.md), one address serves both:
+## Rider: deliver
 
-```sh
-CATALOG=https://api-dev.yourdomain.in IDENTITY=$CATALOG
-```
+Riders can't sign up in the app; an account is created for them.
 
-## As a customer
+1. Log in with the registered number and the 6-digit code.
+2. Turn the big switch to go online. Set location to **Allow all the time**, so orders reach
+   you with the screen off.
+3. An offer shows your pay, both distances and a 30-second countdown. Tap **Accept order**
+   or **Skip**.
+4. Tap **Navigate** to get to the restaurant, and show the pickup code at the counter.
+5. Deliver the food and collect the cash if the screen says so. Type the customer's 4-digit
+   code and tap **Mark delivered**.
 
-### Find food
+**See earnings and trips** shows your pay, the cash you're holding, and who owes whom.
 
-Restaurants within 4 km of Park Street, nearest first:
+## Admin: run the service
 
-```sh
-curl -s "$CATALOG/v1/restaurants?lat=22.5535&lng=88.3520&radius_m=4000" \
-  | jq -r '.restaurants[] | "\(.name), \(.area), \(.rating) stars, \(.distance_m | round) m"'
-```
+Log in like a restaurant does, with an admin account.
 
-Search by restaurant name or cuisine by adding `q`:
+- **Orders:** find any order by its code or status, and open it to see the bill, the rider and
+  the time of every step.
+- **Restaurants:** pause a restaurant, or switch its dishes on and off.
+- **Riders** and **All users:** find a person, and disable or re-enable their account.
+- **Settings:** change delivery fees, the platform fee, delivery distance and rider pay.
+  Changes apply within 30 seconds.
 
-```sh
-curl -s "$CATALOG/v1/restaurants?lat=22.5535&lng=88.3520&q=biryani" | jq -r '.restaurants[].name'
-```
+Accounts for admins, restaurants and riders are created with a command. See
+[deploy-aws.md, step 6](deploy-aws.md#6-create-the-logins) on a server, or the
+[README](../README.md#log-in-identity) on your computer.
 
-See the menu of the nearest restaurant. Prices are stored in paise, so `18000` is ₹180:
+## Common problems
 
-```sh
-ID=$(curl -s "$CATALOG/v1/restaurants?lat=22.5535&lng=88.3520&limit=1" | jq -r '.restaurants[0].id')
-curl -s "$CATALOG/v1/restaurants/$ID" \
-  | jq -r '.menu[] | .name, (.items[] | "  \(.name)  ₹\(.price_paise / 100)")'
-```
-
-### Sign up and log in
-
-1. Ask for a login code. Any valid Indian mobile number works, because no SMS is sent yet.
-
-   ```sh
-   curl -s -X POST "$IDENTITY/v1/auth/otp/request" -d '{"phone":"9830012345","app":"customer"}'
-   ```
-
-2. Read the 6-digit code. On your Mac it's in the `make run-identity` terminal, on the
-   line `DEV SMS: OTP`. On AWS, run `docker compose logs identity | grep OTP` on the server.
-
-3. Enter the code within 5 minutes:
-
-   ```sh
-   CODE=123456
-   LOGIN=$(curl -s -X POST "$IDENTITY/v1/auth/otp/verify" \
-     -d "{\"phone\":\"9830012345\",\"code\":\"$CODE\",\"app\":\"customer\"}")
-   echo "$LOGIN" | jq .status
-   ```
-
-4. `"ok"` means the number already has an account and you're logged in. For
-   `"signup_required"`, give a name and date of birth. Under-18s are refused.
-
-   ```sh
-   LOGIN=$(curl -s -X POST "$IDENTITY/v1/auth/signup" -d "{
-     \"signup_token\":$(echo "$LOGIN" | jq .signup_token),
-     \"full_name\":\"Priya Sen\",\"date_of_birth\":\"1995-08-15\"}")
-   ```
-
-5. See your profile, which proves the login worked:
-
-   ```sh
-   curl -s "$IDENTITY/v1/me" -H "Authorization: Bearer $(echo "$LOGIN" | jq -r .tokens.access_token)" | jq
-   ```
-
-A login lasts 15 minutes, and the app will renew it silently for up to 30 days.
-
-## As restaurant staff or admin
-
-These accounts are created for people; nobody can sign themselves up. On your Mac:
-
-```sh
-set -a; . ./.env; set +a
-cd backend
-IDCTL_PASSWORD='a long password' go run ./cmd/idctl create-staff \
-  -email admin@example.com -name Admin -role admin
-IDCTL_PASSWORD='a long password' go run ./cmd/idctl create-staff \
-  -email owner@example.com -name Owner -role restaurant_owner -scope "$ID"
-cd ..
-```
-
-`$ID` is the restaurant they work for, from "Find food" above. Use `restaurant_staff`
-for employees. Passwords need at least 12 characters.
-
-On the AWS server, replace `go run ./cmd/idctl` with
-`docker compose run --rm -e IDCTL_PASSWORD identity idctl`, and leave out the `set`
-and `cd` lines.
-
-The first login sets up 2FA:
-
-1. Log in with email and password. For an owner, use `"app":"restaurant"`.
-
-   ```sh
-   MFA=$(curl -s -X POST "$IDENTITY/v1/auth/login" \
-     -d '{"email":"admin@example.com","password":"a long password","app":"admin"}' | jq .mfa_token)
-   ```
-
-2. Get the 2FA key, and type it into Google Authenticator or a similar app with
-   **Enter a setup key**:
-
-   ```sh
-   curl -s -X POST "$IDENTITY/v1/auth/totp/setup" -d "{\"mfa_token\":$MFA}" | jq -r .secret
-   ```
-
-3. Confirm with the code the app shows:
-
-   ```sh
-   CODE=123456
-   curl -s -X POST "$IDENTITY/v1/auth/totp/confirm" -d "{\"mfa_token\":$MFA,\"code\":\"$CODE\"}" | jq .status
-   ```
-
-Later logins skip step 2, and step 3 uses `/v1/auth/totp/verify` instead.
-
-## As a rider
-
-Create the account, then log in like a customer with `"app":"rider"`:
-
-```sh
-set -a; . ./.env; set +a
-(cd backend && go run ./cmd/idctl create-rider -phone 9830054321 -name Ravi -dob 1998-04-02)
-```
-
-## When it says no
-
-| Message | Meaning |
+| What you see | What to do |
 |---|---|
-| `Connection refused` | The service isn't running. Check its terminal |
-| An empty restaurant list | No restaurants near that point. The samples are all in Kolkata; run `make seed` if you haven't |
-| `resend_too_soon` or `rate_limited` | A number can ask once every 30 seconds and 5 times an hour |
-| `underage` | The date of birth is under 18 years ago |
-| Login refused after several tries | 5 wrong passwords lock that email for 15 minutes |
-| `AUTH_JWT_PRIVATE_KEY is required` | Run `make keys` once |
-
-Every endpoint is described in [`backend/api/`](../backend/api). The design is in
-[architecture.md](architecture.md).
+| The login code never arrives | It isn't sent by SMS yet. Run `make otp` on your computer, or read the log on the server |
+| "Too many attempts" | Wait. A number can ask for a code every 30 seconds, and 5 times an hour |
+| Staff login is locked | After 5 wrong passwords, wait 15 minutes |
+| "No restaurants deliver here yet" | The sample restaurants are all in Kolkata. Turn off location for the app to use Park Street |
+| The rider gets no offers | The rider must be online and near the restaurant, with no other delivery in progress |
+| The restaurant shows as closed | Switch on **Taking orders** in the dashboard, or resume it in the admin panel |
+| The restaurant hears nothing | Tap **Turn on sound** again after reloading the page |

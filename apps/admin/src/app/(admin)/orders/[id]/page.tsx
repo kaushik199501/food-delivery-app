@@ -1,0 +1,95 @@
+"use client";
+
+import type { Order } from "@fd/api-client";
+import { useOne } from "@refinedev/core";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+
+import { ErrorNote, Pill, rupees, when } from "@/components/ui";
+
+export default function OrderShow() {
+  const { id } = useParams<{ id: string }>();
+  const { query } = useOne<Order>({ resource: "orders", id, queryOptions: { refetchInterval: 15_000 } });
+  const o = query.data?.data;
+  if (query.isLoading) return <p className="muted">Loading…</p>;
+  if (!o) return <ErrorNote error={query.error ?? { message: "Order not found" }} />;
+
+  const b = o.bill;
+  const lines: [string, number][] = [
+    ["Items", b.items_total_paise],
+    ["Delivery fee", b.delivery_fee_paise],
+    ["Platform fee", b.platform_fee_paise],
+    ["Taxes", b.tax_paise],
+    ["Tip", b.tip_paise],
+  ];
+  if (b.discount_paise) lines.push(["Discount", -b.discount_paise]);
+
+  return (
+    <>
+      <p>
+        <Link href="/orders">‹ Orders</Link>
+      </p>
+      <h1>
+        Order <span className="code">{o.code}</span> <Pill value={o.status} />
+      </h1>
+      <div className="cols">
+        <section className="panel">
+          <h2>Restaurant</h2>
+          <p>
+            <Link href={`/restaurants/${o.restaurant_id}`}>{o.restaurant_name}</Link>
+          </p>
+          <h2>Customer</h2>
+          <p>{o.delivery_address}</p>
+          {o.delivery_note && <p className="note">{o.delivery_note}</p>}
+          <h2>Rider</h2>
+          <p>{o.rider_id ? <code>{o.rider_id}</code> : <span className="muted">Not assigned</span>}</p>
+          {o.cancel_reason && (
+            <>
+              <h2>Reason</h2>
+              <p>{o.cancel_reason}</p>
+            </>
+          )}
+        </section>
+        <section className="panel">
+          <h2>Items</h2>
+          <table className="grid compact">
+            <tbody>
+              {o.items.map((l) => (
+                <tr key={l.item_id}>
+                  <td>
+                    {l.quantity} × {l.name}
+                  </td>
+                  <td className="num">{rupees(l.unit_price_paise * l.quantity)}</td>
+                </tr>
+              ))}
+              {lines.map(([k, v]) => (
+                <tr key={k} className="muted">
+                  <td>{k}</td>
+                  <td className="num">{rupees(v)}</td>
+                </tr>
+              ))}
+              <tr>
+                <th>Total</th>
+                <th className="num">{rupees(b.total_paise)}</th>
+              </tr>
+            </tbody>
+          </table>
+          <p className="muted">
+            {o.payment_method === "cod" ? "Cash on delivery" : "Paid online"} · payment {o.payment_status}
+          </p>
+        </section>
+        <section className="panel">
+          <h2>Timeline</h2>
+          <ol className="timeline">
+            {(o.history ?? []).map((h, i) => (
+              <li key={i}>
+                <Pill value={h.status} /> <span className="muted">by {h.by}</span> · {when(h.at)}
+                {h.note ? <div className="muted">{h.note}</div> : null}
+              </li>
+            ))}
+          </ol>
+        </section>
+      </div>
+    </>
+  );
+}

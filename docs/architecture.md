@@ -6,10 +6,10 @@
 |------------|------------------------|--------------|
 | catalog    | `catalog`: restaurants, menus | done |
 | identity   | `identity`: users, roles, refresh tokens (OTPs and rate limits in Redis) | done |
-| order      | `orders`: carts, orders, status history | planned |
-| dispatch   | `dispatch`: riders, offers, assignments | planned |
-| ledger     | `ledger`: double-entry accounts and postings, paise | planned |
-| realtime   | none: Socket.IO-compatible gateway over Redis pub/sub | planned |
+| orders     | `orders`: orders, items, status history, outbox | done (#6) |
+| dispatch   | `dispatch`: jobs, offers, trip payouts (live rider positions in Redis) | done (#10) |
+| ledger     | `ledger`: double-entry accounts, entries, postings in paise | done (#8) |
+| realtime   | none: Socket.IO gateway, rooms shared between instances through Redis | done (#7) |
 
 Rules:
 
@@ -32,8 +32,72 @@ PostGIS 16, Redis 7, Kafka 3.9 (single-node KRaft).
 
 ## Apps (`apps/`, TypeScript, pnpm + Turborepo)
 
-Customer and rider apps in React Native (Expo, Android first); restaurant
-dashboard and admin in Next.js. Added in follow-up PRs.
+| App | Stack | Status |
+|-----|-------|--------|
+| `customer` | Expo SDK 58, expo-router, React Query, zustand, socket.io-client | login, ordering and live tracking done (#12) |
+| `rider` | Expo SDK 58, expo-location + expo-task-manager, socket.io-client | done (#11) |
+| `restaurant` | Next.js 16 (client pages), React Query, socket.io-client | done (#9) |
+| `admin` | Next.js 16 + Refine (headless) | done (#13) |
+
+Apps import `@fd/api-client` (typed from `backend/api/*.yaml`) and `@fd/i18n`. Server
+data goes through React Query (cache + optimistic updates); small client state
+(session, cart) in zustand. Tokens are kept in SecureStore on mobile.
+
+Web apps (restaurant dashboard, admin) log in through `@fd/web-auth`: a tiny route
+in the Next.js server (`/api/session/*`) talks to identity, keeps the refresh token in
+an httpOnly, SameSite=Strict cookie scoped to `/api/session`, and hands the page only
+the 15-minute access token (kept in memory). The page calls the Go APIs directly with
+that bearer token, so the services allow the web origins listed in `CORS_ORIGINS`
+(exact matches, no credentials). Fonts are self-hosted with `@fontsource`.
+
+### Running it all (#14)
+
+- `docker-compose.yml` has the infrastructure by default and the whole app under the `app`
+  profile (`make demo`). One backend image (`docker/backend.Dockerfile`) holds every Go binary;
+  compose picks one per service. The two Next.js apps build as standalone servers
+  (`docker/web.Dockerfile`, `NEXT_OUTPUT=standalone`); their browser URLs are baked in at build.
+- Compose services read secrets from `.env` and override host names (`postgres`, `kafka:19092`).
+  Kafka advertises `localhost:9092` to your machine and `kafka:19092` inside compose.
+- One-shot `migrate` and `seed` (seed data plus `idctl demo` logins) run before the services start.
+- `backend/e2e` (build tag `e2e`, `make e2e`) drives a full order over HTTP against the running
+  app and checks the ledger; CI runs it on every push.
+
+### Admin panel
+
+- Admin lists (`/v1/admin/orders`, `/v1/admin/restaurants`, `/v1/admin/users`) page with
+  `limit`/`offset` and answer `has_more` (one extra row) instead of a total, so no `COUNT(*)`.
+  Each list loads its child rows (order items, user roles) in one extra query.
+- Business rules an admin can change live in the owning service's `settings` table as one
+  JSON document per key (`orders.settings` "pricing", `dispatch.settings` "dispatch"). The
+  `platform/settings` store decodes a saved document over the built-in defaults, caches it
+  for 30 s per instance, validates on save, and keeps the last good value if the database
+  can't be read. Taxes and app limits are not admin-editable.
+- Disabling a user stops OTP requests, logins and token refresh at once; an access token
+  already issued runs out within 15 minutes.
+
+### Rider app
+
+- Online means: a background location task (Android foreground service with a visible
+  notification) posts `/v1/dispatch/rider/online` every 15 s. Dispatch drops a rider who
+  hasn't reported for 60 s, so a killed app goes offline by itself.
+- Offers come over the socket (`offers:changed` in the `rider:<id>` room) with polling as a
+  backup. First accept wins (dispatch `ClaimJob`); the loser sees "another partner took it".
+- The trip screen is two steps: restaurant (pickup code to show, cooking/packed state) and
+  customer (address, note, cash to collect, customer's code to finish). Navigation hands off
+  to Google Maps through `google.navigation:` links.
+
+### Restaurant dashboard
+
+- Order board in three columns (New, Preparing, Ready). New orders arrive over the
+  socket (`order:updated` in the `restaurant:<id>` room), ring a chime and show the
+  count in the tab title. Polling every 60 s (10 s while the socket is down) is the
+  safety net.
+- Accept (with a prep time chip), reject (with a reason), ready and hand over (rider's
+  4-digit pickup code) all move the card at once and roll back if the server refuses.
+- Pause/resume taking orders and mark dishes out of stock (catalog
+  `PUT .../accepting-orders` and `PUT .../items/{itemID}/availability`; both drop the
+  menu cache). The dashboard reads its own restaurant page with `cache: "no-store"`
+  because customers get it with `max-age=60`.
 
 ## Auth
 
@@ -49,3 +113,95 @@ dashboard and admin in Next.js. Added in follow-up PRs.
   revokes every token from that login.
 - SMS provider is not chosen yet: OTPs go to the service log in dev, and the service
   refuses to start with `APP_ENV=production` until a provider is wired in.
+
+## Orders
+
+- The app sends item IDs and quantities only. The order service asks catalog for live
+  prices over `POST /internal/v1/price-check` and prices the cart itself (`orders.Pricing`:
+  delivery fee by distance with a cap, platform fee, 5% GST on food under section 9(5),
+  18% on fees, tip). Fees move to admin settings in #21.
+- Placing is idempotent: the app sends an `idempotency_key`; a retry returns the same order.
+- Status flow and who may move it are one table in `internal/orders/states.go`
+  (placed, accepted, ready, picked_up, delivered; exits rejected and cancelled). Customers can
+  cancel only before the restaurant accepts.
+- Two 4-digit OTPs per order: the rider shows the pickup OTP to the restaurant at handover,
+  and the customer gives the delivery OTP to the rider at the door. Each party's view of
+  an order leaves out what it shouldn't see (restaurants never get the address).
+- Every change writes a status-history row and an outbox row in the same transaction; a
+  background loop publishes outbox rows to Kafka (`order.placed`, `order.status_changed`),
+  at least once. Consumers must be idempotent.
+- `/internal/...` routes are protected by `X-Internal-Key` (shared `INTERNAL_API_KEY`) and must
+  not be exposed through the public load balancer. Signed service tokens replace this later.
+
+## Dispatch
+
+- Riders go online by posting their location to `/v1/dispatch/rider/online` and repeat it
+  every 15 s. Positions live in a Redis GEO set; a per-rider `seen` key with a 60 s TTL
+  decides who is online, so a dead phone drops out on its own. A `busy` key holds the
+  rider's current order so they get no new offers.
+- Dispatch consumes `order.status_changed`. On `accepted` (or `ready`) with no rider it
+  opens a job (one per order; redelivered events are ignored) and sends round 1: the
+  5 nearest free riders within 3 km, 30 s to accept. A loop every 2 s starts the next
+  round for jobs whose offers ran out, widening to 5 km then 7 km and repeating. If
+  every rider in reach has declined, the next round starts at once.
+- First accept wins: a conditional `UPDATE ... WHERE status = 'searching'` lets exactly one
+  rider claim the job. Dispatch then calls orders `POST /internal/v1/orders/{id}/assign`;
+  if orders refuses (order cancelled meanwhile), the job goes back to searching.
+- `delivered` closes the job and frees the rider; `cancelled`/`rejected` close every
+  open offer. Payout per trip (`dispatch.Rules`): ₹25 + ₹6/km restaurant to customer,
+  rounded to the rupee, between ₹30 and ₹120. Moves to admin settings with zones (#20).
+- Dispatch publishes `dispatch.offers_changed` (keyed by rider) so the realtime gateway
+  can push "refresh your offers" to the rider app; the app also polls as a fallback.
+- `GET /v1/dispatch/orders/{id}/rider` gives the live rider position to the order's
+  customer, its restaurant staff and admins (used by tracking, #12).
+
+## Realtime
+
+- `cmd/realtime` (:8085) serves Socket.IO v4 at `/socket.io/` (WebSocket with long-polling
+  fallback; works with the standard `socket.io-client`). Go library:
+  `github.com/zishang520/socket.io` v3.
+- The app sends its access token in the handshake (`auth: { token }`); bad or expired tokens
+  are refused, and a socket is disconnected when its token expires, so the client reconnects
+  with a fresh one (pass `auth` as a function).
+- On connect a socket joins `user:{id}`, plus `rider:{id}`, `restaurant:{id}` for each
+  restaurant role, or `admin`. `order:watch { order_id }` (with an ack) joins `order:{id}` after
+  the gateway checks `GET /v1/orders/{id}` with the user's own token, so orders stays the one
+  place that decides who sees an order. `order:unwatch` leaves it.
+- The gateway consumes Kafka (group `realtime`) and pushes:
+
+  | Event | Payload | Rooms |
+  |---|---|---|
+  | `order:updated` | `order_id, code, status, rider_id?, at` | order, restaurant, customer, rider, admin |
+  | `offers:changed` | `order_id, reason (offered/taken/closed), at` | rider |
+  | `rider:location` | `order_id, lat, lng, at` (volatile) | order |
+
+  Messages are hints: no addresses, phones or OTPs. Apps refetch over HTTP (React Query
+  invalidation) and keep a slow poll as a fallback while disconnected.
+- Several instances share rooms through the sharded Redis adapter (SPUBLISH, Redis 7+) in
+  static mode: 2 channels per namespace, each instance filters locally. The classic Go Redis
+  adapter was not used because it drops multi-room broadcasts on the other instances.
+- Dispatch publishes `dispatch.rider_location` on each ping from a rider who is on a trip.
+
+## Ledger
+
+- Double-entry journal in integer paise (`ledger.accounts`, `entries`, `postings`; positive
+  amount = debit). A deferred constraint trigger refuses any entry whose postings don't sum to
+  zero, and another trigger makes postings append-only. Fixes are reversing entries.
+- Booked only from order events (consumer group `ledger`), never from a public endpoint. Each
+  entry kind is unique per order, so replayed events can't double-post:
+
+  | Event | Entry | Postings |
+  |---|---|---|
+  | `placed`, online and paid | `payment_captured` | Dr gateway, Cr customer prepaid (total) |
+  | `delivered` | `order_delivered` | Dr customer prepaid (online) or rider cash (COD) for the total, Dr discounts; Cr restaurant payable (items minus commission and its GST), commission, GST collected (order GST + GST on commission), delivery fees, platform fees, rider payable (tip) |
+  | `delivered` | `rider_payout` | Dr rider payouts, Cr rider payable (trip pay from dispatch's internal `GET /internal/v1/trips/{id}`) |
+  | `cancelled`/`rejected`, refunded | `refund` | Dr customer prepaid, Cr gateway |
+
+- Commission: 20% of items plus 18% GST on it (`ledger.Rules`; per-restaurant contracts in #18).
+  The order event carries the full bill so the ledger never calls orders.
+- Money events must not be skipped: if booking fails (e.g. dispatch is down), the consumer stops
+  and the service exits; it retries from the same offset after restart.
+- Order GST is one account for now; the food (5%, section 9(5)) and fees (18%) split for GST
+  returns comes with settlements (#24), as do payouts and rider cash deposits.
+- Reads: rider earnings and cash in hand, restaurant payable (owner only), and for admins every
+  account, statements, an order's postings and the trial balance (always 0).

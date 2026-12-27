@@ -1,0 +1,46 @@
+# Admin panel
+
+The operations team's web screen: every order, restaurant, rider and user, plus the
+business rules that change without a deploy. Next.js 16 with Refine (headless:
+`@refinedev/core` for data, lists and routing; our own plain CSS). Runs on :3001.
+
+## Run it
+
+Start the backend first (see the root README), then:
+
+```sh
+cp apps/admin/.env.example apps/admin/.env.local
+pnpm --filter @fd/admin dev            # http://localhost:3001
+```
+
+The backend `.env` must list `http://localhost:3001` in `CORS_ORIGINS` (the example does).
+
+## Log in
+
+```sh
+set -a && . ./.env && set +a
+IDCTL_PASSWORD='choose-12+-chars' go -C backend run ./cmd/idctl create-staff -email you@example.in -name "Your Name" -role admin
+```
+
+The first login shows a QR code for an authenticator app; later logins ask for the 6-digit code.
+Only accounts with the admin role get in.
+
+## Screens
+
+- **Orders**: newest first, refreshed every 15 s. Filter by status or type an order code. Open one
+  for items, bill, address, rider and the full status timeline.
+- **Restaurants**: search by name or area; pause or resume taking orders from the list. Open one to
+  see its menu and switch dishes in or out of stock.
+- **Riders** and **All users**: search by name, phone or email, filter by role, disable or re-enable an
+  account (a disabled account can't log in; the confirm step stops accidents).
+- **Settings**: customer fees (base delivery fee and distance, per-km fee, cap, platform fee, farthest
+  delivery) and rider offers and pay (time to accept, riders per round, base and per-km pay, min/max).
+  Values are typed in rupees and saved in paise. Services pick up a change within 30 seconds.
+  Taxes are fixed by law and not editable.
+
+## Code
+
+- `src/lib/dataProvider.ts`: maps Refine resources to our APIs (`orders`, `restaurants`, `users`,
+  `settings`). Lists return `has_more` instead of a total count, so there's no `COUNT(*)` on big tables.
+- `src/lib/listParams.ts`: page and filters to `limit`/`offset`/query, unit tested.
+- Login is the same `@fd/web-auth` flow as the restaurant dashboard, with app `admin`.

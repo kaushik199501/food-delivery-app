@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Builds the current commit and deploys it to an AWS environment.
 #   deploy/deploy.sh dev              build, push and deploy this commit
-#   deploy/deploy.sh dev <image-tag>  redeploy an image already pushed (rollback)
+#   deploy/deploy.sh dev <version>    redeploy a version already pushed (rollback)
 # Needs: AWS CLI signed in, Docker, and the stack from deploy/aws/server.yaml.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-env=${1:?usage: deploy/deploy.sh <environment> [image-tag]}
+env=${1:?usage: deploy/deploy.sh <environment> [version]}
 stack="delivery-$env"
 region=${AWS_REGION:-ap-south-1}
 export AWS_REGION=$region AWS_DEFAULT_REGION=$region
@@ -24,13 +24,21 @@ fi
 if [ $# -ge 2 ]; then
   tag=$2
 else
-  if [ -n "$(git status --porcelain -- backend deploy)" ]; then
-    echo "Commit your changes in backend/ and deploy/ first: images are named after the commit." >&2
+  if [ -n "$(git status --porcelain)" ]; then
+    echo "Commit your changes first: images are named after the commit." >&2
     exit 1
   fi
   tag=$(git rev-parse --short=12 HEAD)
   aws ecr get-login-password | docker login --username AWS --password-stdin "${repo%%/*}"
-  docker buildx build --platform linux/amd64 -f deploy/Dockerfile -t "$repo:$tag" --push .
+  docker buildx build --platform linux/amd64 --push -t "$repo:backend-$tag" -f docker/backend.Dockerfile .
+  # Empty URLs make the dashboards call the backend on their own address (see Caddyfile).
+  for app in restaurant admin; do
+    docker buildx build --platform linux/amd64 --push -t "$repo:$app-$tag" -f docker/web.Dockerfile \
+      --build-arg APP=$app --build-arg NEXT_PUBLIC_REALTIME_URL=/ \
+      --build-arg NEXT_PUBLIC_IDENTITY_URL= --build-arg NEXT_PUBLIC_CATALOG_URL= \
+      --build-arg NEXT_PUBLIC_ORDERS_URL= --build-arg NEXT_PUBLIC_DISPATCH_URL= \
+      --build-arg NEXT_PUBLIC_LEDGER_URL= .
+  done
 fi
 
 for f in compose.yml caddy/Caddyfile server.sh; do
@@ -38,7 +46,7 @@ for f in compose.yml caddy/Caddyfile server.sh; do
 done
 
 echo "Deploying $tag to $env..."
-run="cloud-init status --wait >/dev/null; aws s3 cp --only-show-errors s3://$bucket/deploy/server.sh /opt/delivery/server.sh --region $region && bash /opt/delivery/server.sh $repo:$tag $bucket /delivery/$env/env $region"
+run="cloud-init status --wait >/dev/null; aws s3 cp --only-show-errors s3://$bucket/deploy/server.sh /opt/delivery/server.sh --region $region && bash /opt/delivery/server.sh $repo $tag $bucket /delivery/$env/env $region"
 id=$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript \
   --comment "deploy $tag" --parameters "commands=[\"$run\"]" --query Command.CommandId --output text)
 
@@ -55,4 +63,4 @@ if [ "$status" != Success ]; then
   echo "Deploy failed: $status" >&2
   exit 1
 fi
-echo "Deployed. Server address: $(out Address)"
+echo "Deployed $tag. Server address: $(out Address)"

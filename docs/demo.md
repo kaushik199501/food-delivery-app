@@ -1,0 +1,108 @@
+# Demo: run the whole app and place an order end to end
+
+Everything runs on your computer with Docker. Phones (customer and rider apps) talk to it over
+your Wi-Fi. Outside services that aren't signed up yet are simulated: SMS codes are printed
+in the log instead of sent, payments are cash on delivery, maps use straight-line distance.
+
+## 1. Start it (about 3 minutes the first time)
+
+You need Docker, Go 1.26, Node 22 and pnpm 9.
+
+```sh
+cp .env.example .env
+make keys        # once: dev signing and encryption keys, appended to .env
+make demo        # builds and starts every service, both web apps, seed data and demo logins
+```
+
+When it finishes:
+
+| What | Where |
+|---|---|
+| Restaurant dashboard | http://localhost:3000 |
+| Admin panel | http://localhost:3001 |
+| Backend services | http://localhost:8081 to 8086 |
+
+Check it works without touching a phone: `make e2e` runs a full order (customer orders, restaurant
+accepts, rider is found, pickup and delivery codes, ledger balances) in about 2 seconds and prints each step.
+
+Stop with `make demo-down`. Your data stays; `docker compose --profile app down -v` wipes it.
+
+## 2. Demo logins
+
+| App | Login | Password or code |
+|---|---|---|
+| Admin panel | `admin@demo.test` | `Demo-Admin-2027` |
+| Restaurant dashboard (Thakurbari Kitchen, Park Street) | `owner@demo.test` | `Demo-Kitchen-2027` |
+| Rider app | `9830000101` (Ravi) or `9830000102` (Sumit) | code from `make otp` |
+| Customer app | any mobile number; first login asks for name and date of birth | code from `make otp` |
+
+- Staff logins ask for two-factor on first use: scan the QR code with Google Authenticator or
+  any authenticator app, then type its 6-digit code. Next time only the 6-digit code is asked.
+- Phone logins: tap **Send code**, then run `make otp` on the computer to see the code.
+- These accounts are created only when `APP_ENV` is not `production`.
+
+## 3. Put the apps on Android phones
+
+Both phones must be on the same Wi-Fi as the computer. Find the computer's address
+(`ipconfig getifaddr en0` on a Mac, `hostname -I` on Linux), say `192.168.1.20`.
+
+```sh
+pnpm install
+cp apps/customer/.env.example apps/customer/.env   # set every URL to http://192.168.1.20:<port>
+cp apps/rider/.env.example apps/rider/.env         # same
+pnpm --filter @fd/customer start                   # scan the QR code with Expo Go
+pnpm --filter @fd/rider start --dev-client         # rider needs a development build, see apps/rider/README.md
+```
+
+On an Android emulator on the same computer, skip the `.env` step: the apps already use `10.0.2.2`.
+
+## 4. The demo script (about 10 minutes)
+
+Have three screens ready: the restaurant dashboard on a laptop, the customer app on one phone,
+the rider app on another. Admin on a second browser tab.
+
+1. **Restaurant opens.** Log in to the dashboard as the owner. Thakurbari Kitchen shows **Open**.
+   Turn the sound on when the browser asks: new orders ring.
+2. **Rider goes online.** Log in to the rider app as Ravi and flip **Go online**. Allow location.
+   (Ravi needs to be within a few km of Park Street. On an emulator, set the location to
+   22.5535, 88.3520 in the emulator's Location settings.)
+3. **Customer orders.** In the customer app, log in with your own number, pick Thakurbari Kitchen,
+   add Fish Fry and Kosha Mangsho, check the bill (delivery fee, platform fee, GST), choose cash on
+   delivery and place the order.
+4. **Restaurant accepts.** The order rings on the dashboard within a second. Tap **Accept**, choose
+   a cooking time. The customer's screen moves to *Preparing* with the time.
+5. **Rider gets the offer.** Ravi's phone shows the offer with pay and distances and a 30-second
+   countdown. Tap **Accept**. The customer now sees the rider's name and, once the rider moves,
+   the rider on the tracker.
+6. **Food is ready.** On the dashboard tap **Ready**. At the counter the rider shows the big pickup
+   code; the restaurant types it and taps **Hand over**. A wrong code gets a clear message.
+7. **Delivery.** The customer's screen shows a 4-digit delivery code. The rider types it and taps
+   **Mark delivered**, after collecting the cash amount shown.
+8. **Money.** In the rider app open **Earnings**: today's pay and cash held. In the admin panel open
+   the order: every status with its time. The ledger booked the sale, the 20% commission plus GST,
+   and the rider's pay, and it still balances.
+9. **Admin controls.** In admin **Settings** change the platform fee, wait 30 seconds, and the next
+   customer bill shows it. Pause the restaurant from **Restaurants** and the customer app shows it
+   as closed.
+
+## When something goes wrong
+
+- `make demo` says a port is in use: something else is on 3000, 3001, 5432, 6379, 9092 or 8081-8086.
+  Stop it (or `make demo-down` an earlier run) and try again.
+- No offer reaches the rider: the rider must be **online** and within the delivery radius of the
+  restaurant. Check the rider's location.
+- A phone can't connect: the URLs in the app's `.env` must use the computer's Wi-Fi address, not
+  `localhost`, and the computer's firewall must allow ports 8081-8086.
+- See what a service is doing: `docker compose logs -f orders` (or catalog, identity, dispatch,
+  realtime, ledger).
+- Start fresh: `docker compose --profile app down -v && make demo`.
+
+## Legal checklist (checked for this demo)
+
+| Rule | Where it stands |
+|---|---|
+| Age at signup | Date of birth is required; under-18s are refused by the server (identity `MinAge`). |
+| Self-hosted fonts | Web apps bundle Noto Sans with `@fontsource`; mobile apps bundle the font files. No request goes to Google Fonts. |
+| No session replay | No replay or heatmap tool anywhere; Sentry (when turned on) is errors only. |
+| Unsubscribe links | There are no marketing messages yet. They get an unsubscribe link when they're built (Phase 1 notifications). |
+| Two more rules | Not named yet. |

@@ -1,0 +1,706 @@
+// Package orders takes orders from customers and moves them through
+// restaurant acceptance, pickup and delivery.
+package orders
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/big"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/kaushik199501/food-delivery-app/backend/internal/orders/ordersdb"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/settings"
+)
+
+// Kafka topics this service publishes.
+const (
+	TopicOrderPlaced        = "order.placed"
+	TopicOrderStatusChanged = "order.status_changed"
+)
+
+// Error is a failure the client can act on.
+type Error struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *Error) Error() string { return e.Code + ": " + e.Message }
+
+func newErr(status int, code, msg string) *Error { return &Error{status, code, msg} }
+
+func invalid(msg string) *Error { return newErr(http.StatusBadRequest, "invalid_request", msg) }
+
+var (
+	errNotFound        = newErr(http.StatusNotFound, "not_found", "order not found")
+	errNotAllowed      = newErr(http.StatusConflict, "invalid_transition", "the order can't be changed that way now")
+	errForbidden       = newErr(http.StatusForbidden, "forbidden", "you can't act on this order")
+	errRestaurantGone  = newErr(http.StatusNotFound, "restaurant_not_found", "this restaurant is no longer available")
+	errRestaurantShut  = newErr(http.StatusConflict, "restaurant_closed", "the restaurant isn't taking orders right now")
+	errItemUnavailable = newErr(http.StatusConflict, "item_unavailable", "some items are no longer available")
+	errTooFar          = newErr(http.StatusUnprocessableEntity, "not_serviceable", "this restaurant doesn't deliver to that address")
+	errWrongOTP        = newErr(http.StatusUnprocessableEntity, "wrong_otp", "that code doesn't match")
+	errNoRider         = newErr(http.StatusConflict, "no_rider", "no delivery partner is assigned yet")
+)
+
+// Service implements order placement and the order lifecycle.
+type Service struct {
+	pool    *pgxpool.Pool
+	q       *ordersdb.Queries
+	catalog Catalog
+	pricing *settings.Store[Pricing]
+	log     *slog.Logger
+}
+
+// NewService wires the order service.
+// NewService builds the service. pricing is the built-in default; an admin's
+// saved pricing (orders.settings) overrides it, re-read every 30 s.
+func NewService(pool *pgxpool.Pool, catalog Catalog, pricing Pricing, log *slog.Logger) *Service {
+	q := ordersdb.New(pool)
+	store := settings.New("pricing", settings.Backend{
+		Get: q.GetSetting,
+		Put: func(ctx context.Context, key string, value []byte, by uuid.NullUUID) error {
+			return q.PutSetting(ctx, ordersdb.PutSettingParams{Key: key, Value: value, UpdatedBy: by})
+		},
+	}, func() Pricing { return pricing }, 30*time.Second, log)
+	return &Service{pool: pool, q: q, catalog: catalog, pricing: store, log: log}
+}
+
+// CartLine is one line the app sends. Prices come from the catalog, never the app.
+type CartLine struct {
+	ItemID   uuid.UUID `json:"item_id"`
+	Quantity int       `json:"quantity"`
+}
+
+// Address is where the order goes.
+type Address struct {
+	Text string  `json:"text"`
+	Lat  float64 `json:"lat"`
+	Lng  float64 `json:"lng"`
+}
+
+// Cart is what the customer wants to order.
+type Cart struct {
+	RestaurantID uuid.UUID  `json:"restaurant_id"`
+	Lines        []CartLine `json:"lines"`
+	Address      Address    `json:"address"`
+	TipPaise     int64      `json:"tip_paise"`
+}
+
+// QuoteLine is a priced line, echoed back for the bill.
+type QuoteLine struct {
+	ItemID         uuid.UUID `json:"item_id"`
+	Name           string    `json:"name"`
+	UnitPricePaise int64     `json:"unit_price_paise"`
+	Quantity       int       `json:"quantity"`
+	IsVeg          bool      `json:"is_veg"`
+}
+
+// Quote is the bill for a cart before it is placed.
+type Quote struct {
+	RestaurantName string      `json:"restaurant_name"`
+	Lines          []QuoteLine `json:"lines"`
+	Bill           Bill        `json:"bill"`
+	EtaMinutes     int         `json:"eta_minutes"`
+	restaurant     CatalogRestaurant
+}
+
+func (s *Service) validateCart(c Cart, p Pricing) error {
+	if len(c.Lines) == 0 {
+		return invalid("the cart is empty")
+	}
+	if len(c.Lines) > p.MaxItemsPerOrder {
+		return invalid("too many different items")
+	}
+	seen := map[uuid.UUID]bool{}
+	for _, l := range c.Lines {
+		if l.Quantity < 1 || l.Quantity > p.MaxQuantityPerItem {
+			return invalid(fmt.Sprintf("quantity must be between 1 and %d", p.MaxQuantityPerItem))
+		}
+		if seen[l.ItemID] {
+			return invalid("each item may appear once; use quantity")
+		}
+		seen[l.ItemID] = true
+	}
+	if c.Address.Lat < -90 || c.Address.Lat > 90 || c.Address.Lng < -180 || c.Address.Lng > 180 || (c.Address.Lat == 0 && c.Address.Lng == 0) {
+		return invalid("address location is missing")
+	}
+	if strings.TrimSpace(c.Address.Text) == "" || len(c.Address.Text) > 300 {
+		return invalid("address text is required (up to 300 characters)")
+	}
+	if c.TipPaise < 0 || c.TipPaise > p.MaxTipPaise {
+		return invalid("tip is out of range")
+	}
+	return nil
+}
+
+// Quote prices a cart with live catalog prices.
+func (s *Service) Quote(ctx context.Context, c Cart) (*Quote, error) {
+	pricing := s.pricing.Get(ctx)
+	if err := s.validateCart(c, pricing); err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, len(c.Lines))
+	for i, l := range c.Lines {
+		ids[i] = l.ItemID
+	}
+	pc, err := s.catalog.PriceCheck(ctx, c.RestaurantID, ids)
+	if errors.Is(err, ErrRestaurantNotFound) {
+		return nil, errRestaurantGone
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !pc.Restaurant.IsAcceptingOrders {
+		return nil, errRestaurantShut
+	}
+	byID := make(map[uuid.UUID]CatalogItem, len(pc.Items))
+	for _, it := range pc.Items {
+		byID[it.ID] = it
+	}
+	q := &Quote{RestaurantName: pc.Restaurant.Name, restaurant: pc.Restaurant}
+	lines := make([]Line, 0, len(c.Lines))
+	for _, l := range c.Lines {
+		it, ok := byID[l.ItemID]
+		if !ok || !it.IsAvailable {
+			return nil, errItemUnavailable
+		}
+		q.Lines = append(q.Lines, QuoteLine{ItemID: it.ID, Name: it.Name, UnitPricePaise: it.PricePaise, Quantity: l.Quantity, IsVeg: it.IsVeg})
+		lines = append(lines, Line{UnitPricePaise: it.PricePaise, Quantity: l.Quantity})
+	}
+	dist := DistanceM(pc.Restaurant.Lat, pc.Restaurant.Lng, c.Address.Lat, c.Address.Lng)
+	bill, err := pricing.Compute(lines, dist, c.TipPaise)
+	if errors.Is(err, ErrTooFar) {
+		return nil, errTooFar
+	}
+	if err != nil {
+		return nil, err
+	}
+	q.Bill = bill
+	// Prep time + about 4 minutes per km in city traffic + 5 minutes for pickup and handover.
+	q.EtaMinutes = int(pc.Restaurant.PrepTimeMinutes) + dist*4/1000 + 5
+	return q, nil
+}
+
+// PlaceRequest is a cart plus payment choice.
+type PlaceRequest struct {
+	Cart
+	PaymentMethod  string `json:"payment_method"`
+	DeliveryNote   string `json:"delivery_note"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+// Place creates the order. Repeating a request with the same idempotency key
+// returns the first order instead of creating another (safe to retry on bad networks).
+func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceRequest) (*OrderView, error) {
+	if r.PaymentMethod != "cod" && r.PaymentMethod != "online" {
+		return nil, invalid("payment_method must be cod or online")
+	}
+	if k := r.IdempotencyKey; len(k) < 8 || len(k) > 64 {
+		return nil, invalid("idempotency_key must be 8 to 64 characters")
+	}
+	if len(r.DeliveryNote) > 200 {
+		return nil, invalid("delivery note is too long")
+	}
+	if id, err := s.q.GetOrderIDByIdempotencyKey(ctx, ordersdb.GetOrderIDByIdempotencyKeyParams{CustomerID: customerID, IdempotencyKey: r.IdempotencyKey}); err == nil {
+		return s.view(ctx, id, ActorCustomer)
+	}
+	q, err := s.Quote(ctx, r.Cart)
+	if err != nil {
+		return nil, err
+	}
+	code, err := randomString(codeAlphabet, 6)
+	if err != nil {
+		return nil, err
+	}
+	dOTP, _ := randomString("0123456789", 4)
+	pOTP, _ := randomString("0123456789", 4)
+
+	var orderID uuid.UUID
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		qtx := s.q.WithTx(tx)
+		id, err := qtx.InsertOrder(ctx, ordersdb.InsertOrderParams{
+			Code: code[:3] + "-" + code[3:], CustomerID: customerID,
+			RestaurantID: r.RestaurantID, RestaurantName: q.RestaurantName,
+			RestaurantLat: q.restaurant.Lat, RestaurantLng: q.restaurant.Lng,
+			ItemsTotalPaise: q.Bill.ItemsTotalPaise, DeliveryFeePaise: q.Bill.DeliveryFeePaise,
+			PlatformFeePaise: q.Bill.PlatformFeePaise, TaxPaise: q.Bill.TaxPaise, TipPaise: q.Bill.TipPaise,
+			DiscountPaise: q.Bill.DiscountPaise, TotalPaise: q.Bill.TotalPaise,
+			PaymentMethod: r.PaymentMethod, DeliveryAddress: strings.TrimSpace(r.Address.Text),
+			DeliveryLat: r.Address.Lat, DeliveryLng: r.Address.Lng, DeliveryNote: strings.TrimSpace(r.DeliveryNote),
+			DistanceM: int32(q.Bill.DistanceM), DeliveryOtp: dOTP, PickupOtp: pOTP, IdempotencyKey: r.IdempotencyKey,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Lost a race with a retry of the same request.
+			id, err = qtx.GetOrderIDByIdempotencyKey(ctx, ordersdb.GetOrderIDByIdempotencyKeyParams{CustomerID: customerID, IdempotencyKey: r.IdempotencyKey})
+			orderID = id
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		orderID = id
+		items := make([]ordersdb.InsertOrderItemsParams, len(q.Lines))
+		for i, l := range q.Lines {
+			items[i] = ordersdb.InsertOrderItemsParams{
+				OrderID: id, LineNo: int32(i + 1), ItemID: l.ItemID, Name: l.Name,
+				UnitPricePaise: l.UnitPricePaise, Quantity: int32(l.Quantity), IsVeg: l.IsVeg,
+			}
+		}
+		if _, err := qtx.InsertOrderItems(ctx, items); err != nil {
+			return err
+		}
+		if err := qtx.InsertStatusEvent(ctx, ordersdb.InsertStatusEventParams{
+			OrderID: id, ToStatus: StatusPlaced, ActorRole: ActorCustomer, ActorID: uuid.NullUUID{UUID: customerID, Valid: true},
+		}); err != nil {
+			return err
+		}
+		if r.PaymentMethod == "online" {
+			// Simulated gateway: paid at once. The payments service (#22) replaces this.
+			if err := qtx.UpdateOrderStatus(ctx, ordersdb.UpdateOrderStatusParams{ID: id, Status: StatusPlaced, PaymentStatus: pgtype.Text{String: "paid", Valid: true}}); err != nil {
+				return err
+			}
+		}
+		o, err := qtx.GetOrder(ctx, id)
+		if err != nil {
+			return err
+		}
+		return outbox(ctx, qtx, TopicOrderPlaced, o)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.view(ctx, orderID, ActorCustomer)
+}
+
+// ---------- reading ----------
+
+// OrderView is an order as one party may see it. OTPs and the exact address
+// are only filled in for the party that needs them.
+type OrderView struct {
+	ID              uuid.UUID     `json:"id"`
+	Code            string        `json:"code"`
+	Status          string        `json:"status"`
+	RestaurantID    uuid.UUID     `json:"restaurant_id"`
+	RestaurantName  string        `json:"restaurant_name"`
+	RestaurantLat   float64       `json:"restaurant_lat"`
+	RestaurantLng   float64       `json:"restaurant_lng"`
+	Items           []QuoteLine   `json:"items"`
+	Bill            Bill          `json:"bill"`
+	PaymentMethod   string        `json:"payment_method"`
+	PaymentStatus   string        `json:"payment_status"`
+	DeliveryAddress string        `json:"delivery_address,omitempty"`
+	DeliveryLat     float64       `json:"delivery_lat,omitempty"`
+	DeliveryLng     float64       `json:"delivery_lng,omitempty"`
+	DeliveryNote    string        `json:"delivery_note,omitempty"`
+	DeliveryOTP     string        `json:"delivery_otp,omitempty"`
+	PickupOTP       string        `json:"pickup_otp,omitempty"`
+	PrepTimeMinutes *int32        `json:"prep_time_minutes,omitempty"`
+	RiderID         *uuid.UUID    `json:"rider_id,omitempty"`
+	CancelReason    string        `json:"cancel_reason,omitempty"`
+	PlacedAt        time.Time     `json:"placed_at"`
+	AcceptedAt      *time.Time    `json:"accepted_at,omitempty"`
+	ReadyAt         *time.Time    `json:"ready_at,omitempty"`
+	PickedUpAt      *time.Time    `json:"picked_up_at,omitempty"`
+	DeliveredAt     *time.Time    `json:"delivered_at,omitempty"`
+	ClosedAt        *time.Time    `json:"closed_at,omitempty"`
+	History         []StatusEvent `json:"history,omitempty"`
+	customerID      uuid.UUID
+}
+
+// StatusEvent is one step in the order's history.
+type StatusEvent struct {
+	Status string    `json:"status"`
+	By     string    `json:"by"`
+	Note   string    `json:"note,omitempty"`
+	At     time.Time `json:"at"`
+}
+
+func toView(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, actor string) OrderView {
+	v := OrderView{
+		ID: o.ID, Code: o.Code, Status: o.Status, RestaurantID: o.RestaurantID, RestaurantName: o.RestaurantName,
+		RestaurantLat: o.RestaurantLat, RestaurantLng: o.RestaurantLng,
+		Bill: Bill{
+			ItemsTotalPaise: o.ItemsTotalPaise, DeliveryFeePaise: o.DeliveryFeePaise, PlatformFeePaise: o.PlatformFeePaise,
+			TaxPaise: o.TaxPaise, TipPaise: o.TipPaise, DiscountPaise: o.DiscountPaise, TotalPaise: o.TotalPaise, DistanceM: int(o.DistanceM),
+		},
+		PaymentMethod: o.PaymentMethod, PaymentStatus: o.PaymentStatus, CancelReason: o.CancelReason,
+		PlacedAt: o.PlacedAt, AcceptedAt: o.AcceptedAt, ReadyAt: o.ReadyAt, PickedUpAt: o.PickedUpAt,
+		DeliveredAt: o.DeliveredAt, ClosedAt: o.ClosedAt, Items: []QuoteLine{}, customerID: o.CustomerID,
+	}
+	if o.PrepTimeMinutes.Valid {
+		p := o.PrepTimeMinutes.Int32
+		v.PrepTimeMinutes = &p
+	}
+	if o.RiderID.Valid {
+		r := o.RiderID.UUID
+		v.RiderID = &r
+	}
+	for _, it := range items {
+		v.Items = append(v.Items, QuoteLine{ItemID: it.ItemID, Name: it.Name, UnitPricePaise: it.UnitPricePaise, Quantity: int(it.Quantity), IsVeg: it.IsVeg})
+	}
+	switch actor {
+	case ActorCustomer:
+		v.DeliveryAddress, v.DeliveryLat, v.DeliveryLng, v.DeliveryNote = o.DeliveryAddress, o.DeliveryLat, o.DeliveryLng, o.DeliveryNote
+		v.DeliveryOTP = o.DeliveryOtp
+	case ActorRider:
+		v.DeliveryAddress, v.DeliveryLat, v.DeliveryLng, v.DeliveryNote = o.DeliveryAddress, o.DeliveryLat, o.DeliveryLng, o.DeliveryNote
+		v.PickupOTP = o.PickupOtp
+	case ActorAdmin:
+		v.DeliveryAddress, v.DeliveryLat, v.DeliveryLng, v.DeliveryNote = o.DeliveryAddress, o.DeliveryLat, o.DeliveryLng, o.DeliveryNote
+	case ActorRestaurant:
+		v.DeliveryNote = o.DeliveryNote // cooking notes are useful; the address is not theirs to see
+	}
+	return v
+}
+
+// views turns a page of orders into views with exactly one query for all items.
+func (s *Service) views(ctx context.Context, os []ordersdb.OrdersOrder, actor string) ([]OrderView, error) {
+	ids := make([]uuid.UUID, len(os))
+	for i, o := range os {
+		ids[i] = o.ID
+	}
+	items, err := s.q.ListItemsForOrders(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byOrder := map[uuid.UUID][]ordersdb.OrdersOrderItem{}
+	for _, it := range items {
+		byOrder[it.OrderID] = append(byOrder[it.OrderID], it)
+	}
+	out := make([]OrderView, len(os))
+	for i, o := range os {
+		out[i] = toView(o, byOrder[o.ID], actor)
+	}
+	return out, nil
+}
+
+func (s *Service) view(ctx context.Context, id uuid.UUID, actor string) (*OrderView, error) {
+	o, err := s.q.GetOrder(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	vs, err := s.views(ctx, []ordersdb.OrdersOrder{o}, actor)
+	if err != nil {
+		return nil, err
+	}
+	evs, err := s.q.ListStatusEvents(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	v := vs[0]
+	for _, e := range evs {
+		v.History = append(v.History, StatusEvent{Status: e.ToStatus, By: e.ActorRole, Note: e.Note, At: e.At})
+	}
+	return &v, nil
+}
+
+// Get returns an order if the caller is allowed to see it.
+func (s *Service) Get(ctx context.Context, c *auth.Claims, id uuid.UUID) (*OrderView, error) {
+	o, err := s.q.GetOrder(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	actor := actorFor(c)
+	if !mayView(c, actor, o) {
+		return nil, errNotFound // don't reveal that the order exists
+	}
+	return s.view(ctx, id, actor)
+}
+
+func mayView(c *auth.Claims, actor string, o ordersdb.OrdersOrder) bool {
+	uid, _ := c.UserID()
+	switch actor {
+	case ActorCustomer:
+		return o.CustomerID == uid
+	case ActorRestaurant:
+		return canActForRestaurant(c, o.RestaurantID)
+	case ActorRider:
+		return o.RiderID.Valid && o.RiderID.UUID == uid
+	case ActorAdmin:
+		return c.Has(auth.RoleAdmin)
+	}
+	return false
+}
+
+func canActForRestaurant(c *auth.Claims, restaurantID uuid.UUID) bool {
+	return c.HasScoped(auth.RoleRestaurantOwner, restaurantID) || c.HasScoped(auth.RoleRestaurantStaff, restaurantID)
+}
+
+// ListMine returns the customer's orders, newest first, 20 per page.
+func (s *Service) ListMine(ctx context.Context, customerID uuid.UUID, before *time.Time) ([]OrderView, error) {
+	os, err := s.q.ListCustomerOrders(ctx, ordersdb.ListCustomerOrdersParams{CustomerID: customerID, Before: before, MaxResults: 20})
+	if err != nil {
+		return nil, err
+	}
+	return s.views(ctx, os, ActorCustomer)
+}
+
+// RestaurantBoard returns the restaurant's open orders, oldest first.
+func (s *Service) RestaurantBoard(ctx context.Context, c *auth.Claims, restaurantID uuid.UUID) ([]OrderView, error) {
+	if !canActForRestaurant(c, restaurantID) {
+		return nil, errForbidden
+	}
+	os, err := s.q.ListRestaurantOpenOrders(ctx, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	return s.views(ctx, os, ActorRestaurant)
+}
+
+// RiderTrips returns the rider's current orders.
+func (s *Service) RiderTrips(ctx context.Context, riderID uuid.UUID) ([]OrderView, error) {
+	os, err := s.q.ListRiderOpenOrders(ctx, uuid.NullUUID{UUID: riderID, Valid: true})
+	if err != nil {
+		return nil, err
+	}
+	return s.views(ctx, os, ActorRider)
+}
+
+// ---------- changing status ----------
+
+// Change is one requested status change.
+type Change struct {
+	To          string
+	PrepMinutes int    // accept
+	Reason      string // reject, cancel
+	OTP         string // handover (pickup OTP) and delivery (delivery OTP)
+}
+
+// Transition applies a status change after checking who is asking and whether
+// the order is in a state that allows it. Each change is one transaction with
+// a history row and an outbox event.
+func (s *Service) Transition(ctx context.Context, c *auth.Claims, id uuid.UUID, ch Change) (*OrderView, error) {
+	actor := actorFor(c)
+	uid, _ := c.UserID()
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		qtx := s.q.WithTx(tx)
+		o, err := qtx.GetOrderForUpdate(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !mayView(c, actor, o) {
+			return errNotFound
+		}
+		if !CanTransition(o.Status, ch.To, actor) {
+			return errNotAllowed
+		}
+		p := ordersdb.UpdateOrderStatusParams{ID: id, Status: ch.To}
+		switch ch.To {
+		case StatusAccepted:
+			if ch.PrepMinutes < 5 || ch.PrepMinutes > 120 {
+				return invalid("prep time must be 5 to 120 minutes")
+			}
+			p.PrepTimeMinutes = pgtype.Int4{Int32: int32(ch.PrepMinutes), Valid: true}
+		case StatusRejected, StatusCancelled:
+			reason := strings.TrimSpace(ch.Reason)
+			if reason == "" || len(reason) > 200 {
+				return invalid("a reason (up to 200 characters) is required")
+			}
+			p.CancelReason = pgtype.Text{String: reason, Valid: true}
+			if o.PaymentStatus == "paid" {
+				// Simulated refund; the payments service (#22) will refund to source or wallet.
+				p.PaymentStatus = pgtype.Text{String: "refunded", Valid: true}
+			}
+		case StatusPickedUp:
+			if !o.RiderID.Valid {
+				return errNoRider
+			}
+			if ch.OTP != o.PickupOtp {
+				return errWrongOTP
+			}
+		case StatusDelivered:
+			if actor == ActorRider && ch.OTP != o.DeliveryOtp {
+				return errWrongOTP
+			}
+			if o.PaymentMethod == "cod" {
+				p.PaymentStatus = pgtype.Text{String: "paid", Valid: true} // cash collected at the door
+			}
+		}
+		if err := qtx.UpdateOrderStatus(ctx, p); err != nil {
+			return err
+		}
+		if err := qtx.InsertStatusEvent(ctx, ordersdb.InsertStatusEventParams{
+			OrderID: id, FromStatus: pgtype.Text{String: o.Status, Valid: true}, ToStatus: ch.To,
+			ActorRole: actor, ActorID: uuid.NullUUID{UUID: uid, Valid: uid != uuid.Nil}, Note: strings.TrimSpace(ch.Reason),
+		}); err != nil {
+			return err
+		}
+		updated, err := qtx.GetOrder(ctx, id)
+		if err != nil {
+			return err
+		}
+		return outbox(ctx, qtx, TopicOrderStatusChanged, updated)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.view(ctx, id, actor)
+}
+
+// AssignRider records the rider dispatch chose. Called by the dispatch service.
+func (s *Service) AssignRider(ctx context.Context, id, riderID uuid.UUID) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		qtx := s.q.WithTx(tx)
+		o, err := qtx.GetOrderForUpdate(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if o.Status != StatusAccepted && o.Status != StatusReady {
+			return errNotAllowed
+		}
+		if o.RiderID.Valid && o.RiderID.UUID != riderID {
+			return newErr(http.StatusConflict, "already_assigned", "another delivery partner has this order")
+		}
+		if err := qtx.AssignRider(ctx, ordersdb.AssignRiderParams{ID: id, RiderID: uuid.NullUUID{UUID: riderID, Valid: true}}); err != nil {
+			return err
+		}
+		if err := qtx.InsertStatusEvent(ctx, ordersdb.InsertStatusEventParams{
+			OrderID: id, FromStatus: pgtype.Text{String: o.Status, Valid: true}, ToStatus: o.Status,
+			ActorRole: ActorSystem, ActorID: uuid.NullUUID{UUID: riderID, Valid: true}, Note: "rider assigned",
+		}); err != nil {
+			return err
+		}
+		updated, err := qtx.GetOrder(ctx, id)
+		if err != nil {
+			return err
+		}
+		return outbox(ctx, qtx, TopicOrderStatusChanged, updated)
+	})
+}
+
+// Event is the payload published to Kafka for every order change.
+type Event struct {
+	OrderID       uuid.UUID  `json:"order_id"`
+	Code          string     `json:"code"`
+	Status        string     `json:"status"`
+	CustomerID    uuid.UUID  `json:"customer_id"`
+	RestaurantID  uuid.UUID  `json:"restaurant_id"`
+	RiderID       *uuid.UUID `json:"rider_id,omitempty"`
+	RestaurantLat float64    `json:"restaurant_lat"`
+	RestaurantLng float64    `json:"restaurant_lng"`
+	DeliveryLat   float64    `json:"delivery_lat"`
+	DeliveryLng   float64    `json:"delivery_lng"`
+	PrepMinutes   *int32     `json:"prep_time_minutes,omitempty"`
+	// The bill, so the ledger can book an order without calling back.
+	ItemsTotalPaise  int64     `json:"items_total_paise"`
+	DeliveryFeePaise int64     `json:"delivery_fee_paise"`
+	PlatformFeePaise int64     `json:"platform_fee_paise"`
+	TaxPaise         int64     `json:"tax_paise"`
+	TipPaise         int64     `json:"tip_paise"`
+	DiscountPaise    int64     `json:"discount_paise"`
+	TotalPaise       int64     `json:"total_paise"`
+	PaymentMethod    string    `json:"payment_method"`
+	PaymentStatus    string    `json:"payment_status"`
+	At               time.Time `json:"at"`
+}
+
+func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.OrdersOrder) error {
+	e := Event{
+		OrderID: o.ID, Code: o.Code, Status: o.Status, CustomerID: o.CustomerID, RestaurantID: o.RestaurantID,
+		RestaurantLat: o.RestaurantLat, RestaurantLng: o.RestaurantLng, DeliveryLat: o.DeliveryLat, DeliveryLng: o.DeliveryLng,
+		ItemsTotalPaise: o.ItemsTotalPaise, DeliveryFeePaise: o.DeliveryFeePaise, PlatformFeePaise: o.PlatformFeePaise,
+		TaxPaise: o.TaxPaise, TipPaise: o.TipPaise, DiscountPaise: o.DiscountPaise,
+		TotalPaise: o.TotalPaise, PaymentMethod: o.PaymentMethod, PaymentStatus: o.PaymentStatus, At: o.UpdatedAt,
+	}
+	if o.RiderID.Valid {
+		r := o.RiderID.UUID
+		e.RiderID = &r
+	}
+	if o.PrepTimeMinutes.Valid {
+		p := o.PrepTimeMinutes.Int32
+		e.PrepMinutes = &p
+	}
+	b, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	return q.InsertOutbox(ctx, ordersdb.InsertOutboxParams{Topic: topic, Key: o.ID.String(), Payload: b})
+}
+
+// Letters and digits that can't be confused when read aloud or on a small screen.
+const codeAlphabet = "ACDEFGHJKMNPQRTUVWXY34679"
+
+func randomString(alphabet string, n int) (string, error) {
+	b := make([]byte, n)
+	max := big.NewInt(int64(len(alphabet)))
+	for i := range b {
+		x, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			return "", err
+		}
+		b[i] = alphabet[x.Int64()]
+	}
+	return string(b), nil
+}
+
+// AdminFilter narrows the admin order list. Zero values mean "any".
+type AdminFilter struct {
+	Status       string
+	RestaurantID uuid.UUID
+	Code         string
+}
+
+// AdminList is every order, newest first, for the admin panel.
+func (s *Service) AdminList(ctx context.Context, f AdminFilter, p httpx.Page) ([]OrderView, bool, error) {
+	arg := ordersdb.AdminListOrdersParams{MaxResults: int32(p.Limit + 1), Skip: int32(p.Offset)}
+	if f.Status != "" {
+		arg.Status = pgtype.Text{String: f.Status, Valid: true}
+	}
+	if f.RestaurantID != uuid.Nil {
+		arg.RestaurantID = uuid.NullUUID{UUID: f.RestaurantID, Valid: true}
+	}
+	if f.Code != "" {
+		arg.Code = pgtype.Text{String: strings.ToUpper(strings.TrimSpace(f.Code)), Valid: true}
+	}
+	rows, err := s.q.AdminListOrders(ctx, arg)
+	if err != nil {
+		return nil, false, err
+	}
+	rows, more := httpx.Trim(rows, p)
+	vs, err := s.views(ctx, rows, ActorAdmin)
+	return vs, more, err
+}
+
+// Pricing is the fee rules in force now.
+func (s *Service) Pricing(ctx context.Context) Pricing { return s.pricing.Get(ctx) }
+
+// SetPricing saves new fee rules from an admin. Only the admin-managed fields
+// change; the rest stay at their built-in values.
+func (s *Service) SetPricing(ctx context.Context, p Pricing, by uuid.UUID) (Pricing, error) {
+	cur := s.pricing.Get(ctx)
+	cur.BaseDeliveryPaise, cur.BaseDistanceKm, cur.PerKmPaise = p.BaseDeliveryPaise, p.BaseDistanceKm, p.PerKmPaise
+	cur.MaxDeliveryPaise, cur.PlatformFeePaise, cur.MaxDistanceM = p.MaxDeliveryPaise, p.PlatformFeePaise, p.MaxDistanceM
+	if err := s.pricing.Put(ctx, cur, by); err != nil {
+		if errors.Is(err, settings.ErrInvalid) {
+			return cur, invalid(strings.TrimPrefix(err.Error(), settings.ErrInvalid.Error()+": "))
+		}
+		return cur, err
+	}
+	return cur, nil
+}

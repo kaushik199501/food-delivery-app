@@ -1,0 +1,253 @@
+import type { Offer } from "@fd/api-client";
+import { formatDistance, formatMoney } from "@fd/i18n";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import * as Location from "expo-location";
+import { router } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
+import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+
+import { LanguagePicker } from "@/components/LanguagePicker";
+import { Button, Card, Screen, T } from "@/components/ui";
+import { errorKey } from "@/lib/errors";
+import { useI18n } from "@/lib/i18n";
+import { useRiderPushes } from "@/lib/realtime";
+import { api, logout, useSession } from "@/lib/session";
+import { colors, radius, space } from "@/lib/theme";
+import { goOffline, goOnline, LOCATION_TASK, wantsOnline, type GoOnlineResult } from "@/lib/tracking";
+import { secondsLeft } from "@/lib/trip";
+
+export default function Home() {
+  const { t, locale } = useI18n();
+  const qc = useQueryClient();
+  const name = useSession((s) => s.tokens?.user.full_name ?? "");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  const onPush = useCallback(
+    (p: { kind: string }) => {
+      if (p.kind === "offers") void qc.invalidateQueries({ queryKey: ["offers"] });
+      else {
+        void qc.invalidateQueries({ queryKey: ["home"] });
+        void qc.invalidateQueries({ queryKey: ["trip"] });
+      }
+    },
+    [qc],
+  );
+  const { connected } = useRiderPushes(onPush);
+
+  const home = useQuery({
+    queryKey: ["home"],
+    queryFn: async () => {
+      const { data, error } = await api.dispatch.GET("/v1/dispatch/rider");
+      if (error || !data) throw new Error("home");
+      return data;
+    },
+    refetchInterval: 30_000,
+  });
+  const online = home.data?.online ?? false;
+  const busy = home.data?.busy_order_id;
+
+  const offers = useQuery({
+    queryKey: ["offers"],
+    queryFn: async () => {
+      const { data, error } = await api.dispatch.GET("/v1/dispatch/rider/offers");
+      if (error || !data) throw new Error("offers");
+      return data.offers;
+    },
+    enabled: online && !busy,
+    // Pushes bring offers instantly; polling covers a dropped socket.
+    refetchInterval: connected ? 20_000 : 4_000,
+  });
+  const list = (offers.data ?? []).filter((o) => secondsLeft(o.expires_at, now) > 0);
+
+  // Tick once a second while an offer is on screen, for the countdown.
+  useEffect(() => {
+    if (list.length === 0) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [list.length]);
+
+  // The rider left the app online: start reporting again after a restart.
+  useEffect(() => {
+    void (async () => {
+      if ((await wantsOnline()) && !(await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK).catch(() => false))) {
+        await goOnline({ title: t("rider.notify.title"), body: t("rider.notify.body") }).catch(() => undefined);
+        void qc.invalidateQueries({ queryKey: ["home"] });
+      }
+    })();
+    // Only on first mount; t and qc are stable enough for a one-off resume.
+  }, []);
+
+  const explain: Record<Exclude<GoOnlineResult, "ok">, string> = {
+    no_permission: t("rider.online.noPermission"),
+    foreground_only: t("rider.online.foregroundOnly"),
+    no_fix: t("rider.online.noFix"),
+  };
+
+  const toggle = useMutation({
+    mutationFn: async (next: boolean) => {
+      if (!next) return goOffline().then(() => "ok" as const);
+      return goOnline({ title: t("rider.notify.title"), body: t("rider.notify.body") });
+    },
+    onMutate: (next) => {
+      setNotice(null);
+      qc.setQueryData(["home"], (h: typeof home.data) => (h ? { ...h, online: next } : h));
+    },
+    onSuccess: (res, next) => {
+      if (res !== "ok") setNotice(explain[res]);
+      if (next && (res === "no_permission" || res === "no_fix")) qc.setQueryData(["home"], (h: typeof home.data) => (h ? { ...h, online: false } : h));
+    },
+    onError: () => setNotice(t("common.offline")),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["home"] }),
+  });
+
+  const accept = useMutation({
+    mutationFn: async (o: Offer) => {
+      const { error } = await api.dispatch.POST("/v1/dispatch/rider/offers/{orderID}/accept", { params: { path: { orderID: o.order_id } } });
+      if (error) throw Object.assign(new Error("accept"), { body: error });
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["home"] });
+      router.push("/trip");
+    },
+    onError: (e: Error & { body?: unknown }) => {
+      setNotice(t(errorKey(e.body)));
+      void qc.invalidateQueries({ queryKey: ["offers"] });
+    },
+  });
+
+  const decline = useMutation({
+    mutationFn: async (o: Offer) => {
+      await api.dispatch.POST("/v1/dispatch/rider/offers/{orderID}/decline", { params: { path: { orderID: o.order_id } } });
+    },
+    onMutate: (o) => qc.setQueryData<Offer[]>(["offers"], (old) => old?.filter((x) => x.order_id !== o.order_id)),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["offers"] }),
+  });
+
+  const money = (p: number) => formatMoney(locale, p);
+
+  return (
+    <Screen>
+      <ScrollView
+        contentContainerStyle={styles.body}
+        refreshControl={<RefreshControl refreshing={home.isRefetching} onRefresh={() => void qc.invalidateQueries()} />}
+      >
+        <View style={styles.header}>
+          <T variant="title" accessibilityRole="header">
+            {name ? t("home.greeting", { name: name.split(" ")[0] ?? name }) : t("rider.title")}
+          </T>
+          <LanguagePicker />
+        </View>
+
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityState={{ checked: online, busy: toggle.isPending }}
+          accessibilityLabel={online ? t("rider.online.on") : t("rider.online.off")}
+          onPress={() => toggle.mutate(!online)}
+          disabled={toggle.isPending || home.isLoading || (!!busy && online)}
+          style={[styles.toggle, online ? styles.toggleOn : styles.toggleOff]}
+        >
+          <View style={[styles.knob, online && styles.knobOn]} />
+          <View style={styles.flex}>
+            <T style={[styles.toggleTitle, online && styles.toggleHintOn]}>{online ? t("rider.online.on") : t("rider.online.off")}</T>
+            <T style={online ? styles.toggleHintOn : undefined} variant={online ? "body" : "muted"}>
+              {online ? (busy ? t("rider.online.busyHint") : t("rider.online.onHint")) : t("rider.online.offHint")}
+            </T>
+          </View>
+        </Pressable>
+        {notice ? (
+          <View style={styles.notice}>
+            <T>{notice}</T>
+            {notice === explain.foreground_only || notice === explain.no_permission ? (
+              <Button kind="link" title={t("rider.online.openSettings")} onPress={() => void Linking.openSettings()} />
+            ) : null}
+          </View>
+        ) : null}
+
+        {busy ? (
+          <Card accent>
+            <T variant="title">{t("rider.current.title")}</T>
+            <T variant="muted">{t("rider.current.hint")}</T>
+            <Button title={t("rider.current.open")} onPress={() => router.push("/trip")} />
+          </Card>
+        ) : null}
+
+        {online && !busy ? (
+          list.length === 0 ? (
+            <Card>
+              <T>{t("rider.offers.waiting")}</T>
+              <T variant="muted">{connected ? t("rider.offers.waitingHint") : t("rider.offers.reconnecting")}</T>
+            </Card>
+          ) : (
+            list.map((o) => {
+              const left = secondsLeft(o.expires_at, now);
+              return (
+                <Card key={o.order_id} accent>
+                  <View style={styles.offerTop}>
+                    <T style={styles.payout}>{money(o.payout_paise)}</T>
+                    <View style={[styles.timer, left <= 10 && styles.timerLow]} accessibilityLabel={t("rider.offers.secondsLeft", { seconds: left })}>
+                      <T style={styles.timerText}>{left}s</T>
+                    </View>
+                  </View>
+                  <T>{t("rider.offers.pickup", { distance: formatDistance(locale, o.pickup_m) })}</T>
+                  <T>{t("rider.offers.drop", { distance: formatDistance(locale, o.trip_m) })}</T>
+                  <View style={styles.row}>
+                    <View style={styles.flex}>
+                      <Button kind="outline" title={t("rider.offers.decline")} onPress={() => decline.mutate(o)} disabled={accept.isPending} />
+                    </View>
+                    <View style={styles.flex2}>
+                      <Button
+                        title={t("rider.offers.accept")}
+                        onPress={() => accept.mutate(o)}
+                        loading={accept.isPending && accept.variables?.order_id === o.order_id}
+                      />
+                    </View>
+                  </View>
+                </Card>
+              );
+            })
+          )
+        ) : null}
+
+        <Card>
+          <T variant="muted">{t("rider.today.title")}</T>
+          <View style={styles.row}>
+            <View style={styles.flex}>
+              <T style={styles.big}>{money(home.data?.today_payout_paise ?? 0)}</T>
+              <T variant="muted">{t("rider.today.earned")}</T>
+            </View>
+            <View style={styles.flex}>
+              <T style={styles.big}>{home.data?.today_trips ?? 0}</T>
+              <T variant="muted">{t("rider.today.trips")}</T>
+            </View>
+          </View>
+          <Button kind="link" title={t("rider.earnings.open")} onPress={() => router.push("/earnings")} />
+        </Card>
+
+        <Button kind="link" title={t("auth.logout")} onPress={() => void logout()} />
+      </ScrollView>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  body: { gap: space.md, paddingVertical: space.md },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space.sm, flexWrap: "wrap" },
+  flex: { flex: 1 },
+  flex2: { flex: 2 },
+  row: { flexDirection: "row", gap: space.sm, alignItems: "center" },
+  toggle: { flexDirection: "row", alignItems: "center", gap: space.md, padding: space.lg, borderRadius: radius.lg, minHeight: 96 },
+  toggleOff: { backgroundColor: colors.surface, borderWidth: 1.5, borderColor: colors.border },
+  toggleOn: { backgroundColor: colors.brand },
+  knob: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.textMuted },
+  knobOn: { backgroundColor: "#fff" },
+  toggleTitle: { fontSize: 22, fontWeight: "600" },
+  toggleHintOn: { color: "#fff" },
+  notice: { backgroundColor: "#FFF4D6", borderRadius: radius.md, padding: space.md, gap: space.xs },
+  offerTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  payout: { fontSize: 30, fontWeight: "700" },
+  timer: { minWidth: 56, height: 40, borderRadius: 20, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", paddingHorizontal: space.sm },
+  timerLow: { backgroundColor: "#FDE2E2" },
+  timerText: { fontSize: 18, fontWeight: "600" },
+  big: { fontSize: 24, fontWeight: "600" },
+});

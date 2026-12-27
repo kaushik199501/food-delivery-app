@@ -29,6 +29,68 @@ func (q *Queries) AddRole(ctx context.Context, arg AddRoleParams) error {
 	return err
 }
 
+const adminListUsers = `-- name: AdminListUsers :many
+SELECT u.id, u.full_name, u.phone, u.email, u.status, u.created_at
+FROM identity.users u
+WHERE ($1::text IS NULL
+       OR EXISTS (SELECT 1 FROM identity.user_roles r WHERE r.user_id = u.id AND r.role = $1))
+  AND ($2::text IS NULL
+       OR u.full_name ILIKE '%' || $2 || '%'
+       OR u.phone LIKE '%' || $2 || '%'
+       OR u.email ILIKE '%' || $2 || '%')
+ORDER BY u.created_at DESC
+LIMIT $4 OFFSET $3
+`
+
+type AdminListUsersParams struct {
+	Role       pgtype.Text `json:"role"`
+	Q          pgtype.Text `json:"q"`
+	Skip       int32       `json:"skip"`
+	MaxResults int32       `json:"max_results"`
+}
+
+type AdminListUsersRow struct {
+	ID        uuid.UUID          `json:"id"`
+	FullName  string             `json:"full_name"`
+	Phone     pgtype.Text        `json:"phone"`
+	Email     pgtype.Text        `json:"email"`
+	Status    string             `json:"status"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+// Newest first. role narrows to holders of that role; q matches name, phone or email.
+func (q *Queries) AdminListUsers(ctx context.Context, arg AdminListUsersParams) ([]AdminListUsersRow, error) {
+	rows, err := q.db.Query(ctx, adminListUsers,
+		arg.Role,
+		arg.Q,
+		arg.Skip,
+		arg.MaxResults,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminListUsersRow{}
+	for rows.Next() {
+		var i AdminListUsersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FullName,
+			&i.Phone,
+			&i.Email,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createPhoneUser = `-- name: CreatePhoneUser :one
 INSERT INTO identity.users (phone, full_name, date_of_birth)
 VALUES ($1, $2, $3)
@@ -252,6 +314,39 @@ func (q *Queries) ListRoles(ctx context.Context, userID uuid.UUID) ([]ListRolesR
 	return items, nil
 }
 
+const listRolesForUsers = `-- name: ListRolesForUsers :many
+SELECT user_id, role, scope_id FROM identity.user_roles
+WHERE user_id = ANY($1::uuid[])
+ORDER BY user_id, role
+`
+
+type ListRolesForUsersRow struct {
+	UserID  uuid.UUID     `json:"user_id"`
+	Role    string        `json:"role"`
+	ScopeID uuid.NullUUID `json:"scope_id"`
+}
+
+// Roles for a page of users in one query.
+func (q *Queries) ListRolesForUsers(ctx context.Context, userIds []uuid.UUID) ([]ListRolesForUsersRow, error) {
+	rows, err := q.db.Query(ctx, listRolesForUsers, userIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRolesForUsersRow{}
+	for rows.Next() {
+		var i ListRolesForUsersRow
+		if err := rows.Scan(&i.UserID, &i.Role, &i.ScopeID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const revokeRefreshFamily = `-- name: RevokeRefreshFamily :exec
 UPDATE identity.refresh_tokens SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL
 `
@@ -284,4 +379,21 @@ type SetTOTPSecretParams struct {
 func (q *Queries) SetTOTPSecret(ctx context.Context, arg SetTOTPSecretParams) error {
 	_, err := q.db.Exec(ctx, setTOTPSecret, arg.TotpSecretEnc, arg.ID)
 	return err
+}
+
+const setUserStatus = `-- name: SetUserStatus :execrows
+UPDATE identity.users SET status = $1, updated_at = now() WHERE id = $2
+`
+
+type SetUserStatusParams struct {
+	Status string    `json:"status"`
+	ID     uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SetUserStatus(ctx context.Context, arg SetUserStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setUserStatus, arg.Status, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

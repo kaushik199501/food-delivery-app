@@ -49,6 +49,44 @@ type CatalogRestaurant struct {
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
+type DispatchJob struct {
+	OrderID      uuid.UUID          `json:"order_id"`
+	OrderCode    string             `json:"order_code"`
+	CustomerID   uuid.UUID          `json:"customer_id"`
+	RestaurantID uuid.UUID          `json:"restaurant_id"`
+	PickupLat    float64            `json:"pickup_lat"`
+	PickupLng    float64            `json:"pickup_lng"`
+	DropLat      float64            `json:"drop_lat"`
+	DropLng      float64            `json:"drop_lng"`
+	TripM        int32              `json:"trip_m"`
+	PayoutPaise  int64              `json:"payout_paise"`
+	Status       string             `json:"status"`
+	RiderID      uuid.NullUUID      `json:"rider_id"`
+	Round        int32              `json:"round"`
+	RoundAt      pgtype.Timestamptz `json:"round_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	AssignedAt   pgtype.Timestamptz `json:"assigned_at"`
+	FinishedAt   pgtype.Timestamptz `json:"finished_at"`
+}
+
+type DispatchOffer struct {
+	OrderID     uuid.UUID          `json:"order_id"`
+	RiderID     uuid.UUID          `json:"rider_id"`
+	Round       int32              `json:"round"`
+	PickupM     int32              `json:"pickup_m"`
+	Status      string             `json:"status"`
+	OfferedAt   pgtype.Timestamptz `json:"offered_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+	RespondedAt pgtype.Timestamptz `json:"responded_at"`
+}
+
+type DispatchSetting struct {
+	Key       string             `json:"key"`
+	Value     []byte             `json:"value"`
+	UpdatedBy uuid.NullUUID      `json:"updated_by"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type IdentityRefreshToken struct {
 	ID        uuid.UUID          `json:"id"`
 	UserID    uuid.UUID          `json:"user_id"`
@@ -79,4 +117,114 @@ type IdentityUserRole struct {
 	Role      string             `json:"role"`
 	ScopeID   uuid.NullUUID      `json:"scope_id"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type LedgerAccount struct {
+	ID        int64              `json:"id"`
+	Code      string             `json:"code"`
+	Kind      string             `json:"kind"`
+	OwnerType string             `json:"owner_type"`
+	OwnerID   uuid.NullUUID      `json:"owner_id"`
+	Name      string             `json:"name"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type LedgerEntry struct {
+	ID        int64              `json:"id"`
+	Kind      string             `json:"kind"`
+	OrderID   uuid.NullUUID      `json:"order_id"`
+	Memo      string             `json:"memo"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type LedgerPosting struct {
+	ID          int64              `json:"id"`
+	EntryID     int64              `json:"entry_id"`
+	AccountID   int64              `json:"account_id"`
+	AmountPaise int64              `json:"amount_paise"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type LedgerRejectedEvent struct {
+	ID        int64              `json:"id"`
+	Topic     string             `json:"topic"`
+	OrderID   uuid.NullUUID      `json:"order_id"`
+	Reason    string             `json:"reason"`
+	Payload   []byte             `json:"payload"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type OrdersOrder struct {
+	ID               uuid.UUID          `json:"id"`
+	Code             string             `json:"code"`
+	CustomerID       uuid.UUID          `json:"customer_id"`
+	RestaurantID     uuid.UUID          `json:"restaurant_id"`
+	RestaurantName   string             `json:"restaurant_name"`
+	RestaurantLat    float64            `json:"restaurant_lat"`
+	RestaurantLng    float64            `json:"restaurant_lng"`
+	Status           string             `json:"status"`
+	ItemsTotalPaise  int64              `json:"items_total_paise"`
+	DeliveryFeePaise int64              `json:"delivery_fee_paise"`
+	PlatformFeePaise int64              `json:"platform_fee_paise"`
+	TaxPaise         int64              `json:"tax_paise"`
+	TipPaise         int64              `json:"tip_paise"`
+	DiscountPaise    int64              `json:"discount_paise"`
+	TotalPaise       int64              `json:"total_paise"`
+	PaymentMethod    string             `json:"payment_method"`
+	PaymentStatus    string             `json:"payment_status"`
+	DeliveryAddress  string             `json:"delivery_address"`
+	DeliveryLat      float64            `json:"delivery_lat"`
+	DeliveryLng      float64            `json:"delivery_lng"`
+	DeliveryNote     string             `json:"delivery_note"`
+	DistanceM        int32              `json:"distance_m"`
+	DeliveryOtp      string             `json:"delivery_otp"`
+	PickupOtp        string             `json:"pickup_otp"`
+	PrepTimeMinutes  pgtype.Int4        `json:"prep_time_minutes"`
+	RiderID          uuid.NullUUID      `json:"rider_id"`
+	CancelReason     string             `json:"cancel_reason"`
+	IdempotencyKey   string             `json:"idempotency_key"`
+	PlacedAt         pgtype.Timestamptz `json:"placed_at"`
+	AcceptedAt       pgtype.Timestamptz `json:"accepted_at"`
+	ReadyAt          pgtype.Timestamptz `json:"ready_at"`
+	PickedUpAt       pgtype.Timestamptz `json:"picked_up_at"`
+	DeliveredAt      pgtype.Timestamptz `json:"delivered_at"`
+	ClosedAt         pgtype.Timestamptz `json:"closed_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type OrdersOrderItem struct {
+	OrderID        uuid.UUID `json:"order_id"`
+	LineNo         int32     `json:"line_no"`
+	ItemID         uuid.UUID `json:"item_id"`
+	Name           string    `json:"name"`
+	UnitPricePaise int64     `json:"unit_price_paise"`
+	Quantity       int32     `json:"quantity"`
+	IsVeg          bool      `json:"is_veg"`
+}
+
+type OrdersOutbox struct {
+	ID          int64              `json:"id"`
+	Topic       string             `json:"topic"`
+	Key         string             `json:"key"`
+	Payload     []byte             `json:"payload"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	PublishedAt pgtype.Timestamptz `json:"published_at"`
+}
+
+type OrdersSetting struct {
+	Key       string             `json:"key"`
+	Value     []byte             `json:"value"`
+	UpdatedBy uuid.NullUUID      `json:"updated_by"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type OrdersStatusEvent struct {
+	ID         int64              `json:"id"`
+	OrderID    uuid.UUID          `json:"order_id"`
+	FromStatus pgtype.Text        `json:"from_status"`
+	ToStatus   string             `json:"to_status"`
+	ActorRole  string             `json:"actor_role"`
+	ActorID    uuid.NullUUID      `json:"actor_id"`
+	Note       string             `json:"note"`
+	At         pgtype.Timestamptz `json:"at"`
 }

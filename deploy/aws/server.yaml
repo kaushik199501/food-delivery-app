@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  Food delivery backend on one small server: EC2 with a fixed address, an image
+  The whole food delivery app on one small server: EC2 with a fixed address, an image
   registry, and a private bucket for deploy files and database backups.
 
 Parameters:
@@ -29,8 +29,8 @@ Resources:
       ImageTagMutability: IMMUTABLE
       LifecyclePolicy:
         LifecyclePolicyText: |
-          {"rules":[{"rulePriority":1,"description":"keep the last 10 images",
-            "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":10},
+          {"rules":[{"rulePriority":1,"description":"keep the last 10 versions, three images each",
+            "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":30},
             "action":{"type":"expire"}}]}
 
   Bucket:

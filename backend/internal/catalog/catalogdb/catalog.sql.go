@@ -12,6 +12,82 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const adminListRestaurants = `-- name: AdminListRestaurants :many
+SELECT
+    r.id, r.slug, r.name, r.description, r.cuisines, r.address, r.area,
+    r.avg_cost_for_two_paise, r.rating, r.rating_count, r.prep_time_minutes,
+    r.is_pure_veg, r.is_accepting_orders, r.image_url,
+    ST_Y(r.location::geometry)::float8 AS lat,
+    ST_X(r.location::geometry)::float8 AS lng
+FROM catalog.restaurants r
+WHERE $1::text IS NULL OR r.name ILIKE '%' || $1 || '%' OR r.area ILIKE '%' || $1 || '%'
+ORDER BY r.name
+LIMIT $3 OFFSET $2
+`
+
+type AdminListRestaurantsParams struct {
+	Q          pgtype.Text `json:"q"`
+	Skip       int32       `json:"skip"`
+	MaxResults int32       `json:"max_results"`
+}
+
+type AdminListRestaurantsRow struct {
+	ID                 uuid.UUID `json:"id"`
+	Slug               string    `json:"slug"`
+	Name               string    `json:"name"`
+	Description        string    `json:"description"`
+	Cuisines           []string  `json:"cuisines"`
+	Address            string    `json:"address"`
+	Area               string    `json:"area"`
+	AvgCostForTwoPaise int64     `json:"avg_cost_for_two_paise"`
+	Rating             float64   `json:"rating"`
+	RatingCount        int32     `json:"rating_count"`
+	PrepTimeMinutes    int32     `json:"prep_time_minutes"`
+	IsPureVeg          bool      `json:"is_pure_veg"`
+	IsAcceptingOrders  bool      `json:"is_accepting_orders"`
+	ImageUrl           string    `json:"image_url"`
+	Lat                float64   `json:"lat"`
+	Lng                float64   `json:"lng"`
+}
+
+// All restaurants by name, optionally matching q. One row more than a page.
+func (q *Queries) AdminListRestaurants(ctx context.Context, arg AdminListRestaurantsParams) ([]AdminListRestaurantsRow, error) {
+	rows, err := q.db.Query(ctx, adminListRestaurants, arg.Q, arg.Skip, arg.MaxResults)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminListRestaurantsRow{}
+	for rows.Next() {
+		var i AdminListRestaurantsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Name,
+			&i.Description,
+			&i.Cuisines,
+			&i.Address,
+			&i.Area,
+			&i.AvgCostForTwoPaise,
+			&i.Rating,
+			&i.RatingCount,
+			&i.PrepTimeMinutes,
+			&i.IsPureVeg,
+			&i.IsAcceptingOrders,
+			&i.ImageUrl,
+			&i.Lat,
+			&i.Lng,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteMenuForRestaurant = `-- name: DeleteMenuForRestaurant :exec
 DELETE FROM catalog.menu_categories WHERE restaurant_id = $1
 `
@@ -188,6 +264,52 @@ func (q *Queries) ListMenuItems(ctx context.Context, restaurantID uuid.UUID) ([]
 	return items, nil
 }
 
+const listMenuItemsByIDs = `-- name: ListMenuItemsByIDs :many
+SELECT id, name, price_paise, is_veg, is_available
+FROM catalog.menu_items
+WHERE restaurant_id = $1 AND id = ANY($2::uuid[])
+`
+
+type ListMenuItemsByIDsParams struct {
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
+	Ids          []uuid.UUID `json:"ids"`
+}
+
+type ListMenuItemsByIDsRow struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	PricePaise  int64     `json:"price_paise"`
+	IsVeg       bool      `json:"is_veg"`
+	IsAvailable bool      `json:"is_available"`
+}
+
+// Price check for an order: only items of this restaurant, in one query.
+func (q *Queries) ListMenuItemsByIDs(ctx context.Context, arg ListMenuItemsByIDsParams) ([]ListMenuItemsByIDsRow, error) {
+	rows, err := q.db.Query(ctx, listMenuItemsByIDs, arg.RestaurantID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMenuItemsByIDsRow{}
+	for rows.Next() {
+		var i ListMenuItemsByIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.PricePaise,
+			&i.IsVeg,
+			&i.IsAvailable,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNearbyRestaurants = `-- name: ListNearbyRestaurants :many
 SELECT
     r.id, r.slug, r.name, r.cuisines, r.area,
@@ -273,6 +395,43 @@ func (q *Queries) ListNearbyRestaurants(ctx context.Context, arg ListNearbyResta
 		return nil, err
 	}
 	return items, nil
+}
+
+const setMenuItemAvailable = `-- name: SetMenuItemAvailable :execrows
+UPDATE catalog.menu_items SET is_available = $1
+WHERE id = $2 AND restaurant_id = $3
+`
+
+type SetMenuItemAvailableParams struct {
+	Available    bool      `json:"available"`
+	ID           uuid.UUID `json:"id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+// Scoped by restaurant so staff of one restaurant can't touch another's menu.
+func (q *Queries) SetMenuItemAvailable(ctx context.Context, arg SetMenuItemAvailableParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setMenuItemAvailable, arg.Available, arg.ID, arg.RestaurantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setRestaurantAccepting = `-- name: SetRestaurantAccepting :execrows
+UPDATE catalog.restaurants SET is_accepting_orders = $1, updated_at = now() WHERE id = $2
+`
+
+type SetRestaurantAcceptingParams struct {
+	Accepting bool      `json:"accepting"`
+	ID        uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SetRestaurantAccepting(ctx context.Context, arg SetRestaurantAcceptingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRestaurantAccepting, arg.Accepting, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertRestaurant = `-- name: UpsertRestaurant :one

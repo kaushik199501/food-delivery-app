@@ -38,10 +38,11 @@ func Fail(w http.ResponseWriter, status int, code, msg string) {
 }
 
 // NewRouter returns a chi router with request IDs, real IP, panic recovery,
-// structured access logs and a request timeout.
+// structured access logs, CORS for the origins in CORS_ORIGINS and a request
+// timeout.
 func NewRouter(log *slog.Logger) chi.Router {
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, middleware.RealIP, accessLog(log), middleware.Recoverer)
+	r.Use(middleware.RequestID, middleware.RealIP, accessLog(log), middleware.Recoverer, CORS(corsFromEnv()))
 	r.Use(middleware.Timeout(15 * time.Second))
 	return r
 }

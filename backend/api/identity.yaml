@@ -25,6 +25,7 @@ paths:
       responses:
         "202": { description: Code sent }
         "400": { $ref: "#/components/responses/Error" }
+        "403": { description: "account_disabled, or not_registered for a rider-app login from a number that isn't a rider", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } } }
         "429": { $ref: "#/components/responses/Error" }
   /v1/auth/otp/verify:
     post:
@@ -146,6 +147,46 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
         "401": { $ref: "#/components/responses/Error" }
+  /v1/admin/users:
+    get:
+      operationId: adminListUsers
+      summary: Users newest first, by role or search (admin)
+      security: [{ bearer: [] }]
+      parameters:
+        - { name: role, in: query, schema: { type: string, enum: [customer, rider, restaurant_owner, restaurant_staff, admin] } }
+        - { name: q, in: query, description: "Matches name, phone or email", schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: A page of users
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [users, has_more]
+                properties:
+                  users: { type: array, items: { $ref: "#/components/schemas/AdminUser" } }
+                  has_more: { type: boolean }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/admin/users/{id}/status:
+    put:
+      operationId: setUserStatus
+      summary: Disable or re-enable a user; a disabled user can't log in (admin)
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [status], properties: { status: { type: string, enum: [active, disabled] } } }
+      responses:
+        "200":
+          description: Saved
+          content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -227,3 +268,14 @@ components:
         tokens: { $ref: "#/components/schemas/Tokens" }
         signup_token: { type: string }
         mfa_token: { type: string }
+    AdminUser:
+      type: object
+      required: [id, full_name, status, roles, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        full_name: { type: string }
+        phone: { type: string }
+        email: { type: string }
+        status: { type: string, enum: [active, disabled] }
+        roles: { type: array, items: { $ref: "#/components/schemas/Role" } }
+        created_at: { type: string, format: date-time }

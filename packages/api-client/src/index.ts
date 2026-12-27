@@ -2,11 +2,17 @@ import createClient from "openapi-fetch";
 
 import type { components as CatalogComponents, paths as CatalogPaths } from "./gen/catalog";
 import type { components as IdentityComponents, paths as IdentityPaths } from "./gen/identity";
+import type { components as OrdersComponents, paths as OrdersPaths } from "./gen/orders";
+import type { components as DispatchComponents, paths as DispatchPaths } from "./gen/dispatch";
+import type { components as LedgerComponents, paths as LedgerPaths } from "./gen/ledger";
 
-export type { CatalogPaths, IdentityPaths };
+export type { CatalogPaths, DispatchPaths, IdentityPaths, LedgerPaths, OrdersPaths };
 
 type CatalogSchemas = CatalogComponents["schemas"];
 type IdentitySchemas = IdentityComponents["schemas"];
+type OrdersSchemas = OrdersComponents["schemas"];
+type DispatchSchemas = DispatchComponents["schemas"];
+type LedgerSchemas = LedgerComponents["schemas"];
 
 export type RestaurantSummary = CatalogSchemas["RestaurantSummary"];
 export type Restaurant = CatalogSchemas["Restaurant"];
@@ -17,6 +23,23 @@ export type Tokens = IdentitySchemas["Tokens"];
 export type User = IdentitySchemas["User"];
 export type Role = IdentitySchemas["Role"];
 export type LoginResult = IdentitySchemas["LoginResult"];
+export type Order = OrdersSchemas["Order"];
+export type OrderStatus = OrdersSchemas["OrderStatus"];
+export type Quote = OrdersSchemas["Quote"];
+export type Bill = OrdersSchemas["Bill"];
+export type Cart = OrdersSchemas["Cart"];
+export type CartLine = OrdersSchemas["CartLine"];
+export type RiderHome = DispatchSchemas["RiderHome"];
+export type Offer = DispatchSchemas["Offer"];
+export type Trip = DispatchSchemas["Trip"];
+export type RiderPosition = DispatchSchemas["RiderPosition"];
+export type RiderMoney = LedgerSchemas["RiderSummary"];
+export type RestaurantMoney = LedgerSchemas["RestaurantSummary"];
+export type LedgerBalance = LedgerSchemas["Balance"];
+export type LedgerEntryLine = LedgerSchemas["EntryLine"];
+export type PricingSettings = OrdersSchemas["PricingSettings"];
+export type DispatchSettings = DispatchSchemas["DispatchSettings"];
+export type AdminUser = IdentitySchemas["AdminUser"];
 export type ApiError = CatalogSchemas["ErrorBody"]["error"];
 
 /** Where the app keeps its tokens: SecureStore on mobile, memory + httpOnly cookie on web. */
@@ -28,7 +51,15 @@ export interface TokenStore {
 export interface ApiConfig {
   catalogUrl: string;
   identityUrl: string;
+  ordersUrl: string;
+  dispatchUrl: string;
+  ledgerUrl: string;
   tokens: TokenStore;
+  /**
+   * Replaces the built-in refresh. Web apps keep the refresh token in an
+   * httpOnly cookie, so they refresh through their own server route instead.
+   */
+  refresh?: () => Promise<Tokens | null>;
   /** Called when the refresh token is rejected; the app should show its login screen. */
   onLoggedOut?: () => void;
   fetch?: typeof globalThis.fetch;
@@ -46,6 +77,12 @@ export function createApi(config: ApiConfig) {
   let refreshing: Promise<Tokens | null> | null = null;
 
   async function refresh(): Promise<Tokens | null> {
+    if (config.refresh) {
+      const next = await config.refresh();
+      await config.tokens.set(next);
+      if (!next) config.onLoggedOut?.();
+      return next;
+    }
     const current = await config.tokens.get();
     if (!current) return null;
     const res = await baseFetch(`${config.identityUrl}/v1/auth/refresh`, {
@@ -85,6 +122,9 @@ export function createApi(config: ApiConfig) {
   return {
     catalog: createClient<CatalogPaths>({ baseUrl: config.catalogUrl, fetch: authFetch }),
     identity: createClient<IdentityPaths>({ baseUrl: config.identityUrl, fetch: authFetch }),
+    orders: createClient<OrdersPaths>({ baseUrl: config.ordersUrl, fetch: authFetch }),
+    dispatch: createClient<DispatchPaths>({ baseUrl: config.dispatchUrl, fetch: authFetch }),
+    ledger: createClient<LedgerPaths>({ baseUrl: config.ledgerUrl, fetch: authFetch }),
   };
 }
 

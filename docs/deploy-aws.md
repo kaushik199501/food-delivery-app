@@ -1,26 +1,27 @@
 # Deploy to AWS: a worked example
 
-This puts the backend on one small server in Mumbai (`ap-south-1`) as the **dev**
-environment, reachable from your phone and laptop. Allow about an hour the first
-time; later deploys are one command.
+This puts the whole app on one small server in Mumbai (`ap-south-1`) as the **dev**
+environment, reachable from any phone or laptop. Allow about an hour the first time;
+later deploys are one command.
 
 You run every command from the repo root on your Mac. Nothing here has been
 created on AWS yet.
 
-**Status (27 Dec 2026):** the backend is `catalog` and `identity`. Production can't
-go live yet; see [Moving to production](#moving-to-production).
+**Status (27 Dec 2026):** all six services and both dashboards deploy this way. The
+mobile apps connect to it but are installed separately (step 7). Production can't go
+live yet; see [Moving to production](#moving-to-production).
 
 ## What you get
 
 ```
-phone / browser ──► Elastic IP ──► EC2 t3.small, Docker Compose
-                                   ├─ caddy      :80 :443  HTTPS, routes by path
-                                   ├─ catalog    /v1/restaurants
-                                   ├─ identity   /v1/auth, /v1/me
-                                   ├─ postgres   PostGIS, data on the server's disk
-                                   └─ redis      cache, OTPs, rate limits
-ECR            Docker images, one per commit
-S3 (private)   deploy files, database backups kept 14 days
+phones, browsers ──► Elastic IP ──► EC2 t3.small, Docker Compose
+                                    └─ caddy :80 :443, automatic HTTPS
+                                       ├─ api.<domain>         six Go services
+                                       ├─ restaurant.<domain>  restaurant dashboard
+                                       └─ admin.<domain>       admin panel
+                                    postgres, redis, kafka (not reachable from outside)
+ECR              Docker images, three per version
+S3 (private)     deploy files, database backups kept 14 days
 Parameter Store  secrets, encrypted
 ```
 
@@ -36,6 +37,8 @@ Systems Manager.
 
 Prices are from the AWS price list on 27 Dec 2026. A new AWS account gets
 [$100 in credits, up to $200](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier.html).
+The whole app used about 600 MB of memory when idle, so 2 GB is enough for testing. If it
+gets slow, see [Use a bigger server](#everyday-tasks).
 
 ## 1. Set up your account and Mac (once)
 
@@ -82,12 +85,23 @@ Note the `Address` in the table. It stays the same when the server restarts.
 > When you change this stack later, leave `ImageId` out of the command. A different
 > `ImageId` replaces the server, and the database on it is lost.
 
-## 3. Add the secrets (once)
+## 3. Choose the address and add the secrets (once)
+
+The app needs one domain name with three addresses under it: `api.`, `restaurant.` and
+`admin.`. Pick one of these:
+
+- **Your own domain.** At your domain provider, add three `A` records, all pointing to the
+  server address: `api.dev`, `restaurant.dev` and `admin.dev`. Then `DOMAIN` is
+  `dev.yourdomain.in`. Wait until `dig +short api.dev.yourdomain.in` prints the address.
+- **No domain yet.** The free service [sslip.io](https://sslip.io) turns any address into a
+  name. For `13.200.1.2`, `DOMAIN` is `13-200-1-2.sslip.io`, with no records to add. It's
+  shared by many people, so a certificate may be refused at busy times.
 
 ```sh
-cp deploy/env.example deploy/dev.env
+cp deploy/env.example deploy/dev.env      # then open it and fill in DOMAIN=
 echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> deploy/dev.env
-(cd backend && go run ./cmd/idctl keygen) >> deploy/dev.env
+echo "INTERNAL_API_KEY=$(openssl rand -hex 32)" >> deploy/dev.env
+go -C backend run ./cmd/idctl keygen >> deploy/dev.env
 
 aws ssm put-parameter --name /delivery/dev/env --type SecureString \
   --value file://deploy/dev.env
@@ -110,23 +124,23 @@ Commit your changes, then:
 deploy/deploy.sh dev
 ```
 
-The script builds an image named after the commit, pushes it to ECR, and tells the
-server to back up the database, run migrations, and start the new version. It
-finishes when every service reports healthy:
+The script builds three images named after the commit, pushes them to ECR, and tells the
+server to back up the database, run migrations, and start the new version. The first
+build is slow, because your Mac's processor differs from the server's. It finishes when
+every service reports healthy:
 
 ```
-SERVICE    STATUS
-caddy      Up Less than a second
-catalog    Up 6 seconds (healthy)
-identity   Up 6 seconds (healthy)
-postgres   Up 11 seconds (healthy)
-redis      Up 11 seconds (healthy)
-Deployed. Server address: 13.x.x.x
+SERVICE          STATUS
+admin-web        Up 15 seconds (healthy)
+catalog          Up 20 seconds (healthy)
+...
+restaurant-web   Up 15 seconds (healthy)
+Deployed 1a9633e0c2d4. Server address: 13.200.1.2
 ```
 
-There are a few seconds of downtime while services restart.
+The app is down for up to a minute while services restart.
 
-## 5. Load the sample restaurants and check it
+## 5. Load the sample restaurants
 
 Open a shell on the server:
 
@@ -144,54 +158,80 @@ cd /opt/delivery
 docker compose run --rm catalog seed      # "seeded 12 restaurants"
 ```
 
-Back on your Mac, with your address:
+Back on your Mac, with your own domain:
 
 ```sh
-curl http://13.x.x.x/healthz                                   # ok
-curl "http://13.x.x.x/v1/restaurants?lat=22.5535&lng=88.3520"  # restaurants near Park Street
+curl https://api.dev.yourdomain.in/healthz                                   # ok
+curl "https://api.dev.yourdomain.in/v1/restaurants?lat=22.5535&lng=88.3520"  # restaurants near Park Street
 ```
 
-Now follow [Using the app](using-the-app.md) against this address.
+## 6. Create the logins
 
-## 6. Turn on HTTPS
+> Don't run `idctl demo` on this server. Its passwords are written in `docs/demo.md`, and
+> this server is on the public internet.
 
-Do this before testing from the mobile app: Android blocks plain HTTP by default, and
-logins should never travel unencrypted.
-
-1. At your domain provider, add an `A` record, such as `api-dev.yourdomain.in`,
-   pointing to the server address.
-2. Wait until `dig +short api-dev.yourdomain.in` prints that address.
-3. In `deploy/dev.env`, set `SITE_ADDRESS=api-dev.yourdomain.in`.
-4. Update the secret and deploy:
+On the server, choose your own passwords of at least 12 characters:
 
 ```sh
-aws ssm put-parameter --name /delivery/dev/env --type SecureString \
-  --value file://deploy/dev.env --overwrite
-deploy/deploy.sh dev
-curl https://api-dev.yourdomain.in/healthz
+idctl() { docker compose run --rm -e IDCTL_PASSWORD identity idctl "$@"; }
+read -rsp "Password: " IDCTL_PASSWORD && export IDCTL_PASSWORD
+
+idctl create-staff -email you@example.in -name "Your Name" -role admin
+idctl create-staff -email owner@example.in -name "Owner" -role restaurant_owner \
+  -scope <restaurant id>
+idctl create-rider -phone 98XXXXXXXX -name "Ravi" -dob 1998-04-02
 ```
 
-Caddy gets the certificate and renews it by itself.
+The restaurant id is the `id` in the restaurant list from step 5. Log in to both dashboards
+now, because an account has no 2FA until its first login.
+
+- Admin panel: `https://admin.dev.yourdomain.in`
+- Restaurant dashboard: `https://restaurant.dev.yourdomain.in`
+
+## 7. Point the mobile apps at the server
+
+In `apps/customer/.env` and `apps/rider/.env`, set every URL to the same address, with no
+port:
+
+```sh
+EXPO_PUBLIC_CATALOG_URL=https://api.dev.yourdomain.in
+EXPO_PUBLIC_IDENTITY_URL=https://api.dev.yourdomain.in
+EXPO_PUBLIC_ORDERS_URL=https://api.dev.yourdomain.in
+EXPO_PUBLIC_DISPATCH_URL=https://api.dev.yourdomain.in
+EXPO_PUBLIC_REALTIME_URL=https://api.dev.yourdomain.in
+EXPO_PUBLIC_LEDGER_URL=https://api.dev.yourdomain.in
+```
+
+Then start them as in [demo.md, step 3](demo.md#3-put-the-apps-on-android-phones). The
+phones no longer need to be on your Wi-Fi to reach the backend. Login codes aren't sent by
+SMS yet; read them on the server:
+
+```sh
+docker compose logs --since 10m identity | grep OTP
+```
+
+Now follow [Using the app](using-the-app.md).
 
 ## Everyday tasks
 
-**Go back to an earlier version.** Pass its image tag, which is the first 12
-characters of the commit:
+**Go back to an earlier version.** Pass the version, which is the
+first 12 characters of the commit:
 
 ```sh
 deploy/deploy.sh dev 1a9633e0c2d4
 ```
 
-This changes the code, not the database. If the bad version added a migration, the
-`migrate` step fails because the older image doesn't have that file. Restore the
-backup taken just before the bad deploy, then run the command again.
+The last 10 versions are kept. This changes the code, not the database. If the bad
+version added a migration, the `migrate` step fails because the older version doesn't
+have that file. Restore the backup taken just before the bad deploy, without the last
+command below, and then run this one again.
 
 The remaining commands run on the server, in `/opt/delivery` after `sudo -i`.
 
 **Read logs**
 
 ```sh
-docker compose logs -f identity
+docker compose logs -f orders
 ```
 
 **Restore a backup.** This replaces the whole database:
@@ -200,15 +240,24 @@ docker compose logs -f identity
 bucket=...                                    # "Bucket" from the stack outputs
 aws s3 ls "s3://$bucket/backups/"
 aws s3 cp "s3://$bucket/backups/db-....dump" restore.dump
-docker compose stop catalog identity
+docker compose stop catalog identity orders dispatch realtime ledger
 docker compose exec -T postgres sh -c 'dropdb -U delivery --force delivery &&
   createdb -U delivery delivery && pg_restore -U delivery -d delivery --exit-on-error' < restore.dump
 rm restore.dump
-docker compose start catalog identity
+docker compose up -d --wait
 ```
 
 Backups happen only when you deploy, which is fine for test data and not for real
 customers.
+
+**Use a bigger server.** `t3.medium` has 4 GB of memory and costs about $16 a month more.
+The server restarts once:
+
+```sh
+aws cloudformation deploy --stack-name delivery-dev \
+  --template-file deploy/aws/server.yaml --capabilities CAPABILITY_IAM \
+  --parameter-overrides InstanceType=t3.medium
+```
 
 **Stop paying for a while.** `aws ec2 stop-instances --instance-ids <Instance>` stops
 the server charge; the disk and address still cost about $5.50 a month. Use
@@ -232,20 +281,15 @@ aws ssm delete-parameter --name /delivery/dev/env
 | Deploy stops at `docker: command not found` | First-boot setup failed. On the server, read `/var/log/cloud-init-output.log` |
 | A service is `unhealthy` or `Restarting` | On the server, `docker compose logs <service>`. The last line names the missing setting |
 | `no SMS provider configured` | `APP_ENV` must be `dev` for now |
-| No HTTPS certificate | `docker compose logs caddy`. Usually the `A` record is wrong or hasn't spread yet |
+| No HTTPS certificate | `docker compose logs caddy`. Usually an `A` record is wrong or hasn't spread yet. With sslip.io, try again later or use your own domain |
 
 ## Adding a service
 
-When a new service lands, such as orders:
-
 1. Copy the `catalog` block in `deploy/compose.yml` and set its command, port and settings.
-2. Add its path to `deploy/caddy/Caddyfile`.
-3. Add any new secret to `deploy/env.example` and to the stored parameter.
+2. Add its public paths to `deploy/caddy/Caddyfile`. Never add `/internal`.
+3. Add any new secret to `deploy/dev.env` and update the stored parameter.
 
-The Docker image already contains every program in `backend/cmd/`. Kafka isn't deployed
-because no service uses it yet. Once orders does, add it to `compose.yml` and move the
-server to `t3.medium` (about $16 a month more) by adding `InstanceType=t3.medium` to
-the step 2 command, without `ImageId`. The server restarts once.
+The backend image already contains every program in `backend/cmd/`.
 
 ## Moving to production
 
@@ -254,7 +298,7 @@ database between deploys. These need to be in place first:
 
 - **An SMS provider.** `identity` refuses to start with `APP_ENV=production`, because
   login codes would only go to a log file.
-- **Orders, payments, dispatch and the apps**, which are still being built.
+- **Real online payments.** Today "Pay online" is a test mode that takes no money.
 - **Your decisions** on a payment gateway, a separate AWS account for production
   (recommended, so a dev mistake can't touch it), and automatic deploys.
 
@@ -262,14 +306,14 @@ The proposed production setup keeps the same Docker image and changes what's aro
 
 | Part | Dev | Production | USD per month |
 |---|---|---|---|
-| Services | `t3.small` | `t3.medium`, 30 GB disk | 35 |
+| Services and Kafka | `t3.small` | `t3.medium`, 30 GB disk | 35 |
 | Database | container | RDS PostgreSQL 16 `db.t4g.small`, 20 GB, daily backups, restore to any minute | 33 |
 | Redis | container | ElastiCache Valkey `cache.t4g.micro` | 12 |
 | Entry point | Caddy | Application Load Balancer | 17 plus usage |
 | Public IPv4 | 1 | 3 | 11 |
 | **Total before tax** | **about 22** | | **about 110** |
 
-A standby database in a second data centre adds about $33. Kafka, SMS, maps, and
+A standby database in a second data centre adds about $33. SMS, maps, and
 image storage and delivery are extra. RDS supports the
 [PostGIS 3.4](https://docs.aws.amazon.com/AmazonRDS/latest/PostgreSQLReleaseNotes/postgresql-extensions.html)
 version we develop on.

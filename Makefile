@@ -2,9 +2,28 @@
 export
 
 DATABASE_URL ?= postgres://delivery:delivery@localhost:5432/delivery?sslmode=disable
+REDIS_URL ?= redis://localhost:6379/0
+# Tests wipe tables, so they run against their own database and Redis db,
+# never the one your local services use.
+TEST_DATABASE_URL ?= postgres://delivery:delivery@localhost:5432/delivery_test?sslmode=disable
+TEST_REDIS_URL ?= redis://localhost:6379/15
 MIGRATE := migrate -path backend/db/migrations -database "$(DATABASE_URL)"
 
-.PHONY: up down tools keys migrate migrate-down seed sqlc test vet run-catalog run-identity
+.PHONY: demo demo-down otp e2e up down tools keys migrate migrate-down seed sqlc test test-db vet run-catalog run-identity run-orders run-dispatch run-realtime run-ledger
+
+demo:          ## Build and start the whole app (services, web apps, seed data, demo logins); see docs/demo.md
+	docker compose --profile app up -d --build --wait
+	@echo "Restaurant dashboard http://localhost:3000   Admin http://localhost:3001   Logins: docs/demo.md"
+
+demo-down:     ## Stop the whole app (data is kept; add -v by hand to wipe it)
+	docker compose --profile app down
+
+otp:           ## Show the latest login codes sent by "SMS" (dev only)
+	@docker compose logs --no-log-prefix --since 30m identity 2>/dev/null | grep -o '"phone":"[^"]*","code":"[0-9]*"' | tail -5 \
+		|| tail -n 300 /tmp/identity.log 2>/dev/null | grep -o '"phone":"[^"]*","code":"[0-9]*"' | tail -5
+
+e2e:           ## End-to-end order test against the running app (make demo first)
+	cd backend && go test -tags e2e -count=1 -v ./e2e/
 
 up:            ## Start Postgres/PostGIS, Redis and Kafka
 	docker compose up -d --wait
@@ -34,11 +53,28 @@ sqlc:          ## Regenerate Go code from SQL queries
 vet:
 	cd backend && go vet ./...
 
-test:          ## Run Go tests (integration tests need `make up migrate`)
-	cd backend && DATABASE_URL="$(DATABASE_URL)" go test -race ./...
+test-db:       ## Create and migrate the separate test database
+	@docker compose exec -T postgres psql -U delivery -d delivery -tAc "SELECT 1 FROM pg_database WHERE datname = 'delivery_test'" | grep -q 1 \
+		|| docker compose exec -T postgres createdb -U delivery delivery_test
+	migrate -path backend/db/migrations -database "$(TEST_DATABASE_URL)" up
+
+test: test-db  ## Run Go tests against the test database (needs `make up`)
+	cd backend && DATABASE_URL="$(TEST_DATABASE_URL)" REDIS_URL="$(TEST_REDIS_URL)" go test -race ./...
 
 run-catalog:   ## Run the catalog service on :8081
 	cd backend && DATABASE_URL="$(DATABASE_URL)" go run ./cmd/catalog
 
 run-identity:  ## Run the identity service on :8082 (needs `make keys` once)
 	cd backend && go run ./cmd/identity
+
+run-orders:    ## Run the order service on :8083 (needs catalog running and Kafka up)
+	cd backend && go run ./cmd/orders
+
+run-dispatch:  ## Run the dispatch service on :8084 (needs orders running, Redis and Kafka up)
+	cd backend && go run ./cmd/dispatch
+
+run-realtime:  ## Run the Socket.IO gateway on :8085 (needs orders running, Redis and Kafka up)
+	cd backend && go run ./cmd/realtime
+
+run-ledger:    ## Run the ledger service on :8086 (needs dispatch running and Kafka up)
+	cd backend && go run ./cmd/ledger

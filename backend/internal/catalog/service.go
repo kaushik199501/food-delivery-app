@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog/catalogdb"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/cache"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 )
 
 // ErrNotFound is returned when a restaurant does not exist.
@@ -25,6 +27,10 @@ type Querier interface {
 	GetRestaurant(ctx context.Context, id uuid.UUID) (catalogdb.GetRestaurantRow, error)
 	ListMenuCategories(ctx context.Context, restaurantID uuid.UUID) ([]catalogdb.ListMenuCategoriesRow, error)
 	ListMenuItems(ctx context.Context, restaurantID uuid.UUID) ([]catalogdb.ListMenuItemsRow, error)
+	ListMenuItemsByIDs(ctx context.Context, arg catalogdb.ListMenuItemsByIDsParams) ([]catalogdb.ListMenuItemsByIDsRow, error)
+	SetRestaurantAccepting(ctx context.Context, arg catalogdb.SetRestaurantAcceptingParams) (int64, error)
+	SetMenuItemAvailable(ctx context.Context, arg catalogdb.SetMenuItemAvailableParams) (int64, error)
+	AdminListRestaurants(ctx context.Context, arg catalogdb.AdminListRestaurantsParams) ([]catalogdb.AdminListRestaurantsRow, error)
 }
 
 // Service holds catalog business logic.
@@ -121,6 +127,31 @@ func (s *Service) RestaurantPage(ctx context.Context, id uuid.UUID) (RestaurantP
 	return page, nil
 }
 
+// SetAccepting opens or pauses a restaurant for new orders and drops its
+// cached page so customers see the change at once.
+func (s *Service) SetAccepting(ctx context.Context, id uuid.UUID, accepting bool) error {
+	n, err := s.q.SetRestaurantAccepting(ctx, catalogdb.SetRestaurantAcceptingParams{Accepting: accepting, ID: id})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return s.InvalidateRestaurant(ctx, id)
+}
+
+// SetItemAvailable marks a dish in or out of stock.
+func (s *Service) SetItemAvailable(ctx context.Context, restaurantID, itemID uuid.UUID, available bool) error {
+	n, err := s.q.SetMenuItemAvailable(ctx, catalogdb.SetMenuItemAvailableParams{Available: available, ID: itemID, RestaurantID: restaurantID})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return s.InvalidateRestaurant(ctx, restaurantID)
+}
+
 // InvalidateRestaurant drops the cached page; call it after any menu edit.
 func (s *Service) InvalidateRestaurant(ctx context.Context, id uuid.UUID) error {
 	return s.cache.Delete(ctx, pageKey(id))
@@ -143,4 +174,45 @@ func groupMenu(cats []catalogdb.ListMenuCategoriesRow, items []catalogdb.ListMen
 		}
 	}
 	return out
+}
+
+// PriceCheck is what the order service needs to price a cart.
+type PriceCheck struct {
+	Restaurant catalogdb.GetRestaurantRow        `json:"restaurant"`
+	Items      []catalogdb.ListMenuItemsByIDsRow `json:"items"`
+}
+
+// LookupItems returns the restaurant and the requested items that belong to it.
+// Items from other restaurants are simply missing from the result.
+func (s *Service) LookupItems(ctx context.Context, restaurantID uuid.UUID, ids []uuid.UUID) (PriceCheck, error) {
+	r, err := s.q.GetRestaurant(ctx, restaurantID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PriceCheck{}, ErrNotFound
+	}
+	if err != nil {
+		return PriceCheck{}, err
+	}
+	items, err := s.q.ListMenuItemsByIDs(ctx, catalogdb.ListMenuItemsByIDsParams{RestaurantID: restaurantID, Ids: ids})
+	if err != nil {
+		return PriceCheck{}, err
+	}
+	return PriceCheck{Restaurant: r, Items: items}, nil
+}
+
+// AdminList is every restaurant by name for the admin panel; q matches name or area.
+func (s *Service) AdminList(ctx context.Context, q string, p httpx.Page) ([]catalogdb.GetRestaurantRow, bool, error) {
+	arg := catalogdb.AdminListRestaurantsParams{MaxResults: int32(p.Limit + 1), Skip: int32(p.Offset)}
+	if q = strings.TrimSpace(q); q != "" {
+		arg.Q = pgtype.Text{String: q, Valid: true}
+	}
+	rows, err := s.q.AdminListRestaurants(ctx, arg)
+	if err != nil {
+		return nil, false, err
+	}
+	rows, more := httpx.Trim(rows, p)
+	out := make([]catalogdb.GetRestaurantRow, len(rows))
+	for i, r := range rows {
+		out[i] = catalogdb.GetRestaurantRow(r)
+	}
+	return out, more, nil
 }

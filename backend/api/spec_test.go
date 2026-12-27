@@ -3,6 +3,7 @@
 package api
 
 import (
+	"encoding/base64"
 	"io"
 	"log/slog"
 	"net/http"
@@ -16,7 +17,11 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/dispatch"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/identity"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/ledger"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/orders"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/cache"
 )
 
@@ -67,7 +72,8 @@ var discard = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 func TestCatalogSpecMatchesRoutes(t *testing.T) {
 	r := chi.NewRouter()
-	catalog.NewHandler(catalog.NewService(nil, cache.NewMemory(), time.Minute, discard), discard).Routes(r)
+	signer, _ := auth.NewSigner(base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	catalog.NewHandler(catalog.NewService(nil, cache.NewMemory(), time.Minute, discard), signer.Verifier(), discard).Routes(r)
 	assertSame(t, specRoutes(t, "catalog.yaml"), routerRoutes(t, r))
 }
 
@@ -75,4 +81,25 @@ func TestIdentitySpecMatchesRoutes(t *testing.T) {
 	r := chi.NewRouter()
 	identity.NewHandler(identity.NewTestService(), discard).Routes(r)
 	assertSame(t, specRoutes(t, "identity.yaml"), routerRoutes(t, r))
+}
+
+func TestOrdersSpecMatchesRoutes(t *testing.T) {
+	r := chi.NewRouter()
+	signer, _ := auth.NewSigner(base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	orders.NewHandler(nil, signer.Verifier(), discard).Routes(r)
+	assertSame(t, specRoutes(t, "orders.yaml"), routerRoutes(t, r))
+}
+
+func TestDispatchSpecMatchesRoutes(t *testing.T) {
+	r := chi.NewRouter()
+	signer, _ := auth.NewSigner(base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	dispatch.NewHandler(nil, signer.Verifier(), discard).Routes(r)
+	assertSame(t, specRoutes(t, "dispatch.yaml"), routerRoutes(t, r))
+}
+
+func TestLedgerSpecMatchesRoutes(t *testing.T) {
+	r := chi.NewRouter()
+	signer, _ := auth.NewSigner(base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	ledger.NewHandler(nil, signer.Verifier(), discard).Routes(r)
+	assertSame(t, specRoutes(t, "ledger.yaml"), routerRoutes(t, r))
 }

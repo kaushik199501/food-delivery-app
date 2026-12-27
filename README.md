@@ -13,17 +13,30 @@ rider app, admin, and Go microservices behind them.
 backend/            Go services (one module, one binary per service)
   cmd/catalog/      restaurant discovery and menus  (:8081)
   cmd/identity/     logins and tokens                (:8082)
+  cmd/orders/       quotes, orders, order lifecycle  (:8083)
+  cmd/dispatch/     rider presence, offers, assignment (:8084)
+  cmd/realtime/     Socket.IO gateway for live updates (:8085)
+  cmd/ledger/       double-entry money records       (:8086)
   cmd/idctl/        create staff/admin/rider accounts, generate dev keys
   cmd/seed/         loads fake Kolkata restaurants
   db/migrations/    golang-migrate SQL migrations
   db/queries/       SQL for sqlc
   api/              OpenAPI specs (a Go test keeps them in step with the routes)
   internal/         service code and shared platform packages
-apps/               mobile and web apps (coming next)
-packages/           shared TypeScript: api-client, i18n, config
-deploy/             Docker image, server setup and deploy script for AWS
+apps/customer/      customer app (Expo, Android first): see its README
+apps/restaurant/    restaurant dashboard (Next.js, :3000): see its README
+apps/rider/         delivery partner app (Expo, Android first): see its README
+apps/admin/         admin panel (Next.js + Refine, :3001): see its README
+packages/           shared TypeScript: api-client, i18n, web-auth, config
+deploy/             server setup, Compose file and deploy script for AWS
 docker-compose.yml  Postgres/PostGIS, Redis, Kafka for local dev
 ```
+
+## See it working
+
+`cp .env.example .env && make keys && make demo` starts the whole app in Docker (all services, the
+restaurant dashboard and admin panel, seed data and demo logins). `make e2e` then runs a full order
+end to end. Logins, phone setup and a 10-minute demo script are in [docs/demo.md](docs/demo.md).
 
 ## Run it locally
 
@@ -36,10 +49,17 @@ make keys           # dev secrets into .env, once
 make up             # Postgres/PostGIS, Redis, Kafka
 make migrate        # create tables
 make seed           # 12 fake Kolkata restaurants with menus
-make test           # unit + integration tests
+make test           # unit + integration tests (own delivery_test database, so your dev data is safe)
 make run-catalog    # :8081
 make run-identity   # :8082, prints OTPs to its log in dev
+make run-orders     # :8083
+make run-dispatch   # :8084
+make run-realtime   # :8085, Socket.IO at /socket.io/
+make run-ledger     # :8086
 ```
+
+The web apps call the Go services straight from the browser, so each service only answers origins listed in
+`CORS_ORIGINS` (comma separated; the example `.env` has the restaurant dashboard on :3000 and admin on :3001).
 
 Try it:
 
@@ -62,10 +82,55 @@ curl -XPOST localhost:8082/v1/auth/signup      -d '{"signup_token":"...","full_n
 
 # Staff: create an account, then email + password + authenticator app
 set -a; . ./.env; set +a
-(cd backend && IDCTL_PASSWORD='a long password' go run ./cmd/idctl create-staff -email admin@example.com -name Admin -role admin)
+IDCTL_PASSWORD='a long password' go -C backend run ./cmd/idctl create-staff -email admin@example.com -name Admin -role admin
 curl -XPOST localhost:8082/v1/auth/login -d '{"email":"admin@example.com","password":"a long password","app":"admin"}'
 # -> totp_setup_required: POST /v1/auth/totp/setup, scan otpauth_url, POST /v1/auth/totp/confirm
 ```
+
+### Place an order (orders)
+
+```sh
+# with a customer access token from the login above
+curl -XPOST localhost:8083/v1/orders/quote -H "Authorization: Bearer $AT" -d '{
+  "restaurant_id":"<id>","lines":[{"item_id":"<id>","quantity":2}],
+  "address":{"text":"18 Park Street, Flat 3B","lat":22.5535,"lng":88.3520},"tip_paise":2000}'
+# same body plus "payment_method":"cod","idempotency_key":"<random>" to POST /v1/orders
+```
+
+### Find a rider (dispatch)
+
+```sh
+# Create a rider once, log in with OTP using "app":"rider" to get $RT
+go -C backend run ./cmd/idctl create-rider -phone 9830099999 -name "Rahul Das" -dob 1998-04-02
+# Go online near the restaurant (the rider app repeats this every 15 s)
+curl -XPOST localhost:8084/v1/dispatch/rider/online -H "Authorization: Bearer $RT" -d '{"lat":22.5540,"lng":88.3522}'
+# When the restaurant accepts an order, it shows up here for 30 s
+curl localhost:8084/v1/dispatch/rider/offers -H "Authorization: Bearer $RT"
+curl -XPOST localhost:8084/v1/dispatch/rider/offers/<order_id>/accept -H "Authorization: Bearer $RT"
+```
+
+### Money (ledger)
+
+```sh
+# After a delivery: what the rider earned and the COD cash they hold
+curl localhost:8086/v1/ledger/rider -H "Authorization: Bearer $RT"
+# Admin: every posting for one order, and the whole ledger's sum (always 0)
+curl localhost:8086/v1/ledger/orders/<order_id> -H "Authorization: Bearer $ADMIN"
+curl localhost:8086/v1/ledger/trial-balance -H "Authorization: Bearer $ADMIN"
+```
+
+### Live updates (realtime)
+
+Apps keep one Socket.IO connection open instead of polling:
+
+```js
+import { io } from "socket.io-client";
+const socket = io("http://localhost:8085", { auth: (cb) => cb({ token: accessToken }) });
+socket.on("order:updated", ({ order_id, status }) => queryClient.invalidateQueries(["order", order_id]));
+socket.emit("order:watch", { order_id }, (res) => console.log(res.ok)); // for rider:location on the map
+```
+
+Events and rooms are listed in [docs/architecture.md](docs/architecture.md#realtime).
 
 ## API conventions
 

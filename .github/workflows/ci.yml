@@ -19,8 +19,18 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U delivery -d delivery"
           --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
     env:
       DATABASE_URL: postgres://delivery:delivery@localhost:5432/delivery?sslmode=disable
+      REDIS_URL: redis://localhost:6379/0
+      # CI's database is throwaway, so tests use it directly (locally they get their own).
+      TEST_DATABASE_URL: postgres://delivery:delivery@localhost:5432/delivery?sslmode=disable
+      TEST_REDIS_URL: redis://localhost:6379/0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -38,7 +48,27 @@ jobs:
       - name: Migrate up, down, up
         run: make migrate && make migrate-down && make migrate
       - name: Test
-        run: make test
+        run: cd backend && DATABASE_URL="$TEST_DATABASE_URL" REDIS_URL="$TEST_REDIS_URL" go test -race ./...
+
+  e2e:
+    # The whole app in Docker, then one full order through every service.
+    runs-on: ubuntu-latest
+    needs: [backend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Dev settings and keys
+        run: cp .env.example .env && make keys
+      - name: Start the app
+        run: make demo
+      - name: Order end to end
+        run: make e2e
+      - name: Service logs
+        if: failure()
+        run: docker compose --profile app logs --no-color --tail 200
 
   typescript:
     runs-on: ubuntu-latest
@@ -55,3 +85,8 @@ jobs:
       - name: Generated API types match backend/api specs
         run: pnpm --filter @fd/api-client generate && git diff --exit-code packages/api-client/src/gen
       - run: pnpm turbo run typecheck lint test
+      - name: Customer app bundles for Android
+        run: pnpm --filter @fd/customer exec expo export --platform android --output-dir /tmp/customer-export
+        env:
+          EXPO_OFFLINE: "1"
+          CI: "1"

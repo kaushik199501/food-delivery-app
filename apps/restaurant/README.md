@@ -1,0 +1,54 @@
+# Restaurant dashboard
+
+The web screen a restaurant keeps open in the kitchen: new orders ring, one tap
+accepts them, and the menu page switches sold-out dishes off. Next.js 16, English,
+Bengali and Hindi.
+
+## Run it
+
+Start the backend first (`make up migrate seed`, then the services; see the root
+README). Then:
+
+```sh
+cp apps/restaurant/.env.example apps/restaurant/.env.local
+pnpm --filter @fd/restaurant dev            # http://localhost:3000
+```
+
+The backend's `.env` must list the dashboard in `CORS_ORIGINS` and
+`REALTIME_CORS_ORIGINS` (the example file already has `http://localhost:3000`).
+
+## Log in
+
+Create a restaurant owner (or staff) account for one of the seeded restaurants:
+
+```sh
+set -a && . ./.env && set +a
+IDCTL_PASSWORD='choose-12+-chars' go -C backend run ./cmd/idctl create-staff \
+  -email owner@example.in -name "Owner" -role restaurant_owner -scope <restaurant id>
+```
+
+The first login shows a QR code: scan it with Google Authenticator (or any TOTP app)
+and type the 6-digit code. Later logins ask for the code only. The session survives
+page reloads for 30 days through an httpOnly cookie.
+
+## Screens
+
+- **Orders**: New, Preparing and Ready columns. Pick a prep time and tap Accept, or
+  "Can't take it" with a reason. Tap "Food is ready" when it's packed. When the rider
+  arrives, type the 4-digit code from their phone and tap Hand over. Turn on sound once
+  per visit (browsers block audio until you tap).
+- **Menu**: search dishes, switch any dish to Out of stock and back.
+- **Taking orders** switch in the top bar pauses the restaurant for customers.
+
+## Code
+
+- `src/lib/board.ts`: pure board logic (columns, lateness, optimistic moves), unit tested.
+- `src/lib/session.tsx`: login state on top of `@fd/web-auth`; refreshes a minute
+  before the access token expires.
+- `src/lib/realtime.ts`: Socket.IO connection; any order update refetches the board.
+- `src/app/api/session/[action]/route.ts`: the only server code (login and cookie).
+
+```sh
+pnpm --filter @fd/restaurant run typecheck && pnpm --filter @fd/restaurant run lint
+pnpm --filter @fd/restaurant run test && pnpm --filter @fd/restaurant run build
+```
