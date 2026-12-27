@@ -1,0 +1,229 @@
+openapi: 3.1.0
+info:
+  title: Identity service
+  version: 0.1.0
+  description: |
+    Logins and tokens. Customers and riders use phone OTP; restaurant and admin
+    users use email + password + TOTP. Access tokens go in "Authorization: Bearer".
+servers:
+  - url: http://localhost:8082
+paths:
+  /v1/auth/otp/request:
+    post:
+      operationId: requestOtp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, app]
+              additionalProperties: false
+              properties:
+                phone: { type: string, description: "Indian mobile number, any common format" }
+                app: { $ref: "#/components/schemas/PhoneApp" }
+      responses:
+        "202": { description: Code sent }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /v1/auth/otp/verify:
+    post:
+      operationId: verifyOtp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, code, app]
+              additionalProperties: false
+              properties:
+                phone: { type: string }
+                code: { type: string }
+                app: { $ref: "#/components/schemas/PhoneApp" }
+      responses:
+        "200": { $ref: "#/components/responses/LoginResult" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /v1/auth/signup:
+    post:
+      operationId: signupCustomer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signup_token, full_name, date_of_birth]
+              additionalProperties: false
+              properties:
+                signup_token: { type: string }
+                full_name: { type: string, minLength: 1, maxLength: 80 }
+                date_of_birth: { type: string, format: date, description: "Must be 18 or older" }
+      responses:
+        "201": { $ref: "#/components/responses/LoginResult" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /v1/auth/login:
+    post:
+      operationId: staffLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, app]
+              additionalProperties: false
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+                app: { $ref: "#/components/schemas/StaffApp" }
+      responses:
+        "200": { $ref: "#/components/responses/LoginResult" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /v1/auth/totp/setup:
+    post:
+      operationId: startTotpSetup
+      requestBody: { $ref: "#/components/requestBodies/MFA" }
+      responses:
+        "200":
+          description: Secret to show as a QR code
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret, otpauth_url]
+                properties:
+                  secret: { type: string }
+                  otpauth_url: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/auth/totp/confirm:
+    post:
+      operationId: confirmTotpSetup
+      requestBody: { $ref: "#/components/requestBodies/MFA" }
+      responses:
+        "200": { $ref: "#/components/responses/LoginResult" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /v1/auth/totp/verify:
+    post:
+      operationId: verifyTotp
+      requestBody: { $ref: "#/components/requestBodies/MFA" }
+      responses:
+        "200": { $ref: "#/components/responses/LoginResult" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /v1/auth/refresh:
+    post:
+      operationId: refreshTokens
+      requestBody: { $ref: "#/components/requestBodies/Refresh" }
+      responses:
+        "200": { $ref: "#/components/responses/LoginResult" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/auth/logout:
+    post:
+      operationId: logout
+      requestBody: { $ref: "#/components/requestBodies/Refresh" }
+      responses:
+        "204": { description: Logged out }
+  /v1/me:
+    get:
+      operationId: getMe
+      security: [{ bearer: [] }]
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  requestBodies:
+    MFA:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [mfa_token]
+            additionalProperties: false
+            properties:
+              mfa_token: { type: string }
+              code: { type: string }
+    Refresh:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [refresh_token]
+            additionalProperties: false
+            properties:
+              refresh_token: { type: string }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorBody" }
+    LoginResult:
+      description: Tokens, or the next step to complete
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/LoginResult" }
+  schemas:
+    PhoneApp: { type: string, enum: [customer, rider] }
+    StaffApp: { type: string, enum: [restaurant, admin] }
+    ErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+    Role:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, enum: [customer, rider, restaurant_owner, restaurant_staff, admin] }
+        scope: { type: string, format: uuid, description: "e.g. the restaurant ID for restaurant roles" }
+    User:
+      type: object
+      required: [id, full_name, roles]
+      properties:
+        id: { type: string, format: uuid }
+        full_name: { type: string }
+        phone: { type: string }
+        email: { type: string }
+        roles: { type: array, items: { $ref: "#/components/schemas/Role" } }
+    Tokens:
+      type: object
+      required: [access_token, access_expires_at, refresh_token, refresh_expires_at, user]
+      properties:
+        access_token: { type: string }
+        access_expires_at: { type: string, format: date-time }
+        refresh_token: { type: string }
+        refresh_expires_at: { type: string, format: date-time }
+        user: { $ref: "#/components/schemas/User" }
+    LoginResult:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok, signup_required, totp_required, totp_setup_required] }
+        tokens: { $ref: "#/components/schemas/Tokens" }
+        signup_token: { type: string }
+        mfa_token: { type: string }

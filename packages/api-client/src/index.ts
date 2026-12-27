@@ -1,0 +1,91 @@
+import createClient from "openapi-fetch";
+
+import type { components as CatalogComponents, paths as CatalogPaths } from "./gen/catalog";
+import type { components as IdentityComponents, paths as IdentityPaths } from "./gen/identity";
+
+export type { CatalogPaths, IdentityPaths };
+
+type CatalogSchemas = CatalogComponents["schemas"];
+type IdentitySchemas = IdentityComponents["schemas"];
+
+export type RestaurantSummary = CatalogSchemas["RestaurantSummary"];
+export type Restaurant = CatalogSchemas["Restaurant"];
+export type RestaurantPage = CatalogSchemas["RestaurantPage"];
+export type MenuCategory = CatalogSchemas["MenuCategory"];
+export type MenuItem = CatalogSchemas["MenuItem"];
+export type Tokens = IdentitySchemas["Tokens"];
+export type User = IdentitySchemas["User"];
+export type Role = IdentitySchemas["Role"];
+export type LoginResult = IdentitySchemas["LoginResult"];
+export type ApiError = CatalogSchemas["ErrorBody"]["error"];
+
+/** Where the app keeps its tokens: SecureStore on mobile, memory + httpOnly cookie on web. */
+export interface TokenStore {
+  get(): Tokens | null | Promise<Tokens | null>;
+  set(tokens: Tokens | null): void | Promise<void>;
+}
+
+export interface ApiConfig {
+  catalogUrl: string;
+  identityUrl: string;
+  tokens: TokenStore;
+  /** Called when the refresh token is rejected; the app should show its login screen. */
+  onLoggedOut?: () => void;
+  fetch?: typeof globalThis.fetch;
+}
+
+/** Paths that must never trigger a refresh-and-retry (they are the refresh). */
+const NO_RETRY = ["/v1/auth/"];
+
+/**
+ * Builds the typed clients. Every request carries the access token; on a 401
+ * the client refreshes once (shared across parallel requests) and retries.
+ */
+export function createApi(config: ApiConfig) {
+  const baseFetch = config.fetch ?? globalThis.fetch.bind(globalThis);
+  let refreshing: Promise<Tokens | null> | null = null;
+
+  async function refresh(): Promise<Tokens | null> {
+    const current = await config.tokens.get();
+    if (!current) return null;
+    const res = await baseFetch(`${config.identityUrl}/v1/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: current.refresh_token }),
+    });
+    if (!res.ok) {
+      await config.tokens.set(null);
+      config.onLoggedOut?.();
+      return null;
+    }
+    const body = (await res.json()) as LoginResult;
+    const next = body.tokens ?? null;
+    await config.tokens.set(next);
+    return next;
+  }
+
+  const authFetch = async (input: Request): Promise<Response> => {
+    const retry = input.clone();
+    const tokens = await config.tokens.get();
+    if (tokens) input.headers.set("Authorization", `Bearer ${tokens.access_token}`);
+    const res = await baseFetch(input);
+
+    const path = new URL(input.url).pathname;
+    if (res.status !== 401 || !tokens || NO_RETRY.some((p) => path.startsWith(p))) return res;
+
+    refreshing ??= refresh().finally(() => {
+      refreshing = null;
+    });
+    const next = await refreshing;
+    if (!next) return res;
+    retry.headers.set("Authorization", `Bearer ${next.access_token}`);
+    return baseFetch(retry);
+  };
+
+  return {
+    catalog: createClient<CatalogPaths>({ baseUrl: config.catalogUrl, fetch: authFetch }),
+    identity: createClient<IdentityPaths>({ baseUrl: config.identityUrl, fetch: authFetch }),
+  };
+}
+
+export type Api = ReturnType<typeof createApi>;

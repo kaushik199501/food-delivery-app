@@ -1,0 +1,130 @@
+openapi: 3.1.0
+info:
+  title: Catalog service
+  version: 0.1.0
+  description: Restaurant discovery and menus. All money is integer paise.
+servers:
+  - url: http://localhost:8081
+paths:
+  /v1/restaurants:
+    get:
+      operationId: listNearbyRestaurants
+      summary: Restaurants near a point, nearest first
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
+        - { name: lng, in: query, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+        - { name: radius_m, in: query, schema: { type: number, minimum: 1, maximum: 15000, default: 7000 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: q, in: query, description: Name (fuzzy) or cuisine, schema: { type: string, maxLength: 60 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restaurants]
+                properties:
+                  restaurants:
+                    type: array
+                    items: { $ref: "#/components/schemas/RestaurantSummary" }
+        "400": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}:
+    get:
+      operationId: getRestaurantPage
+      summary: One restaurant with its full menu
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RestaurantPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+components:
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorBody" }
+  schemas:
+    ErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+    RestaurantSummary:
+      type: object
+      required: [id, slug, name, cuisines, area, avg_cost_for_two_paise, rating, rating_count,
+                 prep_time_minutes, is_pure_veg, is_accepting_orders, image_url, lat, lng, distance_m]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        cuisines: { type: array, items: { type: string } }
+        area: { type: string }
+        avg_cost_for_two_paise: { type: integer }
+        rating: { type: number }
+        rating_count: { type: integer }
+        prep_time_minutes: { type: integer }
+        is_pure_veg: { type: boolean }
+        is_accepting_orders: { type: boolean }
+        image_url: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+        distance_m: { type: number }
+    Restaurant:
+      type: object
+      required: [id, slug, name, description, cuisines, address, area, avg_cost_for_two_paise, rating,
+                 rating_count, prep_time_minutes, is_pure_veg, is_accepting_orders, image_url, lat, lng]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        description: { type: string }
+        cuisines: { type: array, items: { type: string } }
+        address: { type: string }
+        area: { type: string }
+        avg_cost_for_two_paise: { type: integer }
+        rating: { type: number }
+        rating_count: { type: integer }
+        prep_time_minutes: { type: integer }
+        is_pure_veg: { type: boolean }
+        is_accepting_orders: { type: boolean }
+        image_url: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+    MenuItem:
+      type: object
+      required: [id, name, description, price_paise, is_veg, is_available, image_url]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        price_paise: { type: integer }
+        is_veg: { type: boolean }
+        is_available: { type: boolean }
+        image_url: { type: string }
+    MenuCategory:
+      type: object
+      required: [id, name, items]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        items: { type: array, items: { $ref: "#/components/schemas/MenuItem" } }
+    RestaurantPage:
+      type: object
+      required: [restaurant, menu]
+      properties:
+        restaurant: { $ref: "#/components/schemas/Restaurant" }
+        menu: { type: array, items: { $ref: "#/components/schemas/MenuCategory" } }

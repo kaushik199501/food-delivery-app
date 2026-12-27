@@ -39,3 +39,19 @@ jobs:
         run: make migrate && make migrate-down && make migrate
       - name: Test
         run: make test
+
+  typescript:
+    runs-on: ubuntu-latest
+    env:
+      TURBO_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Generated API types match backend/api specs
+        run: pnpm --filter @fd/api-client generate && git diff --exit-code packages/api-client/src/gen
+      - run: pnpm turbo run typecheck lint test

@@ -7,10 +7,12 @@
     "dev": "turbo run dev",
     "lint": "turbo run lint",
     "test": "turbo run test",
-    "typecheck": "turbo run typecheck"
+    "typecheck": "turbo run typecheck",
+    "generate": "turbo run generate"
   },
   "devDependencies": {
-    "turbo": "^2.3.3"
+    "turbo": "^2.11.17",
+    "typescript": "5.9.3"
   },
   "engines": {
     "node": ">=20"

@@ -15,9 +15,10 @@ backend/            Go services (one module, one binary per service)
   cmd/seed/         loads fake Kolkata restaurants
   db/migrations/    golang-migrate SQL migrations
   db/queries/       SQL for sqlc
+  api/              OpenAPI specs (a Go test keeps them in step with the routes)
   internal/         service code and shared platform packages
 apps/               mobile and web apps (coming next)
-packages/           shared TypeScript packages (coming next)
+packages/           shared TypeScript: api-client, i18n, config
 docker-compose.yml  Postgres/PostGIS, Redis, Kafka for local dev
 ```
 
@@ -74,3 +75,6 @@ curl -XPOST localhost:8082/v1/auth/login -d '{"email":"admin@example.com","passw
 - Branch per feature, PR to `master`, CI must pass (gofmt, vet, `sqlc diff`,
   migrations up/down/up, tests against PostGIS).
 - After editing SQL in `backend/db/queries`, run `make sqlc` and commit the output.
+- After changing an endpoint, update `backend/api/<service>.yaml`, then `pnpm install && pnpm generate`
+  and commit the regenerated `packages/api-client/src/gen`. CI checks both.
+- TypeScript checks: `pnpm turbo run typecheck lint test`.
