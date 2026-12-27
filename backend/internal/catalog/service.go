@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog/catalogdb"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/cache"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 )
 
 // ErrNotFound is returned when a restaurant does not exist.
@@ -28,6 +30,7 @@ type Querier interface {
 	ListMenuItemsByIDs(ctx context.Context, arg catalogdb.ListMenuItemsByIDsParams) ([]catalogdb.ListMenuItemsByIDsRow, error)
 	SetRestaurantAccepting(ctx context.Context, arg catalogdb.SetRestaurantAcceptingParams) (int64, error)
 	SetMenuItemAvailable(ctx context.Context, arg catalogdb.SetMenuItemAvailableParams) (int64, error)
+	AdminListRestaurants(ctx context.Context, arg catalogdb.AdminListRestaurantsParams) ([]catalogdb.AdminListRestaurantsRow, error)
 }
 
 // Service holds catalog business logic.
@@ -194,4 +197,22 @@ func (s *Service) LookupItems(ctx context.Context, restaurantID uuid.UUID, ids [
 		return PriceCheck{}, err
 	}
 	return PriceCheck{Restaurant: r, Items: items}, nil
+}
+
+// AdminList is every restaurant by name for the admin panel; q matches name or area.
+func (s *Service) AdminList(ctx context.Context, q string, p httpx.Page) ([]catalogdb.GetRestaurantRow, bool, error) {
+	arg := catalogdb.AdminListRestaurantsParams{MaxResults: int32(p.Limit + 1), Skip: int32(p.Offset)}
+	if q = strings.TrimSpace(q); q != "" {
+		arg.Q = pgtype.Text{String: q, Valid: true}
+	}
+	rows, err := s.q.AdminListRestaurants(ctx, arg)
+	if err != nil {
+		return nil, false, err
+	}
+	rows, more := httpx.Trim(rows, p)
+	out := make([]catalogdb.GetRestaurantRow, len(rows))
+	for i, r := range rows {
+		out[i] = catalogdb.GetRestaurantRow(r)
+	}
+	return out, more, nil
 }

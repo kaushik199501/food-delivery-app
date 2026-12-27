@@ -92,3 +92,16 @@ UPDATE catalog.restaurants SET is_accepting_orders = @accepting, updated_at = no
 -- Scoped by restaurant so staff of one restaurant can't touch another's menu.
 UPDATE catalog.menu_items SET is_available = @available
 WHERE id = @id AND restaurant_id = @restaurant_id;
+
+-- name: AdminListRestaurants :many
+-- All restaurants by name, optionally matching q. One row more than a page.
+SELECT
+    r.id, r.slug, r.name, r.description, r.cuisines, r.address, r.area,
+    r.avg_cost_for_two_paise, r.rating, r.rating_count, r.prep_time_minutes,
+    r.is_pure_veg, r.is_accepting_orders, r.image_url,
+    ST_Y(r.location::geometry)::float8 AS lat,
+    ST_X(r.location::geometry)::float8 AS lng
+FROM catalog.restaurants r
+WHERE sqlc.narg('q')::text IS NULL OR r.name ILIKE '%' || sqlc.narg('q') || '%' OR r.area ILIKE '%' || sqlc.narg('q') || '%'
+ORDER BY r.name
+LIMIT @max_results OFFSET @skip;

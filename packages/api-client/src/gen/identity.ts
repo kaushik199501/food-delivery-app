@@ -164,6 +164,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Users newest first, by role or search (admin) */
+        get: operations["adminListUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Disable or re-enable a user; a disabled user can't log in (admin) */
+        put: operations["setUserStatus"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -210,6 +244,18 @@ export interface components {
             tokens?: components["schemas"]["Tokens"];
             signup_token?: string;
             mfa_token?: string;
+        };
+        AdminUser: {
+            /** Format: uuid */
+            id: string;
+            full_name: string;
+            phone?: string;
+            email?: string;
+            /** @enum {string} */
+            status: "active" | "disabled";
+            roles: components["schemas"]["Role"][];
+            /** Format: date-time */
+            created_at: string;
         };
     };
     responses: {
@@ -280,6 +326,15 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["Error"];
+            /** @description account_disabled, or not_registered for a rider-app login from a number that isn't a rider */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             429: components["responses"]["Error"];
         };
     };
@@ -463,6 +518,70 @@ export interface operations {
                 };
             };
             401: components["responses"]["Error"];
+        };
+    };
+    adminListUsers: {
+        parameters: {
+            query?: {
+                role?: "customer" | "rider" | "restaurant_owner" | "restaurant_staff" | "admin";
+                /** @description Matches name, phone or email */
+                q?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        users: components["schemas"]["AdminUser"][];
+                        has_more: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    setUserStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    status: "active" | "disabled";
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        status: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
 }

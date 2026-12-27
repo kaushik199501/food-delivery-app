@@ -86,6 +86,21 @@ paths:
         "200": { description: Position, content: { application/json: { schema: { $ref: "#/components/schemas/RiderPosition" } } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/settings:
+    get:
+      operationId: getDispatchSettings
+      summary: Offer and rider pay rules in force (admin)
+      responses:
+        "200": { description: Settings, content: { application/json: { schema: { $ref: "#/components/schemas/DispatchSettings" } } } }
+    put:
+      operationId: putDispatchSettings
+      summary: Change offer and rider pay rules; used within 30 seconds (admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/DispatchSettings" } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/DispatchSettings" } } } }
+        "400": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -155,3 +170,14 @@ components:
         rider_id: { type: string, format: uuid }
         lat: { type: number }
         lng: { type: number }
+    DispatchSettings:
+      type: object
+      additionalProperties: false
+      required: [offer_ttl_seconds, riders_per_round, base_payout_paise, per_km_paise, min_payout_paise, max_payout_paise]
+      properties:
+        offer_ttl_seconds: { type: integer, minimum: 10, maximum: 120, description: "How long a rider has to accept" }
+        riders_per_round: { type: integer, minimum: 1, maximum: 20 }
+        base_payout_paise: { type: integer, format: int64 }
+        per_km_paise: { type: integer, format: int64 }
+        min_payout_paise: { type: integer, format: int64 }
+        max_payout_paise: { type: integer, format: int64 }

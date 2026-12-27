@@ -18,6 +18,8 @@ export function errorKey(body: unknown): MessageKey {
       return "auth.phone.invalid";
     case "not_registered":
       return "auth.notRegistered";
+    case "account_disabled":
+      return "auth.disabled";
     default:
       return "common.error";
   }

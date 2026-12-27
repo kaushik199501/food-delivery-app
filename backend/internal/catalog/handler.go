@@ -45,6 +45,21 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Put("/v1/restaurants/{id}/accepting-orders", h.setAccepting)
 		r.Put("/v1/restaurants/{id}/items/{itemID}/availability", h.setAvailable)
 	})
+	r.With(h.verifier.Middleware(auth.RoleAdmin)).Get("/v1/admin/restaurants", h.adminList)
+}
+
+func (h *Handler) adminList(w http.ResponseWriter, r *http.Request) {
+	p, ok := httpx.ReadPage(w, r)
+	if !ok {
+		return
+	}
+	rows, more, err := h.svc.AdminList(r.Context(), r.URL.Query().Get("q"), p)
+	if err != nil {
+		h.log.Error("catalog: admin list", "err", err)
+		httpx.Fail(w, http.StatusInternalServerError, "internal", "something went wrong")
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"restaurants": rows, "has_more": more})
 }
 
 // canManage: owner or staff of this restaurant, or an admin.

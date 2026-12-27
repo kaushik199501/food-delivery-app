@@ -13,6 +13,14 @@ const (
 	StatusCancelled = "cancelled"
 )
 
+func validStatus(s string) bool {
+	switch s {
+	case StatusPlaced, StatusAccepted, StatusReady, StatusPickedUp, StatusDelivered, StatusRejected, StatusCancelled:
+		return true
+	}
+	return false
+}
+
 // Actor roles recorded in the status history.
 const (
 	ActorCustomer   = "customer"

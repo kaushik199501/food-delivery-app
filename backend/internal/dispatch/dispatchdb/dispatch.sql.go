@@ -310,6 +310,17 @@ func (q *Queries) GetOpenOffer(ctx context.Context, arg GetOpenOfferParams) (Dis
 	return i, err
 }
 
+const getSetting = `-- name: GetSetting :one
+SELECT value FROM dispatch.settings WHERE key = $1
+`
+
+func (q *Queries) GetSetting(ctx context.Context, key string) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getSetting, key)
+	var value []byte
+	err := row.Scan(&value)
+	return value, err
+}
+
 const listRiderOffers = `-- name: ListRiderOffers :many
 SELECT o.order_id, o.pickup_m, o.offered_at, o.expires_at,
        j.order_code, j.pickup_lat, j.pickup_lng, j.drop_lat, j.drop_lng, j.trip_m, j.payout_paise
@@ -437,6 +448,23 @@ func (q *Queries) OfferedRiders(ctx context.Context, orderID uuid.UUID) ([]uuid.
 		return nil, err
 	}
 	return items, nil
+}
+
+const putSetting = `-- name: PutSetting :exec
+INSERT INTO dispatch.settings (key, value, updated_by, updated_at)
+VALUES ($1, $2, $3, now())
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()
+`
+
+type PutSettingParams struct {
+	Key       string        `json:"key"`
+	Value     []byte        `json:"value"`
+	UpdatedBy uuid.NullUUID `json:"updated_by"`
+}
+
+func (q *Queries) PutSetting(ctx context.Context, arg PutSettingParams) error {
+	_, err := q.db.Exec(ctx, putSetting, arg.Key, arg.Value, arg.UpdatedBy)
+	return err
 }
 
 const reOffer = `-- name: ReOffer :exec

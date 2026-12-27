@@ -3,9 +3,13 @@ export
 
 DATABASE_URL ?= postgres://delivery:delivery@localhost:5432/delivery?sslmode=disable
 REDIS_URL ?= redis://localhost:6379/0
+# Tests wipe tables, so they run against their own database and Redis db,
+# never the one your local services use.
+TEST_DATABASE_URL ?= postgres://delivery:delivery@localhost:5432/delivery_test?sslmode=disable
+TEST_REDIS_URL ?= redis://localhost:6379/15
 MIGRATE := migrate -path backend/db/migrations -database "$(DATABASE_URL)"
 
-.PHONY: up down tools keys migrate migrate-down seed sqlc test vet run-catalog run-identity run-orders run-dispatch run-realtime run-ledger
+.PHONY: up down tools keys migrate migrate-down seed sqlc test test-db vet run-catalog run-identity run-orders run-dispatch run-realtime run-ledger
 
 up:            ## Start Postgres/PostGIS, Redis and Kafka
 	docker compose up -d --wait
@@ -35,8 +39,13 @@ sqlc:          ## Regenerate Go code from SQL queries
 vet:
 	cd backend && go vet ./...
 
-test:          ## Run Go tests (integration tests need `make up migrate`)
-	cd backend && DATABASE_URL="$(DATABASE_URL)" REDIS_URL="$(REDIS_URL)" go test -race ./...
+test-db:       ## Create and migrate the separate test database
+	@docker compose exec -T postgres psql -U delivery -d delivery -tAc "SELECT 1 FROM pg_database WHERE datname = 'delivery_test'" | grep -q 1 \
+		|| docker compose exec -T postgres createdb -U delivery delivery_test
+	migrate -path backend/db/migrations -database "$(TEST_DATABASE_URL)" up
+
+test: test-db  ## Run Go tests against the test database (needs `make up`)
+	cd backend && DATABASE_URL="$(TEST_DATABASE_URL)" REDIS_URL="$(TEST_REDIS_URL)" go test -race ./...
 
 run-catalog:   ## Run the catalog service on :8081
 	cd backend && DATABASE_URL="$(DATABASE_URL)" go run ./cmd/catalog

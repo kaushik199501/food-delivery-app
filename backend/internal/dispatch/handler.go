@@ -39,6 +39,11 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/dispatch/rider/trips", h.trips)
 	})
 	r.Group(func(r chi.Router) {
+		r.Use(h.verifier.Middleware(auth.RoleAdmin))
+		r.Get("/v1/dispatch/admin/settings", h.getSettings)
+		r.Put("/v1/dispatch/admin/settings", h.putSettings)
+	})
+	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware())
 		r.Get("/v1/dispatch/orders/{orderID}/rider", h.position)
 	})
@@ -62,6 +67,24 @@ func rider(r *http.Request) uuid.UUID {
 	c, _ := auth.FromContext(r.Context())
 	id, _ := c.UserID()
 	return id
+}
+
+func (h *Handler) getSettings(w http.ResponseWriter, r *http.Request) {
+	httpx.JSON(w, http.StatusOK, h.svc.Settings(r.Context()))
+}
+
+func (h *Handler) putSettings(w http.ResponseWriter, r *http.Request) {
+	var v Settings
+	if !decode(w, r, &v) {
+		return
+	}
+	c, _ := auth.FromContext(r.Context())
+	uid, _ := c.UserID()
+	if err := h.svc.SetSettings(r.Context(), v, uid); err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, h.svc.Settings(r.Context()))
 }
 
 func (h *Handler) home(w http.ResponseWriter, r *http.Request) {

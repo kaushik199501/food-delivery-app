@@ -81,6 +81,28 @@ paths:
           content: { application/json: { schema: { type: object, required: [id, is_available], properties: { id: { type: string, format: uuid }, is_available: { type: boolean } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/admin/restaurants:
+    get:
+      operationId: adminListRestaurants
+      summary: Every restaurant by name, for the admin panel (admin)
+      security: [{ bearer: [] }]
+      parameters:
+        - { name: q, in: query, description: "Matches name or area", schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: A page of restaurants
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [restaurants, has_more]
+                properties:
+                  restaurants: { type: array, items: { $ref: "#/components/schemas/Restaurant" } }
+                  has_more: { type: boolean }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }

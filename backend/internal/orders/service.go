@@ -21,6 +21,8 @@ import (
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/orders/ordersdb"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/settings"
 )
 
 // Kafka topics this service publishes.
@@ -59,13 +61,22 @@ type Service struct {
 	pool    *pgxpool.Pool
 	q       *ordersdb.Queries
 	catalog Catalog
-	pricing Pricing
+	pricing *settings.Store[Pricing]
 	log     *slog.Logger
 }
 
 // NewService wires the order service.
+// NewService builds the service. pricing is the built-in default; an admin's
+// saved pricing (orders.settings) overrides it, re-read every 30 s.
 func NewService(pool *pgxpool.Pool, catalog Catalog, pricing Pricing, log *slog.Logger) *Service {
-	return &Service{pool: pool, q: ordersdb.New(pool), catalog: catalog, pricing: pricing, log: log}
+	q := ordersdb.New(pool)
+	store := settings.New("pricing", settings.Backend{
+		Get: q.GetSetting,
+		Put: func(ctx context.Context, key string, value []byte, by uuid.NullUUID) error {
+			return q.PutSetting(ctx, ordersdb.PutSettingParams{Key: key, Value: value, UpdatedBy: by})
+		},
+	}, func() Pricing { return pricing }, 30*time.Second, log)
+	return &Service{pool: pool, q: q, catalog: catalog, pricing: store, log: log}
 }
 
 // CartLine is one line the app sends. Prices come from the catalog, never the app.
@@ -107,17 +118,17 @@ type Quote struct {
 	restaurant     CatalogRestaurant
 }
 
-func (s *Service) validateCart(c Cart) error {
+func (s *Service) validateCart(c Cart, p Pricing) error {
 	if len(c.Lines) == 0 {
 		return invalid("the cart is empty")
 	}
-	if len(c.Lines) > s.pricing.MaxItemsPerOrder {
+	if len(c.Lines) > p.MaxItemsPerOrder {
 		return invalid("too many different items")
 	}
 	seen := map[uuid.UUID]bool{}
 	for _, l := range c.Lines {
-		if l.Quantity < 1 || l.Quantity > s.pricing.MaxQuantityPerItem {
-			return invalid(fmt.Sprintf("quantity must be between 1 and %d", s.pricing.MaxQuantityPerItem))
+		if l.Quantity < 1 || l.Quantity > p.MaxQuantityPerItem {
+			return invalid(fmt.Sprintf("quantity must be between 1 and %d", p.MaxQuantityPerItem))
 		}
 		if seen[l.ItemID] {
 			return invalid("each item may appear once; use quantity")
@@ -130,7 +141,7 @@ func (s *Service) validateCart(c Cart) error {
 	if strings.TrimSpace(c.Address.Text) == "" || len(c.Address.Text) > 300 {
 		return invalid("address text is required (up to 300 characters)")
 	}
-	if c.TipPaise < 0 || c.TipPaise > s.pricing.MaxTipPaise {
+	if c.TipPaise < 0 || c.TipPaise > p.MaxTipPaise {
 		return invalid("tip is out of range")
 	}
 	return nil
@@ -138,7 +149,8 @@ func (s *Service) validateCart(c Cart) error {
 
 // Quote prices a cart with live catalog prices.
 func (s *Service) Quote(ctx context.Context, c Cart) (*Quote, error) {
-	if err := s.validateCart(c); err != nil {
+	pricing := s.pricing.Get(ctx)
+	if err := s.validateCart(c, pricing); err != nil {
 		return nil, err
 	}
 	ids := make([]uuid.UUID, len(c.Lines))
@@ -170,7 +182,7 @@ func (s *Service) Quote(ctx context.Context, c Cart) (*Quote, error) {
 		lines = append(lines, Line{UnitPricePaise: it.PricePaise, Quantity: l.Quantity})
 	}
 	dist := DistanceM(pc.Restaurant.Lat, pc.Restaurant.Lng, c.Address.Lat, c.Address.Lng)
-	bill, err := s.pricing.Compute(lines, dist, c.TipPaise)
+	bill, err := pricing.Compute(lines, dist, c.TipPaise)
 	if errors.Is(err, ErrTooFar) {
 		return nil, errTooFar
 	}
@@ -645,4 +657,50 @@ func randomString(alphabet string, n int) (string, error) {
 		b[i] = alphabet[x.Int64()]
 	}
 	return string(b), nil
+}
+
+// AdminFilter narrows the admin order list. Zero values mean "any".
+type AdminFilter struct {
+	Status       string
+	RestaurantID uuid.UUID
+	Code         string
+}
+
+// AdminList is every order, newest first, for the admin panel.
+func (s *Service) AdminList(ctx context.Context, f AdminFilter, p httpx.Page) ([]OrderView, bool, error) {
+	arg := ordersdb.AdminListOrdersParams{MaxResults: int32(p.Limit + 1), Skip: int32(p.Offset)}
+	if f.Status != "" {
+		arg.Status = pgtype.Text{String: f.Status, Valid: true}
+	}
+	if f.RestaurantID != uuid.Nil {
+		arg.RestaurantID = uuid.NullUUID{UUID: f.RestaurantID, Valid: true}
+	}
+	if f.Code != "" {
+		arg.Code = pgtype.Text{String: strings.ToUpper(strings.TrimSpace(f.Code)), Valid: true}
+	}
+	rows, err := s.q.AdminListOrders(ctx, arg)
+	if err != nil {
+		return nil, false, err
+	}
+	rows, more := httpx.Trim(rows, p)
+	vs, err := s.views(ctx, rows, ActorAdmin)
+	return vs, more, err
+}
+
+// Pricing is the fee rules in force now.
+func (s *Service) Pricing(ctx context.Context) Pricing { return s.pricing.Get(ctx) }
+
+// SetPricing saves new fee rules from an admin. Only the admin-managed fields
+// change; the rest stay at their built-in values.
+func (s *Service) SetPricing(ctx context.Context, p Pricing, by uuid.UUID) (Pricing, error) {
+	cur := s.pricing.Get(ctx)
+	cur.BaseDeliveryPaise, cur.BaseDistanceKm, cur.PerKmPaise = p.BaseDeliveryPaise, p.BaseDistanceKm, p.PerKmPaise
+	cur.MaxDeliveryPaise, cur.PlatformFeePaise, cur.MaxDistanceM = p.MaxDeliveryPaise, p.PlatformFeePaise, p.MaxDistanceM
+	if err := s.pricing.Put(ctx, cur, by); err != nil {
+		if errors.Is(err, settings.ErrInvalid) {
+			return cur, invalid(strings.TrimPrefix(err.Error(), settings.ErrInvalid.Error()+": "))
+		}
+		return cur, err
+	}
+	return cur, nil
 }

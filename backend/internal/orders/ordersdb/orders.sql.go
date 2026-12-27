@@ -13,6 +13,87 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const adminListOrders = `-- name: AdminListOrders :many
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at FROM orders.orders
+WHERE ($1::text IS NULL OR status = $1)
+  AND ($2::uuid IS NULL OR restaurant_id = $2)
+  AND ($3::text IS NULL OR code = $3)
+ORDER BY placed_at DESC
+LIMIT $5 OFFSET $4
+`
+
+type AdminListOrdersParams struct {
+	Status       pgtype.Text   `json:"status"`
+	RestaurantID uuid.NullUUID `json:"restaurant_id"`
+	Code         pgtype.Text   `json:"code"`
+	Skip         int32         `json:"skip"`
+	MaxResults   int32         `json:"max_results"`
+}
+
+// Newest first, filtered by any of status, restaurant or exact order code.
+// Asks for one row more than a page to tell whether there is a next page.
+func (q *Queries) AdminListOrders(ctx context.Context, arg AdminListOrdersParams) ([]OrdersOrder, error) {
+	rows, err := q.db.Query(ctx, adminListOrders,
+		arg.Status,
+		arg.RestaurantID,
+		arg.Code,
+		arg.Skip,
+		arg.MaxResults,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersOrder{}
+	for rows.Next() {
+		var i OrdersOrder
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.RestaurantName,
+			&i.RestaurantLat,
+			&i.RestaurantLng,
+			&i.Status,
+			&i.ItemsTotalPaise,
+			&i.DeliveryFeePaise,
+			&i.PlatformFeePaise,
+			&i.TaxPaise,
+			&i.TipPaise,
+			&i.DiscountPaise,
+			&i.TotalPaise,
+			&i.PaymentMethod,
+			&i.PaymentStatus,
+			&i.DeliveryAddress,
+			&i.DeliveryLat,
+			&i.DeliveryLng,
+			&i.DeliveryNote,
+			&i.DistanceM,
+			&i.DeliveryOtp,
+			&i.PickupOtp,
+			&i.PrepTimeMinutes,
+			&i.RiderID,
+			&i.CancelReason,
+			&i.IdempotencyKey,
+			&i.PlacedAt,
+			&i.AcceptedAt,
+			&i.ReadyAt,
+			&i.PickedUpAt,
+			&i.DeliveredAt,
+			&i.ClosedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const assignRider = `-- name: AssignRider :exec
 UPDATE orders.orders SET rider_id = $1, updated_at = now() WHERE id = $2
 `
@@ -176,6 +257,17 @@ func (q *Queries) GetOrderIDByIdempotencyKey(ctx context.Context, arg GetOrderID
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const getSetting = `-- name: GetSetting :one
+SELECT value FROM orders.settings WHERE key = $1
+`
+
+func (q *Queries) GetSetting(ctx context.Context, key string) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getSetting, key)
+	var value []byte
+	err := row.Scan(&value)
+	return value, err
 }
 
 const insertOrder = `-- name: InsertOrder :one
@@ -635,6 +727,23 @@ UPDATE orders.outbox SET published_at = now() WHERE id = ANY($1::bigint[])
 
 func (q *Queries) MarkOutboxPublished(ctx context.Context, ids []int64) error {
 	_, err := q.db.Exec(ctx, markOutboxPublished, ids)
+	return err
+}
+
+const putSetting = `-- name: PutSetting :exec
+INSERT INTO orders.settings (key, value, updated_by, updated_at)
+VALUES ($1, $2, $3, now())
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()
+`
+
+type PutSettingParams struct {
+	Key       string        `json:"key"`
+	Value     []byte        `json:"value"`
+	UpdatedBy uuid.NullUUID `json:"updated_by"`
+}
+
+func (q *Queries) PutSetting(ctx context.Context, arg PutSettingParams) error {
+	_, err := q.db.Exec(ctx, putSetting, arg.Key, arg.Value, arg.UpdatedBy)
 	return err
 }
 

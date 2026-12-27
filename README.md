@@ -24,6 +24,7 @@ backend/            Go services (one module, one binary per service)
 apps/customer/      customer app (Expo, Android first): see its README
 apps/restaurant/    restaurant dashboard (Next.js, :3000): see its README
 apps/rider/         delivery partner app (Expo, Android first): see its README
+apps/admin/         admin panel (Next.js + Refine, :3001): see its README
 packages/           shared TypeScript: api-client, i18n, web-auth, config
 docker-compose.yml  Postgres/PostGIS, Redis, Kafka for local dev
 ```
@@ -39,7 +40,7 @@ make keys           # dev secrets into .env, once
 make up             # Postgres/PostGIS, Redis, Kafka
 make migrate        # create tables
 make seed           # 12 fake Kolkata restaurants with menus
-make test           # unit + integration tests
+make test           # unit + integration tests (own delivery_test database, so your dev data is safe)
 make run-catalog    # :8081
 make run-identity   # :8082, prints OTPs to its log in dev
 make run-orders     # :8083
@@ -47,6 +48,9 @@ make run-dispatch   # :8084
 make run-realtime   # :8085, Socket.IO at /socket.io/
 make run-ledger     # :8086
 ```
+
+The web apps call the Go services straight from the browser, so each service only answers origins listed in
+`CORS_ORIGINS` (comma separated; the example `.env` has the restaurant dashboard on :3000 and admin on :3001).
 
 Try it:
 

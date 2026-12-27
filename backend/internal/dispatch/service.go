@@ -13,6 +13,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/dispatch/dispatchdb"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/settings"
 )
 
 // Topic dispatch publishes on whenever a rider's offers change, so the
@@ -67,14 +69,39 @@ type Service struct {
 	fleet  *Fleet
 	orders Orders
 	pub    Publisher
-	rules  Rules
+	rules  Rules                     // built-in defaults
+	tuning *settings.Store[Settings] // the admin's changes on top
 	log    *slog.Logger
 	now    func() time.Time
 }
 
 // NewService wires dispatch. pub may be nil.
+// rules are the built-in defaults; an admin's saved settings override them,
+// re-read every 30 s.
 func NewService(pool *pgxpool.Pool, fleet *Fleet, orders Orders, pub Publisher, rules Rules, log *slog.Logger) *Service {
-	return &Service{pool: pool, q: dispatchdb.New(pool), fleet: fleet, orders: orders, pub: pub, rules: rules, log: log, now: time.Now}
+	q := dispatchdb.New(pool)
+	tuning := settings.New("dispatch", settings.Backend{
+		Get: q.GetSetting,
+		Put: func(ctx context.Context, key string, value []byte, by uuid.NullUUID) error {
+			return q.PutSetting(ctx, dispatchdb.PutSettingParams{Key: key, Value: value, UpdatedBy: by})
+		},
+	}, func() Settings { return SettingsOf(rules) }, 30*time.Second, log)
+	return &Service{pool: pool, q: q, fleet: fleet, orders: orders, pub: pub, rules: rules, tuning: tuning, log: log, now: time.Now}
+}
+
+// Rules in force now.
+func (s *Service) Rules(ctx context.Context) Rules { return s.tuning.Get(ctx).Apply(s.rules) }
+
+// Settings is the admin-managed part of the rules.
+func (s *Service) Settings(ctx context.Context) Settings { return s.tuning.Get(ctx) }
+
+// SetSettings saves an admin's change.
+func (s *Service) SetSettings(ctx context.Context, v Settings, by uuid.UUID) error {
+	err := s.tuning.Put(ctx, v, by)
+	if errors.Is(err, settings.ErrInvalid) {
+		return &Error{Status: http.StatusBadRequest, Code: "invalid_request", Message: strings.TrimPrefix(err.Error(), settings.ErrInvalid.Error()+": ")}
+	}
+	return err
 }
 
 // OrderEvent is the subset of the orders service's event dispatch reads.
@@ -113,7 +140,7 @@ func (s *Service) open(ctx context.Context, e OrderEvent) error {
 	job, err := s.q.CreateJob(ctx, dispatchdb.CreateJobParams{
 		OrderID: e.OrderID, OrderCode: e.Code, CustomerID: e.CustomerID, RestaurantID: e.RestaurantID,
 		PickupLat: e.RestaurantLat, PickupLng: e.RestaurantLng, DropLat: e.DeliveryLat, DropLng: e.DeliveryLng,
-		TripM: int32(trip), PayoutPaise: s.rules.Payout(trip),
+		TripM: int32(trip), PayoutPaise: s.Rules(ctx).Payout(trip),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // already open
@@ -163,6 +190,7 @@ func (s *Service) finish(ctx context.Context, orderID uuid.UUID, outcome string)
 // round sends the job to the next batch of riders. Runs in the caller's
 // transaction with the job row locked (or freshly created).
 func (s *Service) round(ctx context.Context, q *dispatchdb.Queries, job dispatchdb.DispatchJob) error {
+	rules := s.Rules(ctx)
 	if err := q.CloseOffers(ctx, dispatchdb.CloseOffersParams{Status: "expired", OrderID: job.OrderID}); err != nil {
 		return err
 	}
@@ -175,14 +203,14 @@ func (s *Service) round(ctx context.Context, q *dispatchdb.Queries, job dispatch
 		skip[r] = true
 	}
 	next := int(job.Round) + 1
-	cands, err := s.fleet.Nearby(ctx, job.PickupLat, job.PickupLng, s.rules.Radius(next), s.rules.RidersPerRound, skip)
+	cands, err := s.fleet.Nearby(ctx, job.PickupLat, job.PickupLng, rules.Radius(next), rules.RidersPerRound, skip)
 	if err != nil {
 		return err
 	}
 	if len(cands) == 0 && len(offered) > 0 {
 		// Everyone nearby has seen it once. Offer it again to the riders
 		// who let it expire or declined, in case they're free now.
-		cands, err = s.fleet.Nearby(ctx, job.PickupLat, job.PickupLng, s.rules.Radius(next), s.rules.RidersPerRound, nil)
+		cands, err = s.fleet.Nearby(ctx, job.PickupLat, job.PickupLng, rules.Radius(next), rules.RidersPerRound, nil)
 		if err != nil {
 			return err
 		}
@@ -190,7 +218,7 @@ func (s *Service) round(ctx context.Context, q *dispatchdb.Queries, job dispatch
 	if err := q.StartRound(ctx, job.OrderID); err != nil {
 		return err
 	}
-	expires := s.now().Add(s.rules.OfferTTL)
+	expires := s.now().Add(rules.OfferTTL)
 	for _, c := range cands {
 		if err := q.ReOffer(ctx, dispatchdb.ReOfferParams{
 			OrderID: job.OrderID, RiderID: c.RiderID, Round: int32(next), PickupM: int32(c.DistM), ExpiresAt: expires,
@@ -199,7 +227,7 @@ func (s *Service) round(ctx context.Context, q *dispatchdb.Queries, job dispatch
 		}
 	}
 	if len(cands) == 0 {
-		s.log.Warn("dispatch: no riders nearby", "order_id", job.OrderID, "round", next, "radius_m", s.rules.Radius(next))
+		s.log.Warn("dispatch: no riders nearby", "order_id", job.OrderID, "round", next, "radius_m", rules.Radius(next))
 	}
 	for _, c := range cands {
 		s.notify(ctx, c.RiderID, job.OrderID, "offered")
@@ -227,7 +255,7 @@ func (s *Service) RunRounds(ctx context.Context, tick time.Duration) {
 // DueRounds runs one pass of the retry loop. Several dispatch instances can
 // run it at once: each job is locked by exactly one of them.
 func (s *Service) DueRounds(ctx context.Context) error {
-	before := s.now().Add(-s.rules.OfferTTL)
+	before := s.now().Add(-s.Rules(ctx).OfferTTL)
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		qtx := s.q.WithTx(tx)
 		jobs, err := qtx.DueJobs(ctx, dispatchdb.DueJobsParams{Before: &before, MaxJobs: 50})

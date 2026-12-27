@@ -189,6 +189,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every order, newest first, for the admin panel (admin) */
+        get: operations["adminListOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/pricing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Delivery and platform fee rules in force (admin) */
+        get: operations["getPricingSettings"];
+        /** Change the fee rules; new quotes use them within 30 seconds (admin) */
+        put: operations["putPricingSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -299,6 +334,31 @@ export interface components {
             /** Format: date-time */
             closed_at?: string;
             history?: components["schemas"]["StatusEvent"][];
+        };
+        PricingSettings: {
+            /**
+             * Format: int64
+             * @description Delivery fee covering the first base_distance_km
+             */
+            base_delivery_paise: number;
+            base_distance_km: number;
+            /**
+             * Format: int64
+             * @description Added per km after the base distance
+             */
+            per_km_paise: number;
+            /**
+             * Format: int64
+             * @description Cap on the delivery fee
+             */
+            max_delivery_paise: number;
+            /**
+             * Format: int64
+             * @description Flat fee per order
+             */
+            platform_fee_paise: number;
+            /** @description Farthest delivery, restaurant to customer */
+            max_delivery_distance_m: number;
         };
     };
     responses: {
@@ -557,6 +617,82 @@ export interface operations {
             200: components["responses"]["Order"];
             409: components["responses"]["Error"];
             422: components["responses"]["Error"];
+        };
+    };
+    adminListOrders: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["OrderStatus"];
+                restaurant_id?: string;
+                /** @description Exact order code */
+                code?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of orders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        orders: components["schemas"]["Order"][];
+                        has_more: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    getPricingSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pricing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PricingSettings"];
+                };
+            };
+        };
+    };
+    putPricingSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PricingSettings"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PricingSettings"];
+                };
+            };
+            400: components["responses"]["Error"];
         };
     };
 }

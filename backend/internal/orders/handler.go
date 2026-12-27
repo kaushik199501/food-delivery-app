@@ -48,6 +48,12 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/v1/orders/{id}/handover", h.change(StatusPickedUp))
 	})
 	r.Group(func(r chi.Router) {
+		r.Use(h.verifier.Middleware(auth.RoleAdmin))
+		r.Get("/v1/admin/orders", h.adminList)
+		r.Get("/v1/admin/settings/pricing", h.getPricing)
+		r.Put("/v1/admin/settings/pricing", h.putPricing)
+	})
+	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware(auth.RoleRider))
 		r.Get("/v1/rider/orders", h.riderTrips)
 		r.Post("/v1/orders/{id}/deliver", h.change(StatusDelivered))
@@ -105,6 +111,52 @@ func (h *Handler) listMine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"orders": os})
+}
+
+func (h *Handler) adminList(w http.ResponseWriter, r *http.Request) {
+	p, ok := httpx.ReadPage(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	f := AdminFilter{Status: q.Get("status"), Code: q.Get("code")}
+	if f.Status != "" && !validStatus(f.Status) {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "unknown status")
+		return
+	}
+	if v := q.Get("restaurant_id"); v != "" {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			httpx.Fail(w, http.StatusBadRequest, "invalid_request", "restaurant_id must be a UUID")
+			return
+		}
+		f.RestaurantID = id
+	}
+	os, more, err := h.svc.AdminList(r.Context(), f, p)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"orders": os, "has_more": more})
+}
+
+func (h *Handler) getPricing(w http.ResponseWriter, r *http.Request) {
+	httpx.JSON(w, http.StatusOK, h.svc.Pricing(r.Context()))
+}
+
+func (h *Handler) putPricing(w http.ResponseWriter, r *http.Request) {
+	var p Pricing
+	if !decode(w, r, &p) {
+		return
+	}
+	c, _ := auth.FromContext(r.Context())
+	uid, _ := c.UserID()
+	out, err := h.svc.SetPricing(r.Context(), p, uid)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) {

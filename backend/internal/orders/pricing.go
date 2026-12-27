@@ -7,20 +7,40 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 )
 
-// Pricing holds the fee rules. Defaults for now; issue #21 moves them into
-// admin-managed settings per zone.
+// Pricing holds the fee rules. The fields with a JSON name are admin-managed
+// settings (key "pricing" in orders.settings); the rest are fixed by law or
+// by the app. Per-zone pricing comes with #17/#21.
 type Pricing struct {
-	BaseDeliveryPaise  int64   // covers the first BaseDistanceKm
-	BaseDistanceKm     float64 //
-	PerKmPaise         int64   // after the base distance
-	MaxDeliveryPaise   int64   // cap on the delivery fee
-	PlatformFeePaise   int64   // flat, per order
-	FoodGSTBasisPoints int64   // 5% on food, collected by the platform under GST section 9(5)
-	FeesGSTBasisPoints int64   // 18% on delivery and platform fees
-	MaxDistanceM       int     // beyond this we don't deliver (zones replace this in #17)
-	MaxTipPaise        int64
-	MaxItemsPerOrder   int
-	MaxQuantityPerItem int
+	BaseDeliveryPaise  int64   `json:"base_delivery_paise"`     // covers the first BaseDistanceKm
+	BaseDistanceKm     float64 `json:"base_distance_km"`        //
+	PerKmPaise         int64   `json:"per_km_paise"`            // after the base distance
+	MaxDeliveryPaise   int64   `json:"max_delivery_paise"`      // cap on the delivery fee
+	PlatformFeePaise   int64   `json:"platform_fee_paise"`      // flat, per order
+	MaxDistanceM       int     `json:"max_delivery_distance_m"` // beyond this we don't deliver (zones replace this in #17)
+	FoodGSTBasisPoints int64   `json:"-"`                       // 5% on food, collected by the platform under GST section 9(5)
+	FeesGSTBasisPoints int64   `json:"-"`                       // 18% on delivery and platform fees
+	MaxTipPaise        int64   `json:"-"`
+	MaxItemsPerOrder   int     `json:"-"`
+	MaxQuantityPerItem int     `json:"-"`
+}
+
+// Validate keeps admin edits within sane bounds.
+func (p Pricing) Validate() error {
+	switch {
+	case p.BaseDeliveryPaise < 0 || p.BaseDeliveryPaise > 20000:
+		return errors.New("base delivery fee must be between ₹0 and ₹200")
+	case p.BaseDistanceKm < 0 || p.BaseDistanceKm > 20:
+		return errors.New("base distance must be between 0 and 20 km")
+	case p.PerKmPaise < 0 || p.PerKmPaise > 10000:
+		return errors.New("per-km fee must be between ₹0 and ₹100")
+	case p.MaxDeliveryPaise < p.BaseDeliveryPaise || p.MaxDeliveryPaise > 50000:
+		return errors.New("delivery fee cap must be at least the base fee and at most ₹500")
+	case p.PlatformFeePaise < 0 || p.PlatformFeePaise > 10000:
+		return errors.New("platform fee must be between ₹0 and ₹100")
+	case p.MaxDistanceM < 1000 || p.MaxDistanceM > 30000:
+		return errors.New("delivery distance must be between 1 and 30 km")
+	}
+	return nil
 }
 
 // DefaultPricing is the launch default.

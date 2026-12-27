@@ -1,6 +1,9 @@
 package dispatch
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 // Rules control how offers go out and what a trip pays. Launch defaults for
 // now; admin-managed settings per zone replace them (#20, #21).
@@ -51,4 +54,48 @@ func (r Rules) Payout(tripM int) int64 {
 		p = r.MaxPayoutPaise
 	}
 	return p
+}
+
+// Settings are the parts of Rules an admin can change (key "dispatch" in
+// dispatch.settings). Search radii stay in code until zones arrive (#17).
+type Settings struct {
+	OfferTTLSeconds int   `json:"offer_ttl_seconds"`
+	RidersPerRound  int   `json:"riders_per_round"`
+	BasePayoutPaise int64 `json:"base_payout_paise"`
+	PerKmPaise      int64 `json:"per_km_paise"`
+	MinPayoutPaise  int64 `json:"min_payout_paise"`
+	MaxPayoutPaise  int64 `json:"max_payout_paise"`
+}
+
+// SettingsOf returns the admin-managed part of r.
+func SettingsOf(r Rules) Settings {
+	return Settings{
+		OfferTTLSeconds: int(r.OfferTTL / time.Second), RidersPerRound: r.RidersPerRound,
+		BasePayoutPaise: r.BasePayoutPaise, PerKmPaise: r.PerKmPaise,
+		MinPayoutPaise: r.MinPayoutPaise, MaxPayoutPaise: r.MaxPayoutPaise,
+	}
+}
+
+// Apply returns r with the admin's values.
+func (s Settings) Apply(r Rules) Rules {
+	r.OfferTTL = time.Duration(s.OfferTTLSeconds) * time.Second
+	r.RidersPerRound = s.RidersPerRound
+	r.BasePayoutPaise, r.PerKmPaise = s.BasePayoutPaise, s.PerKmPaise
+	r.MinPayoutPaise, r.MaxPayoutPaise = s.MinPayoutPaise, s.MaxPayoutPaise
+	return r
+}
+
+// Validate keeps admin edits within sane bounds.
+func (s Settings) Validate() error {
+	switch {
+	case s.OfferTTLSeconds < 10 || s.OfferTTLSeconds > 120:
+		return errors.New("offer time must be between 10 and 120 seconds")
+	case s.RidersPerRound < 1 || s.RidersPerRound > 20:
+		return errors.New("riders per round must be between 1 and 20")
+	case s.BasePayoutPaise < 0 || s.PerKmPaise < 0:
+		return errors.New("payouts must not be negative")
+	case s.MinPayoutPaise < 0 || s.MaxPayoutPaise < s.MinPayoutPaise || s.MaxPayoutPaise > 100000:
+		return errors.New("maximum payout must be at least the minimum and at most ₹1000")
+	}
+	return nil
 }

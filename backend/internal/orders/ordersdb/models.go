@@ -82,6 +82,13 @@ type DispatchOffer struct {
 	RespondedAt *time.Time `json:"responded_at"`
 }
 
+type DispatchSetting struct {
+	Key       string        `json:"key"`
+	Value     []byte        `json:"value"`
+	UpdatedBy uuid.NullUUID `json:"updated_by"`
+	UpdatedAt time.Time     `json:"updated_at"`
+}
+
 type IdentityRefreshToken struct {
 	ID        uuid.UUID  `json:"id"`
 	UserID    uuid.UUID  `json:"user_id"`
@@ -204,6 +211,13 @@ type OrdersOutbox struct {
 	Payload     []byte     `json:"payload"`
 	CreatedAt   time.Time  `json:"created_at"`
 	PublishedAt *time.Time `json:"published_at"`
+}
+
+type OrdersSetting struct {
+	Key       string        `json:"key"`
+	Value     []byte        `json:"value"`
+	UpdatedBy uuid.NullUUID `json:"updated_by"`
+	UpdatedAt time.Time     `json:"updated_at"`
 }
 
 type OrdersStatusEvent struct {

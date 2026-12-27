@@ -90,3 +90,21 @@ FOR UPDATE SKIP LOCKED;
 
 -- name: MarkOutboxPublished :exec
 UPDATE orders.outbox SET published_at = now() WHERE id = ANY(@ids::bigint[]);
+
+-- name: AdminListOrders :many
+-- Newest first, filtered by any of status, restaurant or exact order code.
+-- Asks for one row more than a page to tell whether there is a next page.
+SELECT * FROM orders.orders
+WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
+  AND (sqlc.narg('restaurant_id')::uuid IS NULL OR restaurant_id = sqlc.narg('restaurant_id'))
+  AND (sqlc.narg('code')::text IS NULL OR code = sqlc.narg('code'))
+ORDER BY placed_at DESC
+LIMIT @max_results OFFSET @skip;
+
+-- name: GetSetting :one
+SELECT value FROM orders.settings WHERE key = @key;
+
+-- name: PutSetting :exec
+INSERT INTO orders.settings (key, value, updated_by, updated_at)
+VALUES (@key, @value, @updated_by, now())
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now();

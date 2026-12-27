@@ -223,5 +223,8 @@
   "track.toRestaurant": "ডেলিভারি পার্টনার রেস্তোরাঁ থেকে {distance} দূরে",
   "track.arriving": "প্রায় {minutes} মিনিটে পৌঁছাবে · {distance} দূরে",
   "track.you": "আপনি",
-  "order.loadMore": "পুরনো অর্ডার দেখুন"
+  "order.loadMore": "পুরনো অর্ডার দেখুন",
+  "staff.login.notAdmin": "এই অ্যাকাউন্ট দিয়ে অ্যাডমিন প্যানেল খোলা যাবে না।",
+  "staff.login.adminTitle": "অ্যাডমিন লগইন",
+  "auth.disabled": "এই অ্যাকাউন্টটি বন্ধ আছে। সাপোর্টে যোগাযোগ করুন।"
 }

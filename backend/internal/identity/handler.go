@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
@@ -36,6 +37,55 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/logout", h.logout)
 	})
 	r.With(h.svc.verify.Middleware()).Get("/v1/me", h.me)
+	r.Group(func(r chi.Router) {
+		r.Use(h.svc.verify.Middleware(auth.RoleAdmin))
+		r.Get("/v1/admin/users", h.adminUsers)
+		r.Put("/v1/admin/users/{id}/status", h.setStatus)
+	})
+}
+
+var knownRoles = map[string]bool{auth.RoleCustomer: true, auth.RoleRider: true, auth.RoleRestaurantOwner: true, auth.RoleRestaurantStaff: true, auth.RoleAdmin: true}
+
+func (h *Handler) adminUsers(w http.ResponseWriter, r *http.Request) {
+	p, ok := httpx.ReadPage(w, r)
+	if !ok {
+		return
+	}
+	role := r.URL.Query().Get("role")
+	if role != "" && !knownRoles[role] {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "unknown role")
+		return
+	}
+	users, more, err := h.svc.AdminUsers(r.Context(), role, r.URL.Query().Get("q"), p)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"users": users, "has_more": more})
+}
+
+func (h *Handler) setStatus(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "id must be a UUID")
+		return
+	}
+	c, _ := auth.FromContext(r.Context())
+	if me, _ := c.UserID(); me == id {
+		httpx.Fail(w, http.StatusConflict, "own_account", "you can't disable your own account")
+		return
+	}
+	var body struct {
+		Status string `json:"status"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	if err := h.svc.SetUserStatus(r.Context(), id, body.Status); err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]string{"status": body.Status})
 }
 
 type otpRequestBody struct {

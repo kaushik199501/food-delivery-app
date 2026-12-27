@@ -40,6 +40,10 @@ func (f *fakeQuerier) SetRestaurantAccepting(_ context.Context, p catalogdb.SetR
 	return 1, nil
 }
 
+func (f *fakeQuerier) AdminListRestaurants(context.Context, catalogdb.AdminListRestaurantsParams) ([]catalogdb.AdminListRestaurantsRow, error) {
+	return nil, nil
+}
+
 func (f *fakeQuerier) SetMenuItemAvailable(_ context.Context, p catalogdb.SetMenuItemAvailableParams) (int64, error) {
 	if _, ok := f.restaurants[p.RestaurantID]; !ok {
 		return 0, nil

@@ -178,6 +178,11 @@ func (s *Service) RequestOTP(ctx context.Context, rawPhone, app, ip string) erro
 	} else if over {
 		return errRateLimited
 	}
+	// Don't send an SMS that can't lead to a login: a disabled account, or a
+	// rider app login for a number our team never registered as a rider.
+	if err := s.canGetOTP(ctx, phone, app); err != nil {
+		return err
+	}
 	if fresh, err := s.lim.once(ctx, "identity:otp-cooldown:"+phone, otpResendCooldown); err != nil {
 		return err
 	} else if !fresh {
@@ -202,6 +207,32 @@ func (s *Service) RequestOTP(ctx context.Context, rawPhone, app, ip string) erro
 		return err
 	}
 	return s.sms.SendOTP(ctx, phone, code)
+}
+
+func (s *Service) canGetOTP(ctx context.Context, phone, app string) error {
+	u, err := s.q.GetUserByPhone(ctx, pgtype.Text{String: phone, Valid: true})
+	if errors.Is(err, pgx.ErrNoRows) {
+		if app == AppRider {
+			return errNotRider
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if u.Status != "active" {
+		return errDisabled
+	}
+	if app == AppRider {
+		roles, err := s.q.ListRoles(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if !hasRole(roles, auth.RoleRider) {
+			return errNotRider
+		}
+	}
+	return nil
 }
 
 // VerifyOTP checks the code and logs the user in, or asks a new customer to sign up.

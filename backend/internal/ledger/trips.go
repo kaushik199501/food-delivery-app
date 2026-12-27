@@ -34,6 +34,11 @@ func (c *HTTPTrips) Payout(ctx context.Context, orderID uuid.UUID) (uuid.UUID, i
 		return uuid.Nil, 0, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		// Dispatch has no trip for this order: retrying won't change that, so
+		// the event is parked in ledger.rejected_events for a person to look at.
+		return uuid.Nil, 0, fmt.Errorf("dispatch has no trip for this order: %w", ErrNoRider)
+	}
 	if res.StatusCode != http.StatusOK {
 		return uuid.Nil, 0, fmt.Errorf("dispatch trip: status %d", res.StatusCode)
 	}

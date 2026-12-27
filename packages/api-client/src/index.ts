@@ -37,6 +37,9 @@ export type RiderMoney = LedgerSchemas["RiderSummary"];
 export type RestaurantMoney = LedgerSchemas["RestaurantSummary"];
 export type LedgerBalance = LedgerSchemas["Balance"];
 export type LedgerEntryLine = LedgerSchemas["EntryLine"];
+export type PricingSettings = OrdersSchemas["PricingSettings"];
+export type DispatchSettings = DispatchSchemas["DispatchSettings"];
+export type AdminUser = IdentitySchemas["AdminUser"];
 export type ApiError = CatalogSchemas["ErrorBody"]["error"];
 
 /** Where the app keeps its tokens: SecureStore on mobile, memory + httpOnly cookie on web. */

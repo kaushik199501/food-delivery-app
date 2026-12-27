@@ -91,3 +91,11 @@ WHERE j.order_id = @order_id AND j.status = 'searching'
     SELECT 1 FROM dispatch.offers o
     WHERE o.order_id = j.order_id AND o.status = 'offered' AND o.expires_at > now()
   );
+
+-- name: GetSetting :one
+SELECT value FROM dispatch.settings WHERE key = @key;
+
+-- name: PutSetting :exec
+INSERT INTO dispatch.settings (key, value, updated_by, updated_at)
+VALUES (@key, @value, @updated_by, now())
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now();
