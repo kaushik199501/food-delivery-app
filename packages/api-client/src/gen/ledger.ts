@@ -106,6 +106,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ledger/rejected-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Latest 100 order events the ledger couldn't book, for an admin to fix (admin) */
+        get: operations["listRejectedLedgerEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -334,6 +351,38 @@ export interface operations {
                         /** Format: int64 */
                         sum_paise: number;
                         balanced: boolean;
+                    };
+                };
+            };
+        };
+    };
+    listRejectedLedgerEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        events: {
+                            /** Format: int64 */
+                            id: number;
+                            topic: string;
+                            /** Format: uuid */
+                            order_id?: string;
+                            reason: string;
+                            payload: Record<string, never>;
+                            /** Format: date-time */
+                            at: string;
+                        }[];
                     };
                 };
             };

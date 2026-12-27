@@ -26,6 +26,8 @@ type Querier interface {
 	ListMenuCategories(ctx context.Context, restaurantID uuid.UUID) ([]catalogdb.ListMenuCategoriesRow, error)
 	ListMenuItems(ctx context.Context, restaurantID uuid.UUID) ([]catalogdb.ListMenuItemsRow, error)
 	ListMenuItemsByIDs(ctx context.Context, arg catalogdb.ListMenuItemsByIDsParams) ([]catalogdb.ListMenuItemsByIDsRow, error)
+	SetRestaurantAccepting(ctx context.Context, arg catalogdb.SetRestaurantAcceptingParams) (int64, error)
+	SetMenuItemAvailable(ctx context.Context, arg catalogdb.SetMenuItemAvailableParams) (int64, error)
 }
 
 // Service holds catalog business logic.
@@ -120,6 +122,31 @@ func (s *Service) RestaurantPage(ctx context.Context, id uuid.UUID) (RestaurantP
 		s.log.Warn("catalog: cache write failed", "err", err)
 	}
 	return page, nil
+}
+
+// SetAccepting opens or pauses a restaurant for new orders and drops its
+// cached page so customers see the change at once.
+func (s *Service) SetAccepting(ctx context.Context, id uuid.UUID, accepting bool) error {
+	n, err := s.q.SetRestaurantAccepting(ctx, catalogdb.SetRestaurantAcceptingParams{Accepting: accepting, ID: id})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return s.InvalidateRestaurant(ctx, id)
+}
+
+// SetItemAvailable marks a dish in or out of stock.
+func (s *Service) SetItemAvailable(ctx context.Context, restaurantID, itemID uuid.UUID, available bool) error {
+	n, err := s.q.SetMenuItemAvailable(ctx, catalogdb.SetMenuItemAvailableParams{Available: available, ID: itemID, RestaurantID: restaurantID})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return s.InvalidateRestaurant(ctx, restaurantID)
 }
 
 // InvalidateRestaurant drops the cached page; call it after any menu edit.

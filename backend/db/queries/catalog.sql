@@ -84,3 +84,11 @@ INSERT INTO catalog.menu_items (
 SELECT id, name, price_paise, is_veg, is_available
 FROM catalog.menu_items
 WHERE restaurant_id = @restaurant_id AND id = ANY(@ids::uuid[]);
+
+-- name: SetRestaurantAccepting :execrows
+UPDATE catalog.restaurants SET is_accepting_orders = @accepting, updated_at = now() WHERE id = @id;
+
+-- name: SetMenuItemAvailable :execrows
+-- Scoped by restaurant so staff of one restaurant can't touch another's menu.
+UPDATE catalog.menu_items SET is_available = @available
+WHERE id = @id AND restaurant_id = @restaurant_id;

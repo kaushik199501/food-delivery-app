@@ -2,11 +2,13 @@ package catalog
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog/catalogdb"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/cache"
 )
 
@@ -25,6 +28,29 @@ type fakeQuerier struct {
 	items       []catalogdb.ListMenuItemsRow
 	calls       int
 	lastNearby  catalogdb.ListNearbyRestaurantsParams
+}
+
+func (f *fakeQuerier) SetRestaurantAccepting(_ context.Context, p catalogdb.SetRestaurantAcceptingParams) (int64, error) {
+	r, ok := f.restaurants[p.ID]
+	if !ok {
+		return 0, nil
+	}
+	r.IsAcceptingOrders = p.Accepting
+	f.restaurants[p.ID] = r
+	return 1, nil
+}
+
+func (f *fakeQuerier) SetMenuItemAvailable(_ context.Context, p catalogdb.SetMenuItemAvailableParams) (int64, error) {
+	if _, ok := f.restaurants[p.RestaurantID]; !ok {
+		return 0, nil
+	}
+	for i := range f.items {
+		if f.items[i].ID == p.ID {
+			f.items[i].IsAvailable = p.Available
+			return 1, nil
+		}
+	}
+	return 0, nil
 }
 
 func (f *fakeQuerier) ListNearbyRestaurants(_ context.Context, p catalogdb.ListNearbyRestaurantsParams) ([]catalogdb.ListNearbyRestaurantsRow, error) {
@@ -121,11 +147,78 @@ func TestRestaurantPageNotFound(t *testing.T) {
 	}
 }
 
+var testSigner, _ = auth.NewSigner(base64.StdEncoding.EncodeToString(make([]byte, 32)))
+
 func newTestServer(q Querier) http.Handler {
 	svc := NewService(q, cache.NewMemory(), time.Minute, discardLog())
 	r := chi.NewRouter()
-	NewHandler(svc, discardLog()).Routes(r)
+	NewHandler(svc, testSigner.Verifier(), discardLog()).Routes(r)
 	return r
+}
+
+func bearer(t *testing.T, roles ...auth.Role) string {
+	t.Helper()
+	tok, _, err := testSigner.Sign(auth.Claims{App: "restaurant", Roles: roles}, uuid.NewString(), auth.AudienceAccess, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "Bearer " + tok
+}
+
+func TestManageAvailability(t *testing.T) {
+	q, rid := newFixture()
+	srv := newTestServer(q)
+	other := uuid.New()
+	item := q.items[0].ID
+	put := func(path, body, authz string) int {
+		req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(body))
+		if authz != "" {
+			req.Header.Set("Authorization", authz)
+		}
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	page := func() RestaurantPage {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/restaurants/"+rid.String(), nil))
+		var p RestaurantPage
+		_ = json.Unmarshal(rec.Body.Bytes(), &p)
+		return p
+	}
+	_ = page() // warm the cache
+
+	itemPath := "/v1/restaurants/" + rid.String() + "/items/" + item.String() + "/availability"
+	openPath := "/v1/restaurants/" + rid.String() + "/accepting-orders"
+	staff := bearer(t, auth.Role{Name: auth.RoleRestaurantStaff, Scope: &rid})
+	for _, c := range []struct {
+		name, path, body, authz string
+		want                    int
+	}{
+		{"no token", itemPath, `{"available":false}`, "", http.StatusUnauthorized},
+		{"customer", itemPath, `{"available":false}`, bearer(t, auth.Role{Name: auth.RoleCustomer}), http.StatusForbidden},
+		{"other restaurant's staff", itemPath, `{"available":false}`, bearer(t, auth.Role{Name: auth.RoleRestaurantStaff, Scope: &other}), http.StatusForbidden},
+		{"missing field", itemPath, `{}`, staff, http.StatusBadRequest},
+		{"unknown item", "/v1/restaurants/" + rid.String() + "/items/" + uuid.NewString() + "/availability", `{"available":false}`, staff, http.StatusNotFound},
+		{"staff marks item out", itemPath, `{"available":false}`, staff, http.StatusOK},
+		{"staff pauses orders", openPath, `{"accepting":false}`, staff, http.StatusOK},
+	} {
+		if got := put(c.path, c.body, c.authz); got != c.want {
+			t.Errorf("%s: want %d, got %d", c.name, c.want, got)
+		}
+	}
+	// The cached page was dropped, so customers see the change at once.
+	p := page()
+	if p.Restaurant.IsAcceptingOrders {
+		t.Error("restaurant still shows open")
+	}
+	for _, c := range p.Menu {
+		for _, it := range c.Items {
+			if it.ID == item && it.IsAvailable {
+				t.Error("item still shows available")
+			}
+		}
+	}
 }
 
 func TestListNearbyValidation(t *testing.T) {

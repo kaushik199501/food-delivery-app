@@ -45,7 +45,45 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}/accepting-orders:
+    put:
+      operationId: setAcceptingOrders
+      summary: Open or pause the restaurant for new orders (its owner or staff, or an admin)
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [accepting], properties: { accepting: { type: boolean } } }
+      responses:
+        "200":
+          description: Saved
+          content: { application/json: { schema: { type: object, required: [is_accepting_orders], properties: { is_accepting_orders: { type: boolean } } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}/items/{itemID}/availability:
+    put:
+      operationId: setItemAvailability
+      summary: Mark a dish in or out of stock (its restaurant's owner or staff, or an admin)
+      security: [{ bearer: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: itemID, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [available], properties: { available: { type: boolean } } }
+      responses:
+        "200":
+          description: Saved
+          content: { application/json: { schema: { type: object, required: [id, is_available], properties: { id: { type: string, format: uuid }, is_available: { type: boolean } } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
 components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
   responses:
     Error:
       description: Error

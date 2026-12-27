@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 )
 
@@ -24,17 +25,85 @@ const (
 
 // Handler exposes the catalog over HTTP.
 type Handler struct {
-	svc *Service
-	log *slog.Logger
+	svc      *Service
+	verifier *auth.Verifier
+	log      *slog.Logger
 }
 
 // NewHandler returns the catalog HTTP handler.
-func NewHandler(svc *Service, log *slog.Logger) *Handler { return &Handler{svc: svc, log: log} }
+func NewHandler(svc *Service, v *auth.Verifier, log *slog.Logger) *Handler {
+	return &Handler{svc: svc, verifier: v, log: log}
+}
 
-// Routes mounts the public catalog endpoints on r.
+// Routes mounts the public catalog endpoints on r. Reads are open; changes
+// need the restaurant's owner or staff (or an admin).
 func (h *Handler) Routes(r chi.Router) {
 	r.Get("/v1/restaurants", h.listNearby)
 	r.Get("/v1/restaurants/{id}", h.restaurantPage)
+	r.Group(func(r chi.Router) {
+		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantStaff, auth.RoleAdmin))
+		r.Put("/v1/restaurants/{id}/accepting-orders", h.setAccepting)
+		r.Put("/v1/restaurants/{id}/items/{itemID}/availability", h.setAvailable)
+	})
+}
+
+// canManage: owner or staff of this restaurant, or an admin.
+func canManage(r *http.Request, restaurantID uuid.UUID) bool {
+	c, ok := auth.FromContext(r.Context())
+	return ok && (c.Has(auth.RoleAdmin) || c.HasScoped(auth.RoleRestaurantOwner, restaurantID) || c.HasScoped(auth.RoleRestaurantStaff, restaurantID))
+}
+
+func (h *Handler) setAccepting(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "id must be a UUID")
+		return
+	}
+	if !canManage(r, id) {
+		httpx.Fail(w, http.StatusForbidden, "forbidden", "you don't manage this restaurant")
+		return
+	}
+	var b struct {
+		Accepting *bool `json:"accepting"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&b) != nil || b.Accepting == nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "accepting (true or false) is required")
+		return
+	}
+	h.done(w, h.svc.SetAccepting(r.Context(), id, *b.Accepting), map[string]any{"is_accepting_orders": *b.Accepting})
+}
+
+func (h *Handler) setAvailable(w http.ResponseWriter, r *http.Request) {
+	id, err1 := uuid.Parse(chi.URLParam(r, "id"))
+	item, err2 := uuid.Parse(chi.URLParam(r, "itemID"))
+	if err1 != nil || err2 != nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "id and itemID must be UUIDs")
+		return
+	}
+	if !canManage(r, id) {
+		httpx.Fail(w, http.StatusForbidden, "forbidden", "you don't manage this restaurant")
+		return
+	}
+	var b struct {
+		Available *bool `json:"available"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&b) != nil || b.Available == nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "available (true or false) is required")
+		return
+	}
+	h.done(w, h.svc.SetItemAvailable(r.Context(), id, item, *b.Available), map[string]any{"id": item, "is_available": *b.Available})
+}
+
+func (h *Handler) done(w http.ResponseWriter, err error, body any) {
+	switch {
+	case errors.Is(err, ErrNotFound):
+		httpx.Fail(w, http.StatusNotFound, "not_found", "not found")
+	case err != nil:
+		h.log.Error("catalog: update", "err", err)
+		httpx.Fail(w, http.StatusInternalServerError, "internal", "could not save the change")
+	default:
+		httpx.JSON(w, http.StatusOK, body)
+	}
 }
 
 // InternalRoutes mounts service-to-service endpoints (guarded by the caller).

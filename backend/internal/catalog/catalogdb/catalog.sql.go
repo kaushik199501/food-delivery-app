@@ -321,6 +321,43 @@ func (q *Queries) ListNearbyRestaurants(ctx context.Context, arg ListNearbyResta
 	return items, nil
 }
 
+const setMenuItemAvailable = `-- name: SetMenuItemAvailable :execrows
+UPDATE catalog.menu_items SET is_available = $1
+WHERE id = $2 AND restaurant_id = $3
+`
+
+type SetMenuItemAvailableParams struct {
+	Available    bool      `json:"available"`
+	ID           uuid.UUID `json:"id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+// Scoped by restaurant so staff of one restaurant can't touch another's menu.
+func (q *Queries) SetMenuItemAvailable(ctx context.Context, arg SetMenuItemAvailableParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setMenuItemAvailable, arg.Available, arg.ID, arg.RestaurantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setRestaurantAccepting = `-- name: SetRestaurantAccepting :execrows
+UPDATE catalog.restaurants SET is_accepting_orders = $1, updated_at = now() WHERE id = $2
+`
+
+type SetRestaurantAcceptingParams struct {
+	Accepting bool      `json:"accepting"`
+	ID        uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SetRestaurantAccepting(ctx context.Context, arg SetRestaurantAcceptingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRestaurantAccepting, arg.Accepting, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const upsertRestaurant = `-- name: UpsertRestaurant :one
 INSERT INTO catalog.restaurants (
     slug, name, description, cuisines, address, area, location,

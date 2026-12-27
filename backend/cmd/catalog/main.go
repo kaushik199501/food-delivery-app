@@ -71,7 +71,15 @@ func run(ctx context.Context, log *slog.Logger) error {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
-	h := catalog.NewHandler(svc, log)
+	pubKey, err := config.MustEnv("AUTH_JWT_PUBLIC_KEY")
+	if err != nil {
+		return err
+	}
+	verifier, err := auth.NewVerifier(pubKey)
+	if err != nil {
+		return err
+	}
+	h := catalog.NewHandler(svc, verifier, log)
 	h.Routes(r)
 	r.Group(func(r chi.Router) {
 		r.Use(auth.InternalOnly(config.Env("INTERNAL_API_KEY", "")))
