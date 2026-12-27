@@ -1,0 +1,4 @@
+# The backend image only needs Go code and migrations.
+*
+!backend
+backend/bin

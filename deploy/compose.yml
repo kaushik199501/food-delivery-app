@@ -1,0 +1,98 @@
+# The whole backend on one server. Used for the AWS dev environment and for
+# trying the deployment on your own machine (see docs/deploy-aws.md).
+# Settings come from a .env file next to this one (deploy/env.example).
+name: delivery
+
+x-service: &service
+  image: ${IMAGE:?}
+  restart: unless-stopped
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
+  logging: &logging
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+x-health: &health
+  interval: 10s
+  timeout: 3s
+  retries: 6
+  start_period: 5s
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.4-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: delivery
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_DB: delivery
+    volumes: [pgdata:/var/lib/postgresql/data]
+    logging: *logging
+    healthcheck:
+      <<: *health
+      # -h: the first-boot setup server listens on the socket only, not on TCP.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "delivery", "-d", "delivery"]
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      <<: *health
+      test: ["CMD", "redis-cli", "ping"]
+
+  migrate:
+    image: ${IMAGE:?}
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      DATABASE_URL: &db postgres://delivery:${POSTGRES_PASSWORD:?}@postgres:5432/delivery?sslmode=disable
+    command: ["sh", "-c", "migrate -path /migrations -database \"$$DATABASE_URL\" up"]
+
+  catalog:
+    <<: *service
+    command: ["catalog"]
+    environment:
+      APP_ENV: ${APP_ENV:?}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      DATABASE_URL: *db
+      REDIS_URL: redis://redis:6379/0
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/readyz"]
+
+  identity:
+    <<: *service
+    command: ["identity"]
+    environment:
+      APP_ENV: ${APP_ENV:?}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      DATABASE_URL: *db
+      REDIS_URL: redis://redis:6379/0
+      AUTH_JWT_PRIVATE_KEY: ${AUTH_JWT_PRIVATE_KEY:?}
+      IDENTITY_ENC_KEY: ${IDENTITY_ENC_KEY:?}
+      IDENTITY_OTP_PEPPER: ${IDENTITY_OTP_PEPPER:?}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8082/readyz"]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      catalog: { condition: service_healthy }
+      identity: { condition: service_healthy }
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    volumes:
+      # A folder, not the file: a replaced file would stay invisible to the container.
+      - ./caddy:/etc/caddy:ro
+      - caddy:/data
+    logging: *logging
+
+volumes:
+  pgdata:
+  caddy:

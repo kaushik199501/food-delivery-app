@@ -3,7 +3,9 @@
 Food (then groceries) delivery for Kolkata: customer app, restaurant dashboard,
 rider app, admin, and Go microservices behind them.
 
-See [docs/architecture.md](docs/architecture.md) for how the pieces fit.
+- [Using the app](docs/using-the-app.md): what works today and how to try it
+- [Deploy to AWS](docs/deploy-aws.md): a worked example for the dev environment
+- [Architecture](docs/architecture.md): how the pieces fit
 
 ## Layout
 
@@ -19,6 +21,7 @@ backend/            Go services (one module, one binary per service)
   internal/         service code and shared platform packages
 apps/               mobile and web apps (coming next)
 packages/           shared TypeScript: api-client, i18n, config
+deploy/             Docker image, server setup and deploy script for AWS
 docker-compose.yml  Postgres/PostGIS, Redis, Kafka for local dev
 ```
 
@@ -58,7 +61,8 @@ curl -XPOST localhost:8082/v1/auth/otp/verify  -d '{"phone":"9830012345","code":
 curl -XPOST localhost:8082/v1/auth/signup      -d '{"signup_token":"...","full_name":"Priya Sen","date_of_birth":"1995-08-15"}'
 
 # Staff: create an account, then email + password + authenticator app
-IDCTL_PASSWORD='a long password' go run ./backend/cmd/idctl create-staff -email admin@example.com -name Admin -role admin
+set -a; . ./.env; set +a
+(cd backend && IDCTL_PASSWORD='a long password' go run ./cmd/idctl create-staff -email admin@example.com -name Admin -role admin)
 curl -XPOST localhost:8082/v1/auth/login -d '{"email":"admin@example.com","password":"a long password","app":"admin"}'
 # -> totp_setup_required: POST /v1/auth/totp/setup, scan otpauth_url, POST /v1/auth/totp/confirm
 ```
