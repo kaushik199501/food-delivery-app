@@ -217,5 +217,11 @@
   "rider.trip.none": "এখন আপনার কোনো ডেলিভারি নেই।",
   "rider.trip.doneTitle": "ডেলিভারি সম্পূর্ণ। দারুণ!",
   "rider.trip.doneBody": "অর্ডার {code} সম্পূর্ণ। আপনার আয় আজকের হিসেবে যোগ হয়েছে।",
-  "rider.trip.backHome": "হোমে ফিরুন"
+  "rider.trip.backHome": "হোমে ফিরুন",
+  "track.finding": "রেস্তোরাঁর কাছে ডেলিভারি পার্টনার খোঁজা হচ্ছে…",
+  "track.assigned": "আপনার অর্ডারে একজন ডেলিভারি পার্টনার যুক্ত হয়েছেন।",
+  "track.toRestaurant": "ডেলিভারি পার্টনার রেস্তোরাঁ থেকে {distance} দূরে",
+  "track.arriving": "প্রায় {minutes} মিনিটে পৌঁছাবে · {distance} দূরে",
+  "track.you": "আপনি",
+  "order.loadMore": "পুরনো অর্ডার দেখুন"
 }

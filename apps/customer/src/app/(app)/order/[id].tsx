@@ -2,11 +2,14 @@ import type { Order, OrderStatus } from "@fd/api-client";
 import { formatMoney, type MessageKey } from "@fd/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, View } from "react-native";
 
 import { VegMark } from "@/components/food";
+import { RiderTracker } from "@/components/tracker";
 import { Button, Screen, T } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
+import { type RiderPing, useOrderLive } from "@/lib/realtime";
 import { api } from "@/lib/session";
 import { colors, fontFamily, radius, space } from "@/lib/theme";
 
@@ -29,12 +32,33 @@ const STEP_TEXT: Record<string, MessageKey> = {
 };
 
 const isOpen = (s: OrderStatus) => s !== "delivered" && s !== "rejected" && s !== "cancelled";
+const tracking = (s: OrderStatus) => s === "accepted" || s === "ready" || s === "picked_up";
 
-/** Live order status. Refreshes every 5 s while the order is open (realtime push replaces polling in #7). */
+/**
+ * Live order status. Changes and the rider's position arrive over the socket;
+ * polling (5 s without the socket, 30 s with it) is the safety net.
+ */
 export default function OrderScreen() {
   const { id = "" } = useLocalSearchParams<{ id: string }>();
   const { t, locale } = useI18n();
   const qc = useQueryClient();
+  const [ping, setPing] = useState<RiderPing | null>(null);
+
+  const status = qc.getQueryData<Order>(["order", id])?.status;
+  const live = useOrderLive(
+    id,
+    useMemo(
+      () => ({
+        onChange: () => {
+          void qc.invalidateQueries({ queryKey: ["order", id] });
+          void qc.invalidateQueries({ queryKey: ["orders"] });
+        },
+        onRider: setPing,
+      }),
+      [qc, id],
+    ),
+    status === undefined || isOpen(status),
+  );
 
   const order = useQuery({
     queryKey: ["order", id],
@@ -43,8 +67,30 @@ export default function OrderScreen() {
       if (error) throw new Error(error.error.message);
       return data;
     },
-    refetchInterval: (q) => (q.state.data && isOpen(q.state.data.status) ? 5000 : false),
+    refetchInterval: (q) => (q.state.data && isOpen(q.state.data.status) ? (live.connected ? 30_000 : 5000) : false),
   });
+
+  // Where the rider is now; pushes keep it fresh between these reads.
+  const rider = useQuery({
+    queryKey: ["order", id, "rider"],
+    queryFn: async () => {
+      const { data, error } = await api.dispatch.GET("/v1/dispatch/orders/{orderID}/rider", { params: { path: { orderID: id } } });
+      if (error || !data) return null;
+      return data;
+    },
+    enabled: !!order.data && tracking(order.data.status),
+    refetchInterval: live.connected ? 60_000 : 10_000,
+  });
+  const fromApi = rider.data && rider.data.lat !== undefined && rider.data.lng !== undefined ? { lat: rider.data.lat, lng: rider.data.lng } : null;
+  const riderAt = ping ?? fromApi;
+
+  const stepTime = useCallback(
+    (s: OrderStatus) => {
+      const at = order.data?.history?.find((h) => h.status === s)?.at;
+      return at ? new Intl.DateTimeFormat(`${locale}-IN`, { hour: "numeric", minute: "2-digit" }).format(new Date(at)) : "";
+    },
+    [order.data, locale],
+  );
 
   // Optimistic cancel: the screen shows "Cancelled" at once and rolls back if the server refuses.
   const cancel = useMutation({
@@ -108,12 +154,15 @@ export default function OrderScreen() {
           </View>
         ) : null}
 
+        {tracking(o.status) ? <RiderTracker order={o} rider={riderAt} searching={rider.data?.searching ?? !o.rider_id} /> : null}
+
         {isOpen(o.status) || o.status === "delivered" ? (
           <View style={styles.box}>
             {STEPS.map((s, i) => (
               <View key={s} style={styles.step}>
                 <View style={[styles.dot, i <= reached && styles.dotOn]} />
-                <T style={i <= reached ? semibold : styles.muted}>{t(STEP_TEXT[s]!)}</T>
+                <T style={[styles.flex, i <= reached ? semibold : styles.muted]}>{t(STEP_TEXT[s]!)}</T>
+                {i <= reached ? <T variant="muted">{stepTime(s)}</T> : null}
               </View>
             ))}
           </View>

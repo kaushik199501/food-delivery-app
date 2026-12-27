@@ -1,7 +1,7 @@
 import { formatMoney, type MessageKey } from "@fd/i18n";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 
 import { Button, Screen, T } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
@@ -21,14 +21,18 @@ const LABEL: Record<string, MessageKey> = {
 /** Order history, newest first. Also home to "Log out", out of the way of ordering. */
 export default function OrdersScreen() {
   const { t, locale } = useI18n();
-  const orders = useQuery({
+  // 20 orders a page, older pages on demand ("before" = placed_at of the last one shown).
+  const orders = useInfiniteQuery({
     queryKey: ["orders"],
-    queryFn: async () => {
-      const { data } = await api.orders.GET("/v1/orders");
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }) => {
+      const { data } = await api.orders.GET("/v1/orders", { params: { query: pageParam ? { before: pageParam } : {} } });
       if (!data) throw new Error("could not load orders");
       return data.orders;
     },
+    getNextPageParam: (last) => (last.length === 20 ? last[last.length - 1]?.placed_at : undefined),
   });
+  const list = orders.data?.pages.flat() ?? [];
   const date = new Intl.DateTimeFormat(`${locale}-IN`, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
   return (
@@ -41,7 +45,13 @@ export default function OrdersScreen() {
         <ActivityIndicator style={styles.loader} color={colors.brand} />
       ) : (
         <FlatList
-          data={orders.data ?? []}
+          data={list}
+          refreshControl={<RefreshControl refreshing={orders.isRefetching} onRefresh={() => void orders.refetch()} />}
+          ListFooterComponent={
+            orders.hasNextPage ? (
+              <Button kind="link" title={t("order.loadMore")} loading={orders.isFetchingNextPage} onPress={() => void orders.fetchNextPage()} />
+            ) : undefined
+          }
           keyExtractor={(o) => o.id}
           ItemSeparatorComponent={() => <View style={styles.sep} />}
           ListEmptyComponent={<T variant="muted">{t("order.empty")}</T>}

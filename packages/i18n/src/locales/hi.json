@@ -217,5 +217,11 @@
   "rider.trip.none": "अभी आपकी कोई डिलीवरी नहीं है।",
   "rider.trip.doneTitle": "डिलीवर हो गया। बढ़िया!",
   "rider.trip.doneBody": "ऑर्डर {code} पूरा हुआ। आपकी कमाई आज के हिसाब में जुड़ गई।",
-  "rider.trip.backHome": "होम पर जाएँ"
+  "rider.trip.backHome": "होम पर जाएँ",
+  "track.finding": "रेस्टोरेंट के पास डिलीवरी पार्टनर ढूँढ रहे हैं…",
+  "track.assigned": "आपके ऑर्डर के लिए डिलीवरी पार्टनर तय हो गया है।",
+  "track.toRestaurant": "डिलीवरी पार्टनर रेस्टोरेंट से {distance} दूर है",
+  "track.arriving": "लगभग {minutes} मिनट में पहुँचेगा · {distance} दूर",
+  "track.you": "आप",
+  "order.loadMore": "पुराने ऑर्डर देखें"
 }

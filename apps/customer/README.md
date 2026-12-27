@@ -23,9 +23,13 @@ For a standalone APK: `npx eas-cli@latest build -p android --profile preview` (n
 - `src/app/(app)/cart.tsx`: cart and checkout on one screen. Live bill from the server,
   address, note, tip chips, cash or online (test mode), one "Place order · ₹total" button.
   Each checkout uses one idempotency key, so a retry can't create a second order.
-- `src/app/(app)/order/[id].tsx`: live status (refreshes every 5 s until realtime push lands),
-  big delivery OTP, items and bill. Cancel is optimistic and only offered before the
-  restaurant accepts. `orders.tsx`: history and Log out.
+- `src/app/(app)/order/[id].tsx`: live status over Socket.IO (`order:watch`, then
+  `order:updated` and `rider:location`; polling every 5 s only while the socket is down),
+  a restaurant → rider → home strip with distance and arrival estimate
+  (`src/components/tracker.tsx`, `src/lib/tracking.ts`), timeline with times, big delivery
+  OTP, items and bill. Cancel is optimistic and only offered before the restaurant accepts.
+  A real map comes with the MapmyIndia keys. `orders.tsx`: history (20 a page, pull to
+  refresh, older pages on demand) and Log out.
 - `src/app/(app)`: signed-in screens. The root layout switches between the two groups with
   `Stack.Protected`, so a logged-out user can't reach app screens.
 - `src/lib/session.ts`: tokens in SecureStore (Android Keystore), API client with automatic refresh.

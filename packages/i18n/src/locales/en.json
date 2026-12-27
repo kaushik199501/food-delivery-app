@@ -217,5 +217,11 @@
   "rider.trip.none": "You have no delivery right now.",
   "rider.trip.doneTitle": "Delivered. Great job!",
   "rider.trip.doneBody": "Order {code} is complete. Your pay is added to today's earnings.",
-  "rider.trip.backHome": "Back to home"
+  "rider.trip.backHome": "Back to home",
+  "track.finding": "Finding a delivery partner near the restaurant…",
+  "track.assigned": "A delivery partner is assigned to your order.",
+  "track.toRestaurant": "Delivery partner is {distance} from the restaurant",
+  "track.arriving": "Arriving in about {minutes} min · {distance} away",
+  "track.you": "You",
+  "order.loadMore": "Show older orders"
 }

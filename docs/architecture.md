@@ -34,7 +34,7 @@ PostGIS 16, Redis 7, Kafka 3.9 (single-node KRaft).
 
 | App | Stack | Status |
 |-----|-------|--------|
-| `customer` | Expo SDK 58, expo-router, React Query, zustand | login and ordering done |
+| `customer` | Expo SDK 58, expo-router, React Query, zustand, socket.io-client | login, ordering and live tracking done (#12) |
 | `rider` | Expo SDK 58, expo-location + expo-task-manager, socket.io-client | done (#11) |
 | `restaurant` | Next.js 16 (client pages), React Query, socket.io-client | done (#9) |
 | `admin` | Next.js + Refine | planned |
