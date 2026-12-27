@@ -31,12 +31,13 @@ distance and time instead of a map. Groceries come after food.
    note or a tip if you like, and choose how to pay: online, cash, or your wallet if it covers
    the bill. The full bill is shown before you order.
 5. Place the order. If you pay online and it fails, no money is taken, and you have 15 minutes
-   to try again or switch to cash. You can cancel until the restaurant accepts, and choose
-   whether a refund goes to your wallet or back to how you paid.
+   to try again or switch to cash. You can cancel until just after the restaurant accepts;
+   the app counts down the time left. Choose whether a refund goes to your wallet or back to
+   how you paid.
 6. Watch the order move from the kitchen to your door. When the rider arrives, tell them the
    4-digit code on your screen.
 
-Past orders are under **Your orders**. The app starts in your phone's language: English,
+Past orders are under **Your orders**, where **Order again** repeats one at today's prices. The app starts in your phone's language: English,
 Bengali or Hindi.
 
 ## Restaurant: sign up
@@ -60,7 +61,8 @@ Bengali or Hindi.
 
 If a dish runs out, switch it off under **Menu**. Owners can also add sections and dishes
 there, with sizes, add-ons, allergens, serving times and a photo. Set your opening times under **Hours**;
-customers can't order outside them. To stop all new orders, switch off **Taking orders** at
+customers can't order outside them. When the kitchen is
+rushed, set **Kitchen speed** to busy so customers see a longer time. To stop all new orders, switch off **Taking orders** at
 the top.
 
 ## Rider: deliver
@@ -83,12 +85,12 @@ Riders can't sign up in the app; an account is created for them.
 Log in like a restaurant does, with an admin account.
 
 - **Orders:** find any order by its code or status, and open it to see the bill, the rider and
-  the time of every step.
+  the time of every step. You can cancel it there, and see who pays before you confirm.
 - **Restaurants:** pause a restaurant, or switch its dishes on and off.
 - **Sign-ups:** check a new restaurant's details and documents, then approve it, ask for
   changes, or reject it with a reason.
-- **Delivery zones:** draw where you deliver on a map. Pause a zone with a reason, such as
-  heavy rain, and customers see it.
+- **Delivery zones:** draw where you deliver on a map. Pause a zone or mark it slower,
+  with a reason such as heavy rain that customers see.
 - **Riders** and **All users:** find a person, and disable or re-enable their account.
 - **Home banners** and **Coupons:** choose what customers see first, and create offers paid for
   by you or by a restaurant.
