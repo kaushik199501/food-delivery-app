@@ -52,6 +52,11 @@ export interface ApiConfig {
   dispatchUrl: string;
   ledgerUrl: string;
   tokens: TokenStore;
+  /**
+   * Replaces the built-in refresh. Web apps keep the refresh token in an
+   * httpOnly cookie, so they refresh through their own server route instead.
+   */
+  refresh?: () => Promise<Tokens | null>;
   /** Called when the refresh token is rejected; the app should show its login screen. */
   onLoggedOut?: () => void;
   fetch?: typeof globalThis.fetch;
@@ -69,6 +74,12 @@ export function createApi(config: ApiConfig) {
   let refreshing: Promise<Tokens | null> | null = null;
 
   async function refresh(): Promise<Tokens | null> {
+    if (config.refresh) {
+      const next = await config.refresh();
+      await config.tokens.set(next);
+      if (!next) config.onLoggedOut?.();
+      return next;
+    }
     const current = await config.tokens.get();
     if (!current) return null;
     const res = await baseFetch(`${config.identityUrl}/v1/auth/refresh`, {

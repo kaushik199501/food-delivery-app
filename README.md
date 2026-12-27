@@ -22,7 +22,8 @@ backend/            Go services (one module, one binary per service)
   api/              OpenAPI specs (a Go test keeps them in step with the routes)
   internal/         service code and shared platform packages
 apps/customer/      customer app (Expo, Android first): see its README
-packages/           shared TypeScript: api-client, i18n, config
+apps/restaurant/    restaurant dashboard (Next.js, :3000): see its README
+packages/           shared TypeScript: api-client, i18n, web-auth, config
 docker-compose.yml  Postgres/PostGIS, Redis, Kafka for local dev
 ```
 

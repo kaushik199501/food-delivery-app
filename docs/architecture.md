@@ -34,14 +34,34 @@ PostGIS 16, Redis 7, Kafka 3.9 (single-node KRaft).
 
 | App | Stack | Status |
 |-----|-------|--------|
-| `customer` | Expo SDK 58, expo-router, React Query, zustand | login done; ordering next |
+| `customer` | Expo SDK 58, expo-router, React Query, zustand | login and ordering done |
 | `rider` | Expo | planned |
-| `restaurant` | Next.js | planned |
+| `restaurant` | Next.js 16 (client pages), React Query, socket.io-client | done (#9) |
 | `admin` | Next.js + Refine | planned |
 
 Apps import `@fd/api-client` (typed from `backend/api/*.yaml`) and `@fd/i18n`. Server
 data goes through React Query (cache + optimistic updates); small client state
 (session, cart) in zustand. Tokens are kept in SecureStore on mobile.
+
+Web apps (restaurant dashboard, admin) log in through `@fd/web-auth`: a tiny route
+in the Next.js server (`/api/session/*`) talks to identity, keeps the refresh token in
+an httpOnly, SameSite=Strict cookie scoped to `/api/session`, and hands the page only
+the 15-minute access token (kept in memory). The page calls the Go APIs directly with
+that bearer token, so the services allow the web origins listed in `CORS_ORIGINS`
+(exact matches, no credentials). Fonts are self-hosted with `@fontsource`.
+
+### Restaurant dashboard
+
+- Order board in three columns (New, Preparing, Ready). New orders arrive over the
+  socket (`order:updated` in the `restaurant:<id>` room), ring a chime and show the
+  count in the tab title. Polling every 60 s (10 s while the socket is down) is the
+  safety net.
+- Accept (with a prep time chip), reject (with a reason), ready and hand over (rider's
+  4-digit pickup code) all move the card at once and roll back if the server refuses.
+- Pause/resume taking orders and mark dishes out of stock (catalog
+  `PUT .../accepting-orders` and `PUT .../items/{itemID}/availability`; both drop the
+  menu cache). The dashboard reads its own restaurant page with `cache: "no-store"`
+  because customers get it with `max-age=60`.
 
 ## Auth
 

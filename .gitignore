@@ -5,7 +5,9 @@ dist/
 .expo/
 .env
 .env.*.local
+.env.local
 *.log
 coverage/
 backend/bin/
 .DS_Store
+*.tsbuildinfo

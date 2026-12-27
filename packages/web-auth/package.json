@@ -1,0 +1,25 @@
+{
+  "name": "@fd/web-auth",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Staff login for the web dashboards: refresh token in an httpOnly cookie, access token in memory",
+  "exports": {
+    "./server": "./src/server.ts",
+    "./client": "./src/client.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fd/api-client": "workspace:*"
+  },
+  "devDependencies": {
+    "@fd/config": "workspace:*",
+    "eslint": "^9.39.5",
+    "typescript": "5.9.3",
+    "vitest": "^4.1.2"
+  }
+}

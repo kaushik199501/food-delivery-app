@@ -80,4 +80,19 @@ describe("createApi", () => {
     await api.identity.POST("/v1/auth/otp/verify", { body: { phone: "9830012345", code: "1", app: "customer" } });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+
+  it("uses a custom refresh (web cookie flow) when given one", async () => {
+    const store = memoryStore(tokens("old", ""));
+    const refresh = vi.fn(async () => tokens("new", ""));
+    const fetch = vi.fn(async (req: Request) =>
+      req.headers.get("Authorization") === "Bearer new" ? json(200, { orders: [] }) : json(401, { error: { code: "unauthenticated", message: "" } }),
+    );
+    const api = createApi({ catalogUrl: "http://c", identityUrl: "http://i", ordersUrl: "http://o", dispatchUrl: "http://d", ledgerUrl: "http://l", tokens: store, refresh, fetch: fetch as never });
+    const { data } = await api.orders.GET("/v1/orders", {});
+    expect(data).toEqual({ orders: [] });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(store.value?.access_token).toBe("new");
+    // No call went to identity's refresh endpoint.
+    expect(fetch.mock.calls.every(([r]) => !(r as Request).url.includes("/v1/auth/refresh"))).toBe(true);
+  });
 });
