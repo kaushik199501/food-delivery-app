@@ -175,6 +175,7 @@ func (s *Service) ExpireUnpaid(ctx context.Context) (int, error) {
 			reason := "payment not completed in time"
 			if err := q.UpdateOrderStatus(ctx, ordersdb.UpdateOrderStatusParams{
 				ID: id, Status: StatusCancelled, CancelReason: pgtype.Text{String: reason, Valid: true},
+				Fault: pgtype.Text{String: FaultCustomer, Valid: true},
 			}); err != nil {
 				return err
 			}

@@ -4,6 +4,7 @@ SELECT
     r.id, r.slug, r.name, r.cuisines, r.area,
     r.avg_cost_for_two_paise, r.rating, r.rating_count, r.prep_time_minutes,
     r.is_pure_veg, r.is_accepting_orders, r.image_url,
+    CASE WHEN r.busy_until > now() THEN r.busy_extra_minutes ELSE 0 END::int AS busy_minutes,
     ST_Y(r.location::geometry)::float8 AS lat,
     ST_X(r.location::geometry)::float8 AS lng,
     ST_Distance(r.location, ST_MakePoint(@lng::float8, @lat::float8)::geography)::float8 AS distance_m
@@ -23,6 +24,8 @@ SELECT
     r.id, r.slug, r.name, r.description, r.cuisines, r.address, r.area,
     r.avg_cost_for_two_paise, r.rating, r.rating_count, r.prep_time_minutes,
     r.is_pure_veg, r.is_accepting_orders, r.image_url,
+    CASE WHEN r.busy_until > now() THEN r.busy_extra_minutes ELSE 0 END::int AS busy_minutes,
+    CASE WHEN r.busy_until > now() THEN r.busy_until END::timestamptz AS busy_until,
     ST_Y(r.location::geometry)::float8 AS lat,
     ST_X(r.location::geometry)::float8 AS lng
 FROM catalog.restaurants r
@@ -105,6 +108,8 @@ SELECT
     r.id, r.slug, r.name, r.description, r.cuisines, r.address, r.area,
     r.avg_cost_for_two_paise, r.rating, r.rating_count, r.prep_time_minutes,
     r.is_pure_veg, r.is_accepting_orders, r.image_url,
+    CASE WHEN r.busy_until > now() THEN r.busy_extra_minutes ELSE 0 END::int AS busy_minutes,
+    CASE WHEN r.busy_until > now() THEN r.busy_until END::timestamptz AS busy_until,
     ST_Y(r.location::geometry)::float8 AS lat,
     ST_X(r.location::geometry)::float8 AS lng
 FROM catalog.restaurants r
@@ -117,7 +122,7 @@ SELECT count(*) FROM catalog.zones;
 
 -- name: ZoneAt :one
 -- The smallest zone covering a point. Uses zones_area_gist.
-SELECT id, name, is_paused, pause_reason
+SELECT id, name, is_paused, pause_reason, delay_minutes, delay_reason
 FROM catalog.zones
 WHERE ST_Covers(area, ST_MakePoint(@lng::float8, @lat::float8)::geography)
 ORDER BY ST_Area(area)
@@ -130,7 +135,7 @@ SELECT EXISTS (
 );
 
 -- name: ListZones :many
-SELECT id, name, is_paused, pause_reason, ST_AsGeoJSON(area)::text AS geojson, updated_at
+SELECT id, name, is_paused, pause_reason, delay_minutes, delay_reason, ST_AsGeoJSON(area)::text AS geojson, updated_at
 FROM catalog.zones ORDER BY name;
 
 -- name: CreateZone :one
@@ -144,6 +149,14 @@ WHERE id = @id;
 
 -- name: PauseZone :execrows
 UPDATE catalog.zones SET is_paused = @is_paused, pause_reason = @pause_reason, updated_at = now()
+WHERE id = @id;
+
+-- name: SetZoneDelay :execrows
+UPDATE catalog.zones SET delay_minutes = @delay_minutes, delay_reason = @delay_reason, updated_at = now()
+WHERE id = @id;
+
+-- name: SetRestaurantBusy :execrows
+UPDATE catalog.restaurants SET busy_extra_minutes = @extra_minutes, busy_until = sqlc.narg('until'), updated_at = now()
 WHERE id = @id;
 
 -- name: DeleteZone :execrows

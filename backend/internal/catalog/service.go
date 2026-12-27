@@ -40,6 +40,8 @@ type Querier interface {
 	CreateZone(ctx context.Context, arg catalogdb.CreateZoneParams) (uuid.UUID, error)
 	UpdateZone(ctx context.Context, arg catalogdb.UpdateZoneParams) (int64, error)
 	PauseZone(ctx context.Context, arg catalogdb.PauseZoneParams) (int64, error)
+	SetZoneDelay(ctx context.Context, arg catalogdb.SetZoneDelayParams) (int64, error)
+	SetRestaurantBusy(ctx context.Context, arg catalogdb.SetRestaurantBusyParams) (int64, error)
 	DeleteZone(ctx context.Context, id uuid.UUID) (int64, error)
 	ListHours(ctx context.Context, ids []uuid.UUID) ([]catalogdb.CatalogRestaurantHour, error)
 	ReplaceHours(ctx context.Context, arg catalogdb.ReplaceHoursParams) error

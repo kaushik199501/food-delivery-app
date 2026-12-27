@@ -75,6 +75,37 @@ paths:
           content: { application/json: { schema: { type: object, required: [is_accepting_orders], properties: { is_accepting_orders: { type: boolean } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}/busy:
+    put:
+      operationId: setRestaurantBusy
+      summary: Busy mode - add prep minutes for a while instead of going offline (owner or staff). 0 = back to normal.
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [extra_minutes]
+              additionalProperties: false
+              properties:
+                extra_minutes: { type: integer, minimum: 0, maximum: 60, description: "5 to 60, or 0 to turn busy mode off" }
+                for_minutes: { type: integer, minimum: 0, maximum: 240, description: "15 to 240 when turning it on" }
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [extra_minutes]
+                properties:
+                  extra_minutes: { type: integer }
+                  until: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/restaurants/{id}/items/{itemID}/availability:
     put:
       operationId: setItemAvailability
@@ -378,6 +409,27 @@ paths:
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
         "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/admin/zones/{id}/delay:
+    put:
+      operationId: adminDelayZone
+      summary: Slow every delivery in a zone (rain, high demand, traffic, festival) by some minutes, or 0 to clear
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [minutes]
+              additionalProperties: false
+              properties:
+                minutes: { type: integer, minimum: 0, maximum: 60 }
+                reason: { $ref: "#/components/schemas/DelayReason" }
+      responses:
+        "200": { description: Saved }
+        "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
   /v1/admin/zones/{id}/pause:
     put:
@@ -806,7 +858,7 @@ components:
       type: object
       required: [id, slug, name, cuisines, area, avg_cost_for_two_paise, rating, rating_count,
                  prep_time_minutes, is_pure_veg, is_accepting_orders, image_url, lat, lng, distance_m,
-                 open_now, always_open, eta_minutes]
+                 open_now, always_open, eta_minutes, busy_minutes]
       properties:
         id: { type: string, format: uuid }
         slug: { type: string }
@@ -826,11 +878,13 @@ components:
         open_now: { type: boolean }
         opens_at: { type: string, format: date-time, description: Next opening, when closed }
         always_open: { type: boolean }
-        eta_minutes: { type: integer, description: "Cooking time + about 4 min per km + 5 min" }
+        eta_minutes: { type: integer, description: "Cooking time (+ busy minutes) + about 4 min per km + 5 min (+ the zone's delay)" }
+        busy_minutes: { type: integer, description: "Extra cooking minutes while the kitchen is busy; 0 normally" }
     Restaurant:
       type: object
       required: [id, slug, name, description, cuisines, address, area, avg_cost_for_two_paise, rating,
-                 rating_count, prep_time_minutes, is_pure_veg, is_accepting_orders, image_url, lat, lng]
+                 rating_count, prep_time_minutes, is_pure_veg, is_accepting_orders, image_url, lat, lng,
+                 busy_minutes, busy_until]
       properties:
         id: { type: string, format: uuid }
         slug: { type: string }
@@ -848,6 +902,8 @@ components:
         image_url: { type: string }
         lat: { type: number }
         lng: { type: number }
+        busy_minutes: { type: integer, description: "Extra cooking minutes while the kitchen is busy; 0 normally" }
+        busy_until: { type: string, format: date-time, nullable: true, description: "When busy mode ends (null when not busy)" }
     Window:
       type: object
       nullable: true
@@ -989,20 +1045,25 @@ components:
         always_open: { type: boolean }
     ZoneInfo:
       type: object
-      required: [status]
+      required: [status, delay_minutes]
       properties:
         status: { type: string, enum: [ok, outside, paused] }
         id: { type: string, format: uuid }
         name: { type: string }
         reason: { type: string, description: Why the zone is paused }
+        delay_minutes: { type: integer, description: "Added to every ETA in the zone; 0 normally" }
+        delay_reason: { $ref: "#/components/schemas/DelayReason" }
+    DelayReason: { type: string, enum: [rain, demand, traffic, festival] }
     Zone:
       type: object
-      required: [id, name, is_paused, pause_reason, polygon, updated_at]
+      required: [id, name, is_paused, pause_reason, delay_minutes, delay_reason, polygon, updated_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         is_paused: { type: boolean }
         pause_reason: { type: string }
+        delay_minutes: { type: integer }
+        delay_reason: { type: string, enum: ["", rain, demand, traffic, festival] }
         polygon: { type: array, items: { type: array, items: { type: number }, minItems: 2, maxItems: 2 }, description: "Closed ring of [lng, lat]" }
         updated_at: { type: string, format: date-time }
     ZoneInput:

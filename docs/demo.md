@@ -129,6 +129,14 @@ the rider app on another. Admin on a second browser tab.
     (instant)**: the money is in **Your orders → Wallet** at once, and the next cart offers
     **Wallet (₹…)** as a way to pay. In admin **Payments** see each attempt, the refund, and under
     **Daily check** tap **Check this day now** for today: every payment matches the gateway.
+16. **Honest times and fair cancels.** On the dashboard set **Kitchen speed** to **Busy: +20 min**:
+    the banner says until when, and in the app Thakurbari shows "Busy kitchen · +20 min" with a
+    longer time. In admin **Delivery zones** set the zone to **Slower: rain**: the app's home shows
+    "It's raining in your area…" and the cart explains the extra minutes. Place an order: the order
+    screen says **Arriving by …**. Accept it on the dashboard at once: the app still offers
+    **Cancel** with a short countdown; after it, it says the kitchen has started. In admin open the
+    order, tap **Cancel order…**, pick who caused it and read what will happen to the money before
+    confirming. In the app, a finished order has **Order again**. Set both back to normal.
 
 ## When something goes wrong
 

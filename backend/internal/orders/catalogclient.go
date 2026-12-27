@@ -37,6 +37,8 @@ type CatalogRestaurant struct {
 	Lng               float64   `json:"lng"`
 	IsAcceptingOrders bool      `json:"is_accepting_orders"`
 	PrepTimeMinutes   int32     `json:"prep_time_minutes"`
+	// Extra minutes while the kitchen is in busy mode (0 otherwise).
+	BusyMinutes int32 `json:"busy_minutes"`
 }
 
 // PriceCheck is the catalog's answer for one cart.
@@ -54,6 +56,9 @@ type Serviceability struct {
 		Status string `json:"status"` // ok, outside, paused
 		Name   string `json:"name"`
 		Reason string `json:"reason"`
+		// Rain, high demand…: minutes added to every delivery in the zone.
+		DelayMinutes int    `json:"delay_minutes"`
+		DelayReason  string `json:"delay_reason"`
 	} `json:"zone"`
 	SameZone bool `json:"same_zone"`
 }

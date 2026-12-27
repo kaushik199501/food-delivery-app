@@ -41,6 +41,10 @@ const (
 	KindOrderDelivered  = "order_delivered"
 	KindRiderPayout     = "rider_payout"
 	KindRefund          = "refund"
+	// Added in #23 for orders that fail after the kitchen started.
+	KindCancellationKept  = "cancellation_kept" // customer's fault: what they paid is kept
+	KindCompensation      = "restaurant_compensation"
+	KindRestaurantPenalty = "restaurant_penalty"
 )
 
 // Rules hold the commission terms. Launch defaults; per-restaurant
@@ -103,6 +107,11 @@ var (
 	accGST          = platform("gst_output", "liability", "GST collected")
 	accRiderPayouts = platform("rider_payouts", "expense", "Rider payouts")
 	accDiscounts    = platform("discounts", "expense", "Discounts")
+	// #23: money kept when a customer cancels after cooking started, food we
+	// pay restaurants for on failed orders, and penalties restaurants pay.
+	accCancellationFees  = platform("cancellation_fees", "revenue", "Kept on late cancellations")
+	accCancellationCosts = platform("cancellation_costs", "expense", "Food paid for on failed orders")
+	accPenalties         = platform("restaurant_penalties", "revenue", "Restaurant penalties")
 )
 
 func accPrepaid(customer uuid.UUID) Account {

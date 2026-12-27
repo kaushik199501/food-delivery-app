@@ -47,8 +47,8 @@ var transitions = map[string]map[string][]string{
 	},
 	StatusAccepted: {
 		StatusReady:     {ActorRestaurant},
-		StatusPickedUp:  {ActorRestaurant}, // handed over before marking ready
-		StatusCancelled: {ActorAdmin},
+		StatusPickedUp:  {ActorRestaurant},           // handed over before marking ready
+		StatusCancelled: {ActorCustomer, ActorAdmin}, // customer: only within the free-cancel time (rules.go)
 	},
 	StatusReady: {
 		StatusPickedUp:  {ActorRestaurant},

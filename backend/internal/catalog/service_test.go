@@ -319,6 +319,12 @@ func (noZones) CreateZone(context.Context, catalogdb.CreateZoneParams) (uuid.UUI
 func (noZones) UpdateZone(context.Context, catalogdb.UpdateZoneParams) (int64, error) { return 1, nil }
 func (noZones) PauseZone(context.Context, catalogdb.PauseZoneParams) (int64, error)   { return 1, nil }
 func (noZones) DeleteZone(context.Context, uuid.UUID) (int64, error)                  { return 1, nil }
+func (noZones) SetZoneDelay(context.Context, catalogdb.SetZoneDelayParams) (int64, error) {
+	return 1, nil
+}
+func (noZones) SetRestaurantBusy(context.Context, catalogdb.SetRestaurantBusyParams) (int64, error) {
+	return 1, nil
+}
 func (noZones) ListHours(context.Context, []uuid.UUID) ([]catalogdb.CatalogRestaurantHour, error) {
 	return nil, nil
 }

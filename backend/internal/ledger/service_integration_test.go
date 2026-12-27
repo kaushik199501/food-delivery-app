@@ -336,3 +336,70 @@ func TestWalletRefundAndPayment(t *testing.T) {
 	}
 	trial(t, s)
 }
+
+func TestFailedOrders(t *testing.T) {
+	s, trips, _ := setup(t)
+	ctx := context.Background()
+	rules := DefaultRules()
+
+	// Customer cancelled after cooking: the payment is kept, the restaurant
+	// is paid its share of the food.
+	late := order("online", trips.rider)
+	late.Status = "placed"
+	if err := s.HandleOrderEvent(ctx, late); err != nil {
+		t.Fatal(err)
+	}
+	late.Status, late.Fault, late.RestaurantCompensated = "cancelled", "customer", true
+	for range 2 { // replays book nothing new
+		if err := s.HandleOrderEvent(ctx, late); err != nil {
+			t.Fatal(err)
+		}
+	}
+	share := rules.SplitItems(late.ItemsTotalPaise - late.RestaurantDiscountPaise).RestaurantPaise
+	if got := balance(t, s, accRestaurant(late.RestaurantID).Code); got != share {
+		t.Fatalf("restaurant = %d, want %d", got, share)
+	}
+	if got := balance(t, s, accCancellationFees.Code); got != late.TotalPaise {
+		t.Fatalf("kept = %d", got)
+	}
+	if got := balance(t, s, accPrepaid(late.CustomerID).Code); got != 0 {
+		t.Fatalf("prepaid left = %d", got)
+	}
+
+	// Restaurant cancelled after accepting: full refund, penalty from its payable.
+	bad := order("online", trips.rider)
+	bad.Status = "placed"
+	if err := s.HandleOrderEvent(ctx, bad); err != nil {
+		t.Fatal(err)
+	}
+	bad.Status, bad.PaymentStatus, bad.Fault = "cancelled", "refunded", "restaurant"
+	bad.RefundPaise, bad.RestaurantPenaltyPaise = bad.TotalPaise, 3000
+	if err := s.HandleOrderEvent(ctx, bad); err != nil {
+		t.Fatal(err)
+	}
+	if got := balance(t, s, accPenalties.Code); got != 3000 {
+		t.Fatalf("penalties = %d", got)
+	}
+	if got := balance(t, s, accPrepaid(bad.CustomerID).Code); got != 0 {
+		t.Fatalf("prepaid after refund = %d", got)
+	}
+
+	// A cash order the rider couldn't deliver: nothing to refund, but the
+	// restaurant made the food, so we pay for it.
+	cod := order("cod", trips.rider)
+	cod.Status, cod.PaymentStatus, cod.Fault, cod.RestaurantCompensated = "cancelled", "pending", "rider", true
+	if err := s.HandleOrderEvent(ctx, cod); err != nil {
+		t.Fatal(err)
+	}
+	if got := balance(t, s, accCancellationCosts.Code); got != share+rules.SplitItems(cod.ItemsTotalPaise-cod.RestaurantDiscountPaise).RestaurantPaise {
+		t.Fatalf("cancellation costs = %d", got)
+	}
+
+	// A refund bigger than the order is refused.
+	odd := order("online", trips.rider)
+	odd.Status, odd.PaymentStatus, odd.RefundPaise = "cancelled", "refunded", odd.TotalPaise+1
+	if err := s.HandleOrderEvent(ctx, odd); !errors.Is(err, ErrBadEvent) {
+		t.Fatalf("oversized refund: %v", err)
+	}
+	trial(t, s)
+}

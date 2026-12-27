@@ -50,6 +50,7 @@ page reloads for 30 days through an httpOnly cookie.
   midnight). Copy Monday to every day, or set open 24 hours. Outside these hours customers see
   "Closed now · Opens at …" and can't order; the top bar shows a banner.
 - **Taking orders** switch in the top bar pauses the restaurant for customers.
+- **Kitchen speed** next to it: "Busy: +10/20/30 min for an hour" keeps orders coming but tells customers food takes longer (`src/components/BusyControl.tsx`); a banner shows until when.
 
 ## Code
 

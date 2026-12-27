@@ -4,13 +4,13 @@ INSERT INTO orders.orders (
     items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise,
     small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code,
     payment_method, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m,
-    delivery_otp, pickup_otp, idempotency_key
+    delivery_otp, pickup_otp, idempotency_key, eta_minutes, travel_minutes
 ) VALUES (
     @code, @customer_id, @restaurant_id, @restaurant_name, @restaurant_lat, @restaurant_lng, @status, @payment_expires_at,
     @items_total_paise, @delivery_fee_paise, @platform_fee_paise, @tax_paise, @tip_paise, @discount_paise, @total_paise,
     @small_cart_fee_paise, @surge_fee_paise, @surge_reason, @food_tax_paise, @restaurant_discount_paise, @coupon_code,
     @payment_method, @delivery_address, @delivery_lat, @delivery_lng, @delivery_note, @distance_m,
-    @delivery_otp, @pickup_otp, @idempotency_key
+    @delivery_otp, @pickup_otp, @idempotency_key, @eta_minutes, @travel_minutes
 )
 ON CONFLICT (customer_id, idempotency_key) DO NOTHING
 RETURNING id;
@@ -65,6 +65,10 @@ UPDATE orders.orders SET
     cancel_reason = coalesce(sqlc.narg('cancel_reason'), cancel_reason),
     payment_status = coalesce(sqlc.narg('payment_status'), payment_status),
     refund_to = coalesce(sqlc.narg('refund_to'), refund_to),
+    fault = coalesce(sqlc.narg('fault'), fault),
+    refund_paise = coalesce(sqlc.narg('refund_paise'), refund_paise),
+    restaurant_compensated = coalesce(sqlc.narg('restaurant_compensated'), restaurant_compensated),
+    restaurant_penalty_paise = coalesce(sqlc.narg('restaurant_penalty_paise'), restaurant_penalty_paise),
     payment_expires_at = CASE WHEN @status = 'awaiting_payment' THEN payment_expires_at END,
     -- A paid order reaches the restaurant now, so its clock starts now.
     placed_at = CASE WHEN status = 'awaiting_payment' AND @status = 'placed' THEN now() ELSE placed_at END,
@@ -206,3 +210,11 @@ SELECT id FROM orders.orders
 WHERE status = 'awaiting_payment' AND payment_expires_at < now()
 ORDER BY payment_expires_at
 LIMIT 50;
+
+-- ---------- safeguards (#23) ----------
+
+-- name: CustomerRefundsSince :one
+-- Refunds a customer has had since a time (monthly limits). Uses orders_customer_refunds.
+SELECT count(*)::int AS n, coalesce(sum(refund_paise), 0)::bigint AS paise
+FROM orders.orders
+WHERE customer_id = @customer_id AND refund_paise > 0 AND closed_at >= @since;

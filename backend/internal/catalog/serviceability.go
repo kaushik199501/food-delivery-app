@@ -40,6 +40,9 @@ type ZoneInfo struct {
 	ID     *uuid.UUID `json:"id,omitempty"`
 	Name   string     `json:"name,omitempty"`
 	Reason string     `json:"reason,omitempty"` // why a zone is paused, shown to customers
+	// DelayMinutes are added to every ETA in the zone (rain, high demand…).
+	DelayMinutes int    `json:"delay_minutes"`
+	DelayReason  string `json:"delay_reason,omitempty"`
 }
 
 // Deliverable reports whether orders can go to this point.
@@ -86,7 +89,7 @@ func (s *Service) ZoneAt(ctx context.Context, lat, lng float64) (ZoneInfo, error
 	if err != nil {
 		return ZoneInfo{}, err
 	}
-	info := ZoneInfo{Status: ZoneOK, ID: &z.ID, Name: z.Name}
+	info := ZoneInfo{Status: ZoneOK, ID: &z.ID, Name: z.Name, DelayMinutes: int(z.DelayMinutes), DelayReason: z.DelayReason}
 	if z.IsPaused {
 		info.Status, info.Reason = ZonePaused, z.PauseReason
 	}
@@ -181,12 +184,14 @@ func (s *Service) SetHours(ctx context.Context, id uuid.UUID, slots []Slot) erro
 
 // Zone is a delivery area. Polygon is a closed ring of [lng, lat] points.
 type Zone struct {
-	ID          uuid.UUID    `json:"id"`
-	Name        string       `json:"name"`
-	IsPaused    bool         `json:"is_paused"`
-	PauseReason string       `json:"pause_reason"`
-	Polygon     [][2]float64 `json:"polygon"`
-	UpdatedAt   time.Time    `json:"updated_at"`
+	ID           uuid.UUID    `json:"id"`
+	Name         string       `json:"name"`
+	IsPaused     bool         `json:"is_paused"`
+	PauseReason  string       `json:"pause_reason"`
+	DelayMinutes int          `json:"delay_minutes"`
+	DelayReason  string       `json:"delay_reason"`
+	Polygon      [][2]float64 `json:"polygon"`
+	UpdatedAt    time.Time    `json:"updated_at"`
 }
 
 // ZoneInput creates or reshapes a zone. Polygon needs at least 3 distinct points;
@@ -229,7 +234,8 @@ func (s *Service) Zones(ctx context.Context) ([]Zone, error) {
 			Coordinates [][][2]float64 `json:"coordinates"`
 		}
 		_ = json.Unmarshal([]byte(r.Geojson), &g)
-		z := Zone{ID: r.ID, Name: r.Name, IsPaused: r.IsPaused, PauseReason: r.PauseReason, UpdatedAt: r.UpdatedAt.Time}
+		z := Zone{ID: r.ID, Name: r.Name, IsPaused: r.IsPaused, PauseReason: r.PauseReason,
+			DelayMinutes: int(r.DelayMinutes), DelayReason: r.DelayReason, UpdatedAt: r.UpdatedAt.Time}
 		if len(g.Coordinates) > 0 {
 			z.Polygon = g.Coordinates[0]
 		}

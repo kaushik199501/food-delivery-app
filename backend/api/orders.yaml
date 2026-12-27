@@ -71,7 +71,9 @@ paths:
   /v1/orders/{id}/cancel:
     post:
       operationId: cancelOrder
-      summary: Cancel before the restaurant accepts (customer). A paid order is refunded to source or wallet.
+      summary: >-
+        Cancel (customer): before the restaurant accepts, or within the free-cancel time after placing
+        (409 kitchen_started after that). A paid order is refunded to source or wallet.
       parameters: [{ $ref: "#/components/parameters/OrderID" }]
       requestBody:
         required: true
@@ -294,6 +296,48 @@ paths:
         "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/Coupon" } } } }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/admin/orders/{id}/cancel:
+    post:
+      operationId: adminCancelOrder
+      summary: Cancel any open order, saying who caused it; the refund rules decide the money (admin)
+      parameters: [{ $ref: "#/components/parameters/OrderID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, fault]
+              additionalProperties: false
+              properties:
+                reason: { type: string, maxLength: 200 }
+                fault: { $ref: "#/components/schemas/Fault" }
+                refund_to: { type: string, enum: [source, wallet] }
+      responses:
+        "200": { $ref: "#/components/responses/Order" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/admin/settings/safeguards:
+    get:
+      operationId: adminGetSafeguards
+      summary: Free-cancel time, restaurant penalty and monthly refund limits (admin)
+      responses:
+        "200": { description: Rules, content: { application/json: { schema: { $ref: "#/components/schemas/Safeguards" } } } }
+    put:
+      operationId: adminPutSafeguards
+      summary: Change the rules (fields left out keep their value) (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Safeguards" } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/Safeguards" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/admin/customers/{customerID}/refunds:
+    get:
+      operationId: adminCustomerRefunds
+      summary: A customer's refunds since the 1st of the month against the limits (admin)
+      parameters: [{ name: customerID, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: Use, content: { application/json: { schema: { $ref: "#/components/schemas/RefundUse" } } } }
   /v1/admin/payments:
     get:
       operationId: adminListPayments
@@ -468,6 +512,31 @@ components:
         total_paise: { type: integer }
         distance_m: { type: integer }
     SurgeReason: { type: string, enum: [rain, demand, late_night] }
+    Fault: { type: string, enum: [customer, restaurant, rider, platform], description: "Who caused a cancelled or rejected order" }
+    Safeguards:
+      type: object
+      required: [cancel_grace_seconds, restaurant_fault_penalty_pct, monthly_refund_count, monthly_refund_paise]
+      properties:
+        cancel_grace_seconds: { type: integer, minimum: 0, maximum: 600, description: "Customer can cancel this long after placing even if accepted" }
+        restaurant_fault_penalty_pct: { type: integer, minimum: 0, maximum: 50, description: "Of the food, when a restaurant cancels after accepting" }
+        monthly_refund_count: { type: integer, minimum: 1, maximum: 50 }
+        monthly_refund_paise: { type: integer, minimum: 10000, maximum: 10000000 }
+    RefundUse:
+      type: object
+      required: [count, paise, limit_count, limit_paise, over]
+      properties:
+        count: { type: integer }
+        paise: { type: integer }
+        limit_count: { type: integer }
+        limit_paise: { type: integer }
+        over: { type: boolean, description: "Another refund would pass a limit" }
+    Delays:
+      type: object
+      required: [busy_minutes, zone_minutes]
+      properties:
+        busy_minutes: { type: integer, description: "The kitchen is busy" }
+        zone_minutes: { type: integer }
+        zone_reason: { type: string, enum: [rain, demand, traffic, festival] }
     WalletTxn:
       type: object
       required: [id, amount_paise, kind, note, balance_after_paise, at]
@@ -633,6 +702,7 @@ components:
         eta_minutes: { type: integer }
         coupon: { $ref: "#/components/schemas/CouponResult" }
         wallet_balance_paise: { type: integer, description: "Offer 'pay from wallet' when it covers the total" }
+        delays: { $ref: "#/components/schemas/Delays" }
         offers: { type: array, items: { $ref: "#/components/schemas/Offer" } }
     StatusEvent:
       type: object
@@ -660,6 +730,14 @@ components:
         payment_status: { type: string, enum: [pending, paid, refunded] }
         payment_expires_at: { type: string, format: date-time, description: "awaiting_payment: pay by then" }
         refund_to: { type: string, enum: [source, wallet] }
+        arrive_by: { type: string, format: date-time, description: "Promised delivery time of an open order" }
+        can_cancel: { type: boolean, description: "Customer: the Cancel button works now" }
+        cancel_until: { type: string, format: date-time, description: "Customer: free-cancel time ends (accepted orders)" }
+        fault: { $ref: "#/components/schemas/Fault" }
+        refund_paise: { type: integer }
+        restaurant_compensated: { type: boolean, description: "Restaurant and admin only" }
+        restaurant_penalty_paise: { type: integer, description: "Restaurant and admin only" }
+        customer_id: { type: string, format: uuid, description: "Admin only" }
         delivery_address: { type: string }
         delivery_lat: { type: number }
         delivery_lng: { type: number }

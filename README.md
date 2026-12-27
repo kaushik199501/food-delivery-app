@@ -107,6 +107,11 @@ curl -XPOST localhost:8083/v1/orders/<id>/pay -H "Authorization: Bearer $AT" -d 
 # open http://localhost:8083<checkout_url> in a browser and pay (test page, no real money)
 curl -XPOST localhost:8083/v1/orders/<id>/payment-check -H "Authorization: Bearer $AT"  # now "placed", "paid"
 curl localhost:8083/v1/wallet -H "Authorization: Bearer $AT"     # wallet balance and history
+# safeguards: a busy kitchen (owner token) and a rainy zone (admin token) lengthen every ETA
+curl -XPUT localhost:8081/v1/restaurants/<id>/busy -H "Authorization: Bearer $OWNER" -d '{"extra_minutes":20,"for_minutes":60}'
+curl -XPUT localhost:8081/v1/admin/zones/<id>/delay -H "Authorization: Bearer $ADMIN" -d '{"minutes":15,"reason":"rain"}'
+# staff cancel with who caused it; the refund rules decide the money
+curl -XPOST localhost:8083/v1/admin/orders/<id>/cancel -H "Authorization: Bearer $ADMIN" -d '{"reason":"No rider","fault":"platform"}'
 ```
 
 The seed adds three coupons: `WELCOME` (free delivery, first order), `FEAST100` (₹100 off on ₹499+)

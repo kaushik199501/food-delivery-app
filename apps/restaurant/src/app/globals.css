@@ -58,6 +58,8 @@ a { color: inherit; }
 .banner { padding: 10px 16px; font-weight: 600; }
 .banner-warn { background: #fff4d6; color: #6b4a00; }
 .banner-off { background: #fde8e6; color: var(--danger); }
+.banner-busy { background: #fff1dc; color: #7a4b00; }
+.busy-on { background: #fff1dc; border: 1.5px solid #e0a040; font-weight: 600; }
 
 .board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 16px; align-items: start; }
 @media (max-width: 900px) { .board { grid-template-columns: 1fr; } }

@@ -22,7 +22,7 @@ async function must<T>(p: Promise<Res<T>>): Promise<T> {
  *   orders       list/show            orders service
  *   restaurants  list/show            catalog (show = public page with menu)
  *   users        list, update status  identity (riders = users filtered by role)
- *   settings     show/update          "pricing" (orders) and "dispatch" (dispatch)
+ *   settings     show/update          "pricing" and "safeguards" (orders), "dispatch" (dispatch)
  */
 export function makeDataProvider(api: Api): DataProvider {
   return {
@@ -59,6 +59,7 @@ export function makeDataProvider(api: Api): DataProvider {
         }
         case "settings":
           if (sid === "pricing") return { data: { id: sid, ...(await must(api.orders.GET("/v1/admin/settings/pricing", { cache: "no-store" }))) } as never };
+          if (sid === "safeguards") return { data: { id: sid, ...(await must(api.orders.GET("/v1/admin/settings/safeguards", { cache: "no-store" }))) } as never };
           if (sid === "dispatch") return { data: { id: sid, ...(await must(api.dispatch.GET("/v1/dispatch/admin/settings", { cache: "no-store" }))) } as never };
       }
       throw new Error(`no record ${resource}/${sid}`);
@@ -81,6 +82,7 @@ export function makeDataProvider(api: Api): DataProvider {
           const { id: _ignored, ...body } = v;
           void _ignored;
           if (sid === "pricing") return { data: { id: sid, ...(await must(api.orders.PUT("/v1/admin/settings/pricing", { body: body as never }))) } as never };
+          if (sid === "safeguards") return { data: { id: sid, ...(await must(api.orders.PUT("/v1/admin/settings/safeguards", { body: body as never }))) } as never };
           if (sid === "dispatch") return { data: { id: sid, ...(await must(api.dispatch.PUT("/v1/dispatch/admin/settings", { body: body as never }))) } as never };
         }
       }

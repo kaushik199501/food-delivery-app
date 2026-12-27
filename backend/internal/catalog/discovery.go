@@ -141,7 +141,7 @@ func (s *Service) candidates(ctx context.Context, lat, lng, radius float64, quer
 		out = append(out, NearbyRestaurant{
 			ListNearbyRestaurantsRow: r,
 			OpenState:                OpenAt(slots[r.ID], now),
-			EtaMinutes:               geo.ETAMinutes(int(r.PrepTimeMinutes), int(r.DistanceM)),
+			EtaMinutes:               geo.ETAMinutes(int(r.PrepTimeMinutes+r.BusyMinutes), int(r.DistanceM)) + zone.DelayMinutes,
 		})
 	}
 	return out, zone, nil

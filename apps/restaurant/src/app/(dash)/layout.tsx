@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 
+import { BusyControl } from "@/components/BusyControl";
 import { LanguagePicker } from "@/components/LanguagePicker";
 import { isOwner, restaurantIds } from "@/lib/board";
 import { useI18n } from "@/lib/i18n";
@@ -121,6 +122,7 @@ export default function DashLayout({ children }: { children: ReactNode }) {
           <span className="track" />
           {accepting ? t("rest.open") : t("rest.paused")}
         </button>
+        {accepting && <BusyControl id={current} page={page} />}
         <LanguagePicker />
         <button className="btn btn-small" onClick={() => void session.logout().then(() => router.replace("/login"))}>
           {t("rest.logout")}
@@ -134,6 +136,14 @@ export default function DashLayout({ children }: { children: ReactNode }) {
           <Link href="/hours">{t("rest.hours.title")}</Link>
         </div>
       )}
+      {accepting && page?.restaurant.busy_minutes && page.restaurant.busy_until ? (
+        <div className="banner banner-busy" role="status">
+          {t("rest.busy.banner", {
+            minutes: page.restaurant.busy_minutes,
+            time: new Intl.DateTimeFormat(`${locale}-IN`, { hour: "numeric", minute: "2-digit" }).format(new Date(page.restaurant.busy_until)),
+          })}
+        </div>
+      ) : null}
       {toggle.isError && <div className="banner banner-warn">{t("common.error")}</div>}
       {children}
     </RestaurantProvider>

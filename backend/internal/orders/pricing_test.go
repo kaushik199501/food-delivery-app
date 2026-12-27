@@ -104,7 +104,7 @@ func TestTransitions(t *testing.T) {
 		{StatusPickedUp, StatusDelivered, ActorRider},
 	}
 	bad := [][3]string{
-		{StatusAccepted, StatusCancelled, ActorCustomer}, // kitchen started
+		{StatusReady, StatusCancelled, ActorCustomer}, // kitchen started (accepted: only in the free-cancel time, see rules_test.go)
 		{StatusPlaced, StatusAccepted, ActorCustomer},
 		{StatusPlaced, StatusDelivered, ActorRider},
 		{StatusDelivered, StatusCancelled, ActorAdmin},

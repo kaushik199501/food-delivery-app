@@ -79,6 +79,48 @@ func TestZonesAndHours(t *testing.T) {
 	if pc.Serviceability == nil || pc.Serviceability.SameZone {
 		t.Fatalf("salt lake should be out of the customer's zone: %+v", pc.Serviceability)
 	}
+	// Rain in the zone and a busy kitchen make the ETA longer (#23).
+	etaOf := func(res NearbyResult, id uuid.UUID) int {
+		for _, r := range res.Restaurants {
+			if r.ID == id {
+				return r.EtaMinutes
+			}
+		}
+		return -1
+	}
+	before := etaOf(res, parkStreet)
+	if err := svc.SetZoneDelay(ctx, zid, 10, "snow"); err == nil {
+		t.Fatal("unknown delay reason accepted")
+	}
+	if err := svc.SetZoneDelay(ctx, zid, 10, "rain"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetBusy(ctx, parkStreet, 5, 5); err == nil {
+		t.Fatal("5 minutes of busy mode accepted")
+	}
+	busy, err := svc.SetBusy(ctx, parkStreet, 15, 60)
+	if err != nil || busy.Until == nil {
+		t.Fatalf("busy: %+v %v", busy, err)
+	}
+	res, _ = svc.Nearby(ctx, NearbyParams{Lat: customer.Lat, Lng: customer.Lng, RadiusM: 15000, Limit: 100})
+	if got := etaOf(res, parkStreet); got != before+25 || res.Zone.DelayReason != "rain" {
+		t.Fatalf("delayed eta %d (was %d), zone %+v", got, before, res.Zone)
+	}
+	pc, _ = svc.PriceLines(ctx, parkStreet, []Choice{{ItemID: uuid.New()}}, &customer)
+	if pc.Restaurant.BusyMinutes != 15 || pc.Serviceability.Zone.DelayMinutes != 10 {
+		t.Fatalf("price check: busy %d, zone %+v", pc.Restaurant.BusyMinutes, pc.Serviceability.Zone)
+	}
+	if _, err := svc.SetBusy(ctx, parkStreet, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetZoneDelay(ctx, zid, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	res, _ = svc.Nearby(ctx, NearbyParams{Lat: customer.Lat, Lng: customer.Lng, RadiusM: 15000, Limit: 100})
+	if got := etaOf(res, parkStreet); got != before {
+		t.Fatalf("back to normal: %d, want %d", got, before)
+	}
+
 	// Pause with a reason.
 	if err := svc.PauseZone(ctx, zid, true, ""); err == nil {
 		t.Fatal("pausing without a reason should fail")
