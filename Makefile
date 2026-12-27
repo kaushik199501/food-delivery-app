@@ -60,6 +60,7 @@ test-db:       ## Create and migrate the separate test database
 
 test: test-db  ## Run Go tests against the test database (needs `make up`)
 	cd backend && DATABASE_URL="$(TEST_DATABASE_URL)" REDIS_URL="$(TEST_REDIS_URL)" go test -race ./...
+	cd backend && go test -count=1 -run TestProxyReachesEveryPublicEndpoint ./api/ # uncached: reads deploy/caddy/Caddyfile
 
 run-catalog:   ## Run the catalog service on :8081
 	cd backend && DATABASE_URL="$(DATABASE_URL)" go run ./cmd/catalog

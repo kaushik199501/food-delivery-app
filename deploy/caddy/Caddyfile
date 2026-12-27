@@ -13,7 +13,8 @@
 	}
 }
 
-# First match wins, so the narrower order routes come before catalog's.
+# A test (backend/api/public_routes_test.go) checks that every endpoint in the
+# API specs has a route here. First match wins, so the narrower order routes come before catalog's.
 (backend) {
 	encode gzip
 
@@ -22,12 +23,12 @@
 		import service identity:8082
 	}
 
-	@orders path /v1/orders /v1/orders/* /v1/restaurants/*/orders/* /v1/rider/orders /v1/admin/orders /v1/admin/settings/pricing
+	@orders path /v1/orders /v1/orders/* /v1/restaurants/*/orders/* /v1/rider/orders /v1/offers /v1/wallet /v1/payments/* /v1/admin/orders /v1/admin/settings/pricing /v1/admin/coupons /v1/admin/coupons/* /v1/admin/payments /v1/admin/payments/* /v1/admin/refunds
 	handle @orders {
 		import service orders:8083
 	}
 
-	@catalog path /v1/restaurants /v1/restaurants/* /v1/serviceability /v1/partner/* /v1/admin/restaurants /v1/admin/zones /v1/admin/zones/* /v1/admin/applications /v1/admin/applications/* /media/*
+	@catalog path /v1/restaurants /v1/restaurants/* /v1/serviceability /v1/home /v1/search /v1/partner/* /v1/admin/restaurants /v1/admin/zones /v1/admin/zones/* /v1/admin/applications /v1/admin/applications/* /v1/admin/banners /v1/admin/banners/* /media/*
 	handle @catalog {
 		import service catalog:8081
 	}

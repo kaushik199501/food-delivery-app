@@ -127,6 +127,12 @@ services:
   orders:
     <<: *backend
     command: ["orders"]
+    environment:
+      <<: *env
+      # The built-in test gateway: checkout works, but no real money moves.
+      PAYMENTS_PROVIDER: sim
+      PAYMENTS_WEBHOOK_SECRET: ${PAYMENTS_WEBHOOK_SECRET:?}
+      PAYMENTS_PUBLIC_URL: ${SCHEME:-https}://api.${DOMAIN:?}
     depends_on:
       <<: *backend-deps
       catalog: { condition: service_healthy }

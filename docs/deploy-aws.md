@@ -102,6 +102,7 @@ The app needs one domain name with three addresses under it: `api.`, `restaurant
 cp deploy/env.example deploy/dev.env      # then open it and fill in DOMAIN=
 echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> deploy/dev.env
 echo "INTERNAL_API_KEY=$(openssl rand -hex 32)" >> deploy/dev.env
+echo "PAYMENTS_WEBHOOK_SECRET=$(openssl rand -hex 32)" >> deploy/dev.env
 go -C backend run ./cmd/idctl keygen >> deploy/dev.env
 
 aws ssm put-parameter --name /delivery/dev/env --type SecureString \
@@ -294,7 +295,8 @@ aws ssm delete-parameter --name /delivery/dev/env
 ## Adding a service
 
 1. Copy the `catalog` block in `deploy/compose.yml` and set its command, port and settings.
-2. Add its public paths to `deploy/caddy/Caddyfile`. Never add `/internal`.
+2. Add its public paths to `deploy/caddy/Caddyfile`. Never add `/internal`. A test fails if
+   an endpoint in the API specs has no route, but a new service must be added to that test.
 3. Add any new secret to `deploy/dev.env` and update the stored parameter.
 
 The backend image already contains every program in `backend/cmd/`.
@@ -306,7 +308,8 @@ database between deploys. These need to be in place first:
 
 - **An SMS provider.** `identity` refuses to start with `APP_ENV=production`, because
   login codes would only go to a log file.
-- **Real online payments.** Today "Pay online" is a test mode that takes no money.
+- **A payment gateway.** Online payment uses a built-in test page that takes no money.
+  Adding a real one, such as Razorpay or Cashfree, needs new code as well as an account.
 - **Real ID and bank checks** for restaurant sign-ups. Today they are simulated.
 - **Photo storage.** Dish photos sit on the server's disk here. Production needs an S3 bucket
   behind CloudFront, set with `MEDIA_S3_BUCKET` and `MEDIA_BASE_URL`; `catalog` refuses to

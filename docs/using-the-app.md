@@ -22,13 +22,17 @@ distance and time instead of a map. Groceries come after food.
 1. Enter your mobile number, then the 6-digit code. The first time, also give your name and
    date of birth. You must be 18 or older.
 2. Allow location to see restaurants near you, or skip it to see the ones around Park
-   Street. Search by restaurant name or cuisine, or turn on **Pure veg**.
+   Street. Search for a dish or restaurant (spelling doesn't have to be exact), or use the
+   filters, such as **Pure veg** and **Offers**.
 3. Open a restaurant and tap **Add** on the dishes you want. Some ask for a size or extras. A cart holds one restaurant at
    a time; the app asks before clearing it.
 4. In the cart, choose a saved address, or add one by placing the pin on your door. The app
-   warns you if something looks wrong, such as a missing flat number. Add a note or a tip if
-   you like, and choose **Cash on delivery** or **Pay online (test mode)**. The full bill is shown before you order.
-5. Tap **Place order**. You can cancel until the restaurant accepts.
+   warns you if something looks wrong, such as a missing flat number. Apply a coupon, add a
+   note or a tip if you like, and choose how to pay: online, cash, or your wallet if it covers
+   the bill. The full bill is shown before you order.
+5. Place the order. If you pay online and it fails, no money is taken, and you have 15 minutes
+   to try again or switch to cash. You can cancel until the restaurant accepts, and choose
+   whether a refund goes to your wallet or back to how you paid.
 6. Watch the order move from the kitchen to your door. When the rider arrives, tell them the
    4-digit code on your screen.
 
@@ -86,7 +90,10 @@ Log in like a restaurant does, with an admin account.
 - **Delivery zones:** draw where you deliver on a map. Pause a zone with a reason, such as
   heavy rain, and customers see it.
 - **Riders** and **All users:** find a person, and disable or re-enable their account.
-- **Settings:** change delivery fees, the platform fee, delivery distance and rider pay.
+- **Home banners** and **Coupons:** choose what customers see first, and create offers paid for
+  by you or by a restaurant.
+- **Payments:** see every payment and refund, and a daily check against the payment gateway.
+- **Settings:** change fees, delivery distance and rider pay, and switch on a surge fee.
   Changes apply within 30 seconds.
 
 Accounts for admins, riders and extra restaurant staff are created with a command. See

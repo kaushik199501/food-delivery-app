@@ -49,6 +49,9 @@ jobs:
         run: make migrate && make migrate-down && make migrate
       - name: Test
         run: cd backend && DATABASE_URL="$TEST_DATABASE_URL" REDIS_URL="$TEST_REDIS_URL" go test -race ./...
+      - name: Every public endpoint is routed in deploy/caddy/Caddyfile
+        # Uncached: Go's test cache doesn't notice changes outside backend/.
+        run: cd backend && go test -count=1 -run TestProxyReachesEveryPublicEndpoint ./api/
 
   e2e:
     # The whole app in Docker, then one full order through every service.
