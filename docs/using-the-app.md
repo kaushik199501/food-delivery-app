@@ -23,7 +23,7 @@ distance and time instead of a map. Groceries come after food.
    date of birth. You must be 18 or older.
 2. Allow location to see restaurants near you, or skip it to see the ones around Park
    Street. Search by restaurant name or cuisine, or turn on **Pure veg**.
-3. Open a restaurant and tap **Add** on the dishes you want. A cart holds one restaurant at
+3. Open a restaurant and tap **Add** on the dishes you want. Some ask for a size or extras. A cart holds one restaurant at
    a time; the app asks before clearing it.
 4. In the cart, choose a saved address, or add one by placing the pin on your door. The app
    warns you if something looks wrong, such as a missing flat number. Add a note or a tip if
@@ -54,7 +54,8 @@ Bengali or Hindi.
 4. Tap **Food is ready** when it's packed.
 5. When the rider comes, type the 4-digit pickup code from their phone and tap **Hand over**.
 
-If a dish runs out, switch it off under **Menu**. Set your opening times under **Hours**;
+If a dish runs out, switch it off under **Menu**. Owners can also add sections and dishes
+there, with sizes, add-ons, allergens, serving times and a photo. Set your opening times under **Hours**;
 customers can't order outside them. To stop all new orders, switch off **Taking orders** at
 the top.
 

@@ -252,7 +252,8 @@ rm restore.dump
 docker compose up -d --wait
 ```
 
-Uploaded sign-up documents live in their own bucket and aren't part of these backups.
+Sign-up documents (in their own bucket) and dish photos (on the server's disk) aren't part
+of these backups.
 Backups happen only when you deploy, which is fine for test data and not for real
 customers.
 
@@ -307,6 +308,9 @@ database between deploys. These need to be in place first:
   login codes would only go to a log file.
 - **Real online payments.** Today "Pay online" is a test mode that takes no money.
 - **Real ID and bank checks** for restaurant sign-ups. Today they are simulated.
+- **Photo storage.** Dish photos sit on the server's disk here. Production needs an S3 bucket
+  behind CloudFront, set with `MEDIA_S3_BUCKET` and `MEDIA_BASE_URL`; `catalog` refuses to
+  start in production without them.
 - **A map provider.** The maps use OpenStreetMap's free tiles, which are for development only.
 - **Your decisions** on a payment gateway, a separate AWS account for production
   (recommended, so a dev mistake can't touch it), and automatic deploys.

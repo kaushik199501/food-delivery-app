@@ -3,7 +3,7 @@
 #   restaurant.<domain>  restaurant dashboard
 #   admin.<domain>       admin panel
 # The dashboards call the backend on their own address, so their images work on
-# any domain. Only /v1 and /socket.io are public: /internal must never be.
+# any domain. Only /v1, /media (dish photos) and /socket.io are public: /internal must never be.
 
 (service) {
 	reverse_proxy {args[0]} {
@@ -27,7 +27,7 @@
 		import service orders:8083
 	}
 
-	@catalog path /v1/restaurants /v1/restaurants/* /v1/serviceability /v1/partner/* /v1/admin/restaurants /v1/admin/zones /v1/admin/zones/* /v1/admin/applications /v1/admin/applications/*
+	@catalog path /v1/restaurants /v1/restaurants/* /v1/serviceability /v1/partner/* /v1/admin/restaurants /v1/admin/zones /v1/admin/zones/* /v1/admin/applications /v1/admin/applications/* /media/*
 	handle @catalog {
 		import service catalog:8081
 	}

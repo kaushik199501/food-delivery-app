@@ -107,6 +107,10 @@ services:
       KYC_S3_BUCKET: ${KYC_S3_BUCKET:?}
       KYC_ENCRYPTION_KEY: ${KYC_ENCRYPTION_KEY:?}
       AWS_REGION: ${AWS_REGION:?}
+      # Dish photos stay on this server. Production uses S3 and CloudFront instead.
+      MEDIA_DIR: /data/blobs/media
+      MEDIA_BASE_URL: ${SCHEME:-https}://api.${DOMAIN:?}/media
+    volumes: [media:/data/blobs]
     healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/readyz"] }
 
   identity:
@@ -182,5 +186,6 @@ services:
 
 volumes:
   pgdata:
+  media:
   kafka:
   caddy:
