@@ -1,0 +1,76 @@
+import { formatMoney, type MessageKey } from "@fd/i18n";
+import { useQuery } from "@tanstack/react-query";
+import { router } from "expo-router";
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from "react-native";
+
+import { Button, Screen, T } from "@/components/ui";
+import { useI18n } from "@/lib/i18n";
+import { api, logout } from "@/lib/session";
+import { colors, fontFamily, space } from "@/lib/theme";
+
+const LABEL: Record<string, MessageKey> = {
+  placed: "order.placed",
+  accepted: "order.preparing",
+  ready: "order.ready",
+  picked_up: "order.pickedUp",
+  delivered: "order.delivered",
+  rejected: "order.rejected",
+  cancelled: "order.cancelled",
+};
+
+/** Order history, newest first. Also home to "Log out", out of the way of ordering. */
+export default function OrdersScreen() {
+  const { t, locale } = useI18n();
+  const orders = useQuery({
+    queryKey: ["orders"],
+    queryFn: async () => {
+      const { data } = await api.orders.GET("/v1/orders");
+      if (!data) throw new Error("could not load orders");
+      return data.orders;
+    },
+  });
+  const date = new Intl.DateTimeFormat(`${locale}-IN`, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+  return (
+    <Screen>
+      <Button kind="link" title={`‹ ${t("common.back")}`} onPress={() => router.back()} />
+      <T variant="title" accessibilityRole="header">
+        {t("home.yourOrders")}
+      </T>
+      {orders.isPending ? (
+        <ActivityIndicator style={styles.loader} color={colors.brand} />
+      ) : (
+        <FlatList
+          data={orders.data ?? []}
+          keyExtractor={(o) => o.id}
+          ItemSeparatorComponent={() => <View style={styles.sep} />}
+          ListEmptyComponent={<T variant="muted">{t("order.empty")}</T>}
+          renderItem={({ item: o }) => (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push({ pathname: "/order/[id]", params: { id: o.id } })}
+              style={styles.row}
+            >
+              <T style={{ fontFamily: fontFamily(locale, "semibold") }}>{o.restaurant_name}</T>
+              <T variant="muted" numberOfLines={1}>
+                {o.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}
+              </T>
+              <T variant="muted">
+                {t(LABEL[o.status] ?? "order.placed")} · {formatMoney(locale, o.bill.total_paise)} · {date.format(new Date(o.placed_at))}
+              </T>
+            </Pressable>
+          )}
+          contentContainerStyle={styles.pad}
+        />
+      )}
+      <Button kind="link" title={t("auth.logout")} onPress={logout} />
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  loader: { marginTop: space.xl },
+  sep: { height: 1, backgroundColor: colors.border },
+  row: { paddingVertical: space.md, gap: 2 },
+  pad: { paddingVertical: space.md },
+});

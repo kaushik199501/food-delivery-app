@@ -4,8 +4,8 @@ React Native (Expo SDK 58, expo-router), Android first.
 
 ## Run on your phone
 
-1. Start the backend (`make up migrate seed`, then `make run-catalog` and `make run-identity`).
-2. `cp .env.example .env` here and set both URLs to your computer's LAN IP, e.g. `http://192.168.1.20:8081`.
+1. Start the backend (`make up migrate seed`, then `make run-catalog`, `make run-identity` and `make run-orders`).
+2. `cp .env.example .env` here and set the three URLs to your computer's LAN IP, e.g. `http://192.168.1.20:8081`.
 3. `pnpm install` at the repo root, then `pnpm --filter @fd/customer start` and scan the QR code with
    Expo Go on Android (same Wi-Fi). OTPs appear in the identity service log.
 
@@ -15,6 +15,17 @@ For a standalone APK: `npx eas-cli@latest build -p android --profile preview` (n
 
 - `src/app/(auth)`: phone, OTP (auto-submits at 6 digits, SMS autofill, 30 s resend timer), sign-up
   (name + date-of-birth picker; under-18s blocked on the phone and on the server).
+- `src/app/(app)/index.tsx`: home. Location (falls back to Park Street with a note), search
+  (debounced, name or cuisine), pure-veg toggle, restaurants nearest first with ETA, distance,
+  cost for two; pull to refresh.
+- `src/app/(app)/restaurant/[id].tsx`: menu by category with veg marks and Add / − n + steppers.
+  Adding from a second restaurant asks before clearing the cart (one restaurant per cart).
+- `src/app/(app)/cart.tsx`: cart and checkout on one screen. Live bill from the server,
+  address, note, tip chips, cash or online (test mode), one "Place order · ₹total" button.
+  Each checkout uses one idempotency key, so a retry can't create a second order.
+- `src/app/(app)/order/[id].tsx`: live status (refreshes every 5 s until realtime push lands),
+  big delivery OTP, items and bill. Cancel is optimistic and only offered before the
+  restaurant accepts. `orders.tsx`: history and Log out.
 - `src/app/(app)`: signed-in screens. The root layout switches between the two groups with
   `Stack.Protected`, so a logged-out user can't reach app screens.
 - `src/lib/session.ts`: tokens in SecureStore (Android Keystore), API client with automatic refresh.
