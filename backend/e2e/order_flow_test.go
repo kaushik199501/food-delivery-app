@@ -1,0 +1,414 @@
+//go:build e2e
+
+// Package e2e drives the running app over HTTP, the way the apps do:
+// a customer orders, the restaurant accepts, a rider is found, the food is
+// handed over and delivered, and the ledger books it and still balances.
+//
+// Start the app first (make demo), then: make e2e
+//
+// It creates its own restaurant owner, admin and rider (fresh each run) so it
+// never touches the demo logins. OTP codes are read from the identity log,
+// where the dev SMS sender prints them.
+package e2e
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net/http"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/pquerna/otp/totp"
+
+	"github.com/kaushik199501/food-delivery-app/backend/internal/identity"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/identity/identitydb"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
+)
+
+const restaurantSlug = "park-street-thakurbari"
+
+var (
+	catalogURL  = env("E2E_CATALOG_URL", "http://localhost:8081")
+	identityURL = env("E2E_IDENTITY_URL", "http://localhost:8082")
+	ordersURL   = env("E2E_ORDERS_URL", "http://localhost:8083")
+	dispatchURL = env("E2E_DISPATCH_URL", "http://localhost:8084")
+	ledgerURL   = env("E2E_LEDGER_URL", "http://localhost:8086")
+	// Prints the identity service's log, where dev OTPs appear.
+	otpLogCmd = env("E2E_OTP_LOG_CMD", "docker compose logs --no-log-prefix --since 5m identity")
+)
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func TestOrderEndToEnd(t *testing.T) {
+	ctx := context.Background()
+	start := time.Now()
+	step := func(format string, a ...any) {
+		t.Logf("%6.2fs  %s", time.Since(start).Seconds(), fmt.Sprintf(format, a...))
+	}
+
+	// ---- Accounts (staff and riders can't sign themselves up) ----
+	conn, err := pgx.Connect(ctx, env("DATABASE_URL", "postgres://delivery:delivery@localhost:5432/delivery?sslmode=disable"))
+	if err != nil {
+		t.Fatalf("connect to Postgres (is the app running? make demo): %v", err)
+	}
+	defer conn.Close(ctx)
+	var restaurantID uuid.UUID
+	var rLat, rLng float64
+	if err := conn.QueryRow(ctx, `SELECT id, ST_Y(location::geometry), ST_X(location::geometry) FROM catalog.restaurants WHERE slug = $1`,
+		restaurantSlug).Scan(&restaurantID, &rLat, &rLng); err != nil {
+		t.Fatalf("find %s (seeded?): %v", restaurantSlug, err)
+	}
+	run := fmt.Sprintf("%d", time.Now().UnixNano()%1e9)
+	q := identitydb.New(conn)
+	const pw = "E2E-password-123"
+	ownerEmail, adminEmail := "e2e-owner-"+run+"@e2e.test", "e2e-admin-"+run+"@e2e.test"
+	makeStaff(t, ctx, q, ownerEmail, pw, auth.RoleRestaurantOwner, uuid.NullUUID{UUID: restaurantID, Valid: true})
+	makeStaff(t, ctx, q, adminEmail, pw, auth.RoleAdmin, uuid.NullUUID{})
+	riderPhone := randomPhone()
+	makeRider(t, ctx, q, riderPhone)
+
+	// ---- Logins ----
+	owner := staffLogin(t, ownerEmail, pw, "restaurant")
+	admin := staffLogin(t, adminEmail, pw, "admin")
+	rider := phoneLogin(t, riderPhone, "rider")
+	customerPhone := randomPhone()
+	customer := phoneLogin(t, customerPhone, "customer")
+	step("logged in: customer %s, rider %s, restaurant owner, admin", customerPhone, riderPhone)
+
+	// ---- Rider goes online at the restaurant ----
+	call(t, "POST", dispatchURL+"/v1/dispatch/rider/online", rider, map[string]any{"lat": rLat, "lng": rLng}, nil)
+
+	// ---- Customer orders two dishes, cash on delivery ----
+	var page struct {
+		Menu []struct {
+			Items []struct {
+				ID          string `json:"id"`
+				Name        string `json:"name"`
+				IsAvailable bool   `json:"is_available"`
+			} `json:"items"`
+		} `json:"menu"`
+	}
+	call(t, "GET", catalogURL+"/v1/restaurants/"+restaurantID.String(), "", nil, &page)
+	var lines []map[string]any
+	for _, c := range page.Menu {
+		for _, it := range c.Items {
+			if it.IsAvailable && len(lines) < 2 {
+				lines = append(lines, map[string]any{"item_id": it.ID, "quantity": 1})
+			}
+		}
+	}
+	if len(lines) == 0 {
+		t.Fatal("nothing in stock at the restaurant")
+	}
+	cart := map[string]any{
+		"restaurant_id": restaurantID,
+		"lines":         lines,
+		"address":       map[string]any{"text": "E2E test, 5 Camac Street", "lat": rLat - 0.006, "lng": rLng + 0.004},
+	}
+	var quote struct {
+		Bill struct {
+			TotalPaise int64 `json:"total_paise"`
+		} `json:"bill"`
+	}
+	call(t, "POST", ordersURL+"/v1/orders/quote", customer, cart, &quote)
+	cart["payment_method"], cart["idempotency_key"] = "cod", "e2e-"+run
+	var order orderView
+	call(t, "POST", ordersURL+"/v1/orders", customer, cart, &order)
+	step("placed order %s for ₹%.2f", order.Code, float64(quote.Bill.TotalPaise)/100)
+	if order.Bill.TotalPaise != quote.Bill.TotalPaise {
+		t.Fatalf("placed total %d differs from quote %d", order.Bill.TotalPaise, quote.Bill.TotalPaise)
+	}
+
+	// ---- The restaurant sees it on its board and accepts ----
+	waitFor(t, 10*time.Second, "order on the restaurant board", func() bool {
+		var board struct {
+			Orders []orderView `json:"orders"`
+		}
+		call(t, "GET", ordersURL+"/v1/restaurants/"+restaurantID.String()+"/orders/open", owner, nil, &board)
+		for _, o := range board.Orders {
+			if o.ID == order.ID {
+				return true
+			}
+		}
+		return false
+	})
+	call(t, "POST", ordersURL+"/v1/orders/"+order.ID+"/accept", owner, map[string]any{"prep_minutes": 10}, nil)
+	step("restaurant accepted")
+
+	// ---- Dispatch offers it to the rider, who accepts ----
+	waitFor(t, 20*time.Second, "an offer for the rider", func() bool {
+		var offers struct {
+			Offers []struct {
+				OrderID string `json:"order_id"`
+			} `json:"offers"`
+		}
+		call(t, "GET", dispatchURL+"/v1/dispatch/rider/offers", rider, nil, &offers)
+		for _, o := range offers.Offers {
+			if o.OrderID == order.ID {
+				return true
+			}
+		}
+		return false
+	})
+	call(t, "POST", dispatchURL+"/v1/dispatch/rider/offers/"+order.ID+"/accept", rider, nil, nil)
+	step("rider accepted the offer")
+	waitFor(t, 10*time.Second, "rider on the order", func() bool {
+		call(t, "GET", ordersURL+"/v1/orders/"+order.ID, rider, nil, &order)
+		return order.PickupOTP != ""
+	})
+
+	// ---- Food ready, handed over with the rider's code, delivered with the customer's ----
+	call(t, "POST", ordersURL+"/v1/orders/"+order.ID+"/ready", owner, nil, nil)
+	wrong := "0000"
+	if order.PickupOTP == wrong {
+		wrong = "1111"
+	}
+	expectError(t, "POST", ordersURL+"/v1/orders/"+order.ID+"/handover", owner, map[string]any{"otp": wrong})
+	call(t, "POST", ordersURL+"/v1/orders/"+order.ID+"/handover", owner, map[string]any{"otp": order.PickupOTP}, nil)
+	step("handed over to the rider (a wrong pickup code was refused first)")
+	var mine orderView
+	call(t, "GET", ordersURL+"/v1/orders/"+order.ID, customer, nil, &mine)
+	if mine.DeliveryOTP == "" {
+		t.Fatal("customer can't see the delivery code")
+	}
+	call(t, "POST", ordersURL+"/v1/orders/"+order.ID+"/deliver", rider, map[string]any{"otp": mine.DeliveryOTP}, nil)
+	call(t, "GET", ordersURL+"/v1/orders/"+order.ID, customer, nil, &mine)
+	if mine.Status != "delivered" {
+		t.Fatalf("status %q, want delivered", mine.Status)
+	}
+	step("delivered")
+
+	// ---- The ledger booked the order and still balances ----
+	waitFor(t, 20*time.Second, "ledger postings for the order", func() bool {
+		var entries struct {
+			Lines []struct {
+				AccountCode string `json:"account_code"`
+				AmountPaise int64  `json:"amount_paise"`
+			} `json:"lines"`
+		}
+		call(t, "GET", ledgerURL+"/v1/ledger/orders/"+order.ID, admin, nil, &entries)
+		var sum int64
+		kinds := map[string]bool{}
+		for _, l := range entries.Lines {
+			sum += l.AmountPaise
+			kinds[l.AccountCode] = true
+		}
+		if len(entries.Lines) > 0 && sum != 0 {
+			t.Fatalf("order postings sum to %d paise, want 0", sum)
+		}
+		return len(kinds) >= 3 && hasPrefix(kinds, "rider")
+	})
+	var trial struct {
+		SumPaise int64 `json:"sum_paise"`
+		Balanced bool  `json:"balanced"`
+	}
+	call(t, "GET", ledgerURL+"/v1/ledger/trial-balance", admin, nil, &trial)
+	if !trial.Balanced || trial.SumPaise != 0 {
+		t.Fatalf("trial balance off by %d paise", trial.SumPaise)
+	}
+	step("ledger booked the sale, commission and rider pay; trial balance is zero")
+
+	// Leave the rider offline so the demo riders get the next offers.
+	call(t, "POST", dispatchURL+"/v1/dispatch/rider/offline", rider, nil, nil)
+}
+
+type orderView struct {
+	ID          string `json:"id"`
+	Code        string `json:"code"`
+	Status      string `json:"status"`
+	PickupOTP   string `json:"pickup_otp"`
+	DeliveryOTP string `json:"delivery_otp"`
+	Bill        struct {
+		TotalPaise int64 `json:"total_paise"`
+	} `json:"bill"`
+}
+
+func hasPrefix(set map[string]bool, prefix string) bool {
+	for k := range set {
+		if strings.HasPrefix(k, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// ---------- accounts ----------
+
+func makeStaff(t *testing.T, ctx context.Context, q *identitydb.Queries, email, pw, role string, scope uuid.NullUUID) {
+	t.Helper()
+	hash, err := identity.HashPassword(pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := q.CreateStaffUser(ctx, identitydb.CreateStaffUserParams{
+		Email: pgtype.Text{String: email, Valid: true}, PasswordHash: pgtype.Text{String: hash, Valid: true}, FullName: "E2E " + role,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.AddRole(ctx, identitydb.AddRoleParams{UserID: id, Role: role, ScopeID: scope}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func makeRider(t *testing.T, ctx context.Context, q *identitydb.Queries, phone string) {
+	t.Helper()
+	id, err := q.CreatePhoneUser(ctx, identitydb.CreatePhoneUserParams{
+		Phone: pgtype.Text{String: "+91" + phone, Valid: true}, FullName: "E2E Rider",
+		DateOfBirth: pgtype.Date{Time: time.Date(1995, 5, 5, 0, 0, 0, 0, time.UTC), Valid: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.AddRole(ctx, identitydb.AddRoleParams{UserID: id, Role: auth.RoleRider}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// randomPhone is a valid-looking Indian mobile number in a range no real
+// demo account uses.
+func randomPhone() string { return fmt.Sprintf("7%09d", rand.IntN(1e9)) }
+
+// ---------- logins ----------
+
+type loginResult struct {
+	Status      string `json:"status"`
+	SignupToken string `json:"signup_token"`
+	MFAToken    string `json:"mfa_token"`
+	Tokens      struct {
+		AccessToken string `json:"access_token"`
+	} `json:"tokens"`
+}
+
+func staffLogin(t *testing.T, email, pw, app string) string {
+	t.Helper()
+	var res loginResult
+	call(t, "POST", identityURL+"/v1/auth/login", "", map[string]any{"email": email, "password": pw, "app": app}, &res)
+	if res.Status != "totp_setup_required" {
+		t.Fatalf("staff login: status %q", res.Status)
+	}
+	var enroll struct {
+		Secret string `json:"secret"`
+	}
+	call(t, "POST", identityURL+"/v1/auth/totp/setup", "", map[string]any{"mfa_token": res.MFAToken}, &enroll)
+	code, err := totp.GenerateCode(enroll.Secret, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	call(t, "POST", identityURL+"/v1/auth/totp/confirm", "", map[string]any{"mfa_token": res.MFAToken, "code": code}, &res)
+	if res.Tokens.AccessToken == "" {
+		t.Fatalf("no token after 2FA setup for %s", email)
+	}
+	return res.Tokens.AccessToken
+}
+
+func phoneLogin(t *testing.T, phone, app string) string {
+	t.Helper()
+	call(t, "POST", identityURL+"/v1/auth/otp/request", "", map[string]any{"phone": phone, "app": app}, nil)
+	code := otpFromLog(t, "+91"+phone)
+	var res loginResult
+	call(t, "POST", identityURL+"/v1/auth/otp/verify", "", map[string]any{"phone": phone, "code": code, "app": app}, &res)
+	if res.Status == "signup_required" {
+		call(t, "POST", identityURL+"/v1/auth/signup", "", map[string]any{
+			"signup_token": res.SignupToken, "full_name": "E2E Customer", "date_of_birth": "1994-02-03",
+		}, &res)
+	} else if res.Status != "ok" {
+		t.Fatalf("%s login: status %q", app, res.Status)
+	}
+	if res.Tokens.AccessToken == "" {
+		t.Fatalf("%s login: no token", app)
+	}
+	return res.Tokens.AccessToken
+}
+
+func otpFromLog(t *testing.T, phone string) string {
+	t.Helper()
+	re := regexp.MustCompile(`"phone":"` + regexp.QuoteMeta(phone) + `","code":"(\d+)"`)
+	var code string
+	waitFor(t, 10*time.Second, "OTP for "+phone+" in the identity log", func() bool {
+		cmd := exec.Command("sh", "-c", otpLogCmd)
+		cmd.Dir = "../.." // repo root, where docker-compose.yml is
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", otpLogCmd, err, out)
+		}
+		if m := re.FindAllSubmatch(out, -1); len(m) > 0 {
+			code = string(m[len(m)-1][1])
+			return true
+		}
+		return false
+	})
+	return code
+}
+
+// ---------- HTTP ----------
+
+var client = &http.Client{Timeout: 10 * time.Second}
+
+func send(t *testing.T, method, url, token string, body any) (int, []byte) {
+	t.Helper()
+	var r io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		r = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, url, r)
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v (is the app running? make demo)", method, url, err)
+	}
+	defer res.Body.Close()
+	out, _ := io.ReadAll(res.Body)
+	return res.StatusCode, out
+}
+
+func call(t *testing.T, method, url, token string, body, out any) {
+	t.Helper()
+	status, b := send(t, method, url, token, body)
+	if status >= 300 {
+		t.Fatalf("%s %s: %d %s", method, url, status, b)
+	}
+	if out != nil && len(b) > 0 {
+		if err := json.Unmarshal(b, out); err != nil {
+			t.Fatalf("%s %s: decode: %v", method, url, err)
+		}
+	}
+}
+
+func expectError(t *testing.T, method, url, token string, body any) {
+	t.Helper()
+	if status, b := send(t, method, url, token, body); status < 400 {
+		t.Fatalf("%s %s: want an error, got %d %s", method, url, status, b)
+	}
+}
+
+func waitFor(t *testing.T, limit time.Duration, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(limit)
+	for !ok() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out after %s waiting for %s", limit, what)
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+}

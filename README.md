@@ -29,6 +29,12 @@ packages/           shared TypeScript: api-client, i18n, web-auth, config
 docker-compose.yml  Postgres/PostGIS, Redis, Kafka for local dev
 ```
 
+## See it working
+
+`cp .env.example .env && make keys && make demo` starts the whole app in Docker (all services, the
+restaurant dashboard and admin panel, seed data and demo logins). `make e2e` then runs a full order
+end to end. Logins, phone setup and a 10-minute demo script are in [docs/demo.md](docs/demo.md).
+
 ## Run it locally
 
 Needs Docker, Go 1.26+, and (for apps later) Node 20+ with pnpm.

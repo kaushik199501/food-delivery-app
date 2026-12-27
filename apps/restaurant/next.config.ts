@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
@@ -5,6 +6,10 @@ const config: NextConfig = {
   // The shared packages ship TypeScript source.
   transpilePackages: ["@fd/api-client", "@fd/i18n", "@fd/web-auth"],
   poweredByHeader: false,
+  // Docker images (docker/web.Dockerfile) ship a self-contained server.
+  ...(process.env.NEXT_OUTPUT === "standalone"
+    ? { output: "standalone" as const, outputFileTracingRoot: path.resolve(process.cwd(), "../..") }
+    : {}),
   async headers() {
     return [
       {

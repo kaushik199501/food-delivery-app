@@ -9,7 +9,21 @@ TEST_DATABASE_URL ?= postgres://delivery:delivery@localhost:5432/delivery_test?s
 TEST_REDIS_URL ?= redis://localhost:6379/15
 MIGRATE := migrate -path backend/db/migrations -database "$(DATABASE_URL)"
 
-.PHONY: up down tools keys migrate migrate-down seed sqlc test test-db vet run-catalog run-identity run-orders run-dispatch run-realtime run-ledger
+.PHONY: demo demo-down otp e2e up down tools keys migrate migrate-down seed sqlc test test-db vet run-catalog run-identity run-orders run-dispatch run-realtime run-ledger
+
+demo:          ## Build and start the whole app (services, web apps, seed data, demo logins); see docs/demo.md
+	docker compose --profile app up -d --build --wait
+	@echo "Restaurant dashboard http://localhost:3000   Admin http://localhost:3001   Logins: docs/demo.md"
+
+demo-down:     ## Stop the whole app (data is kept; add -v by hand to wipe it)
+	docker compose --profile app down
+
+otp:           ## Show the latest login codes sent by "SMS" (dev only)
+	@docker compose logs --no-log-prefix --since 30m identity 2>/dev/null | grep -o '"phone":"[^"]*","code":"[0-9]*"' | tail -5 \
+		|| tail -n 300 /tmp/identity.log 2>/dev/null | grep -o '"phone":"[^"]*","code":"[0-9]*"' | tail -5
+
+e2e:           ## End-to-end order test against the running app (make demo first)
+	cd backend && go test -tags e2e -count=1 -v ./e2e/
 
 up:            ## Start Postgres/PostGIS, Redis and Kafka
 	docker compose up -d --wait

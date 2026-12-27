@@ -50,6 +50,18 @@ the 15-minute access token (kept in memory). The page calls the Go APIs directly
 that bearer token, so the services allow the web origins listed in `CORS_ORIGINS`
 (exact matches, no credentials). Fonts are self-hosted with `@fontsource`.
 
+### Running it all (#14)
+
+- `docker-compose.yml` has the infrastructure by default and the whole app under the `app`
+  profile (`make demo`). One backend image (`docker/backend.Dockerfile`) holds every Go binary;
+  compose picks one per service. The two Next.js apps build as standalone servers
+  (`docker/web.Dockerfile`, `NEXT_OUTPUT=standalone`); their browser URLs are baked in at build.
+- Compose services read secrets from `.env` and override host names (`postgres`, `kafka:19092`).
+  Kafka advertises `localhost:9092` to your machine and `kafka:19092` inside compose.
+- One-shot `migrate` and `seed` (seed data plus `idctl demo` logins) run before the services start.
+- `backend/e2e` (build tag `e2e`, `make e2e`) drives a full order over HTTP against the running
+  app and checks the ledger; CI runs it on every push.
+
 ### Admin panel
 
 - Admin lists (`/v1/admin/orders`, `/v1/admin/restaurants`, `/v1/admin/users`) page with
