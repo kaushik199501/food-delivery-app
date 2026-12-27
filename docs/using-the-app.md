@@ -14,8 +14,8 @@ There are four parts, and they work together on one order:
 that takes one order through all four parts.
 
 **Still simulated (27 Dec 2026):** login codes appear in a log instead of an SMS, paying
-online takes no money, and tracking shows distance and time instead of a map. Groceries
-come after food.
+online takes no money, ID and bank checks for restaurants are not real, and tracking shows
+distance and time instead of a map. Groceries come after food.
 
 ## Customer: order food
 
@@ -25,8 +25,9 @@ come after food.
    Street. Search by restaurant name or cuisine, or turn on **Pure veg**.
 3. Open a restaurant and tap **Add** on the dishes you want. A cart holds one restaurant at
    a time; the app asks before clearing it.
-4. In the cart, type your address, add a note or a tip if you like, and choose **Cash on
-   delivery** or **Pay online (test mode)**. The full bill is shown before you order.
+4. In the cart, choose a saved address, or add one by placing the pin on your door. The app
+   warns you if something looks wrong, such as a missing flat number. Add a note or a tip if
+   you like, and choose **Cash on delivery** or **Pay online (test mode)**. The full bill is shown before you order.
 5. Tap **Place order**. You can cancel until the restaurant accepts.
 6. Watch the order move from the kitchen to your door. When the rider arrives, tell them the
    4-digit code on your screen.
@@ -34,9 +35,18 @@ come after food.
 Past orders are under **Your orders**. The app starts in your phone's language: English,
 Bengali or Hindi.
 
+## Restaurant: sign up
+
+1. On the dashboard's login page, choose **List your restaurant** and create a login. You must
+   be 18 or older.
+2. Log in, and fill in the 5 steps: restaurant and map pin, FSSAI and PAN, bank, documents,
+   and agreement. Your answers are saved as you go.
+3. Wait for approval. If something needs fixing, the page says what.
+4. Once approved, choose **Open my dashboard**.
+
 ## Restaurant: take orders
 
-1. Log in with the email and password you were given. The first time, scan the QR code with
+1. Log in with your email and password. The first time, scan the QR code with
    Google Authenticator and type the code it shows.
 2. Tap **Turn on sound** so new orders ring. Do this each time you open the page.
 3. When an order arrives, choose the cooking time and tap **Accept**, or tap **Can't take
@@ -44,8 +54,9 @@ Bengali or Hindi.
 4. Tap **Food is ready** when it's packed.
 5. When the rider comes, type the 4-digit pickup code from their phone and tap **Hand over**.
 
-If a dish runs out, switch it off under **Menu**. To stop all new orders, switch off
-**Taking orders** at the top.
+If a dish runs out, switch it off under **Menu**. Set your opening times under **Hours**;
+customers can't order outside them. To stop all new orders, switch off **Taking orders** at
+the top.
 
 ## Rider: deliver
 
@@ -69,11 +80,15 @@ Log in like a restaurant does, with an admin account.
 - **Orders:** find any order by its code or status, and open it to see the bill, the rider and
   the time of every step.
 - **Restaurants:** pause a restaurant, or switch its dishes on and off.
+- **Sign-ups:** check a new restaurant's details and documents, then approve it, ask for
+  changes, or reject it with a reason.
+- **Delivery zones:** draw where you deliver on a map. Pause a zone with a reason, such as
+  heavy rain, and customers see it.
 - **Riders** and **All users:** find a person, and disable or re-enable their account.
 - **Settings:** change delivery fees, the platform fee, delivery distance and rider pay.
   Changes apply within 30 seconds.
 
-Accounts for admins, restaurants and riders are created with a command. See
+Accounts for admins, riders and extra restaurant staff are created with a command. See
 [deploy-aws.md, step 6](deploy-aws.md#6-create-the-logins) on a server, or the
 [README](../README.md#log-in-identity) on your computer.
 
@@ -84,7 +99,7 @@ Accounts for admins, restaurants and riders are created with a command. See
 | The login code never arrives | It isn't sent by SMS yet. Run `make otp` on your computer, or read the log on the server |
 | "Too many attempts" | Wait. A number can ask for a code every 30 seconds, and 5 times an hour |
 | Staff login is locked | After 5 wrong passwords, wait 15 minutes |
-| "No restaurants deliver here yet" | The sample restaurants are all in Kolkata. Turn off location for the app to use Park Street |
+| "No restaurants deliver here yet" | The samples cover Kolkata only. Turn off location for the app to use Park Street, or check that the delivery zone isn't paused |
 | The rider gets no offers | The rider must be online and near the restaurant, with no other delivery in progress |
-| The restaurant shows as closed | Switch on **Taking orders** in the dashboard, or resume it in the admin panel |
+| The restaurant shows as closed | Check its **Hours**. Then switch on **Taking orders** in the dashboard, or resume it in the admin panel |
 | The restaurant hears nothing | Tap **Turn on sound** again after reloading the page |
