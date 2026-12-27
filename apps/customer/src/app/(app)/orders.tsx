@@ -1,5 +1,5 @@
 import { formatMoney, type MessageKey } from "@fd/i18n";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 
@@ -9,6 +9,7 @@ import { api, logout } from "@/lib/session";
 import { colors, fontFamily, space } from "@/lib/theme";
 
 const LABEL: Record<string, MessageKey> = {
+  awaiting_payment: "order.awaitingPayment",
   placed: "order.placed",
   accepted: "order.preparing",
   ready: "order.ready",
@@ -33,6 +34,10 @@ export default function OrdersScreen() {
     getNextPageParam: (last) => (last.length === 20 ? last[last.length - 1]?.placed_at : undefined),
   });
   const list = orders.data?.pages.flat() ?? [];
+  const wallet = useQuery({
+    queryKey: ["wallet"],
+    queryFn: async () => (await api.orders.GET("/v1/wallet", {})).data ?? null,
+  });
   const date = new Intl.DateTimeFormat(`${locale}-IN`, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
   return (
@@ -73,6 +78,11 @@ export default function OrdersScreen() {
           contentContainerStyle={styles.pad}
         />
       )}
+      <Button
+        kind="link"
+        title={wallet.data ? t("wallet.open", { amount: formatMoney(locale, wallet.data.balance_paise) }) : t("wallet.title")}
+        onPress={() => router.push("/wallet")}
+      />
       <Button kind="link" title={t("auth.logout")} onPress={logout} />
     </Screen>
   );

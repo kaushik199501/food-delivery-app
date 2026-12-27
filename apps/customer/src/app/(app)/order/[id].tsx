@@ -2,19 +2,23 @@ import type { Order, OrderStatus } from "@fd/api-client";
 import { formatMoney, type MessageKey } from "@fd/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, View } from "react-native";
 
+import { BillDetails } from "@/components/BillDetails";
 import { VegMark } from "@/components/food";
 import { RiderTracker } from "@/components/tracker";
 import { Button, Screen, T } from "@/components/ui";
+import { errorKey } from "@/lib/errors";
 import { useI18n } from "@/lib/i18n";
+import { payOnline, timeLeft } from "@/lib/payments";
 import { type RiderPing, useOrderLive } from "@/lib/realtime";
 import { api } from "@/lib/session";
 import { colors, fontFamily, radius, space } from "@/lib/theme";
 
 const STEPS: OrderStatus[] = ["placed", "accepted", "ready", "picked_up", "delivered"];
 const STATUS_TEXT: Record<OrderStatus, MessageKey> = {
+  awaiting_payment: "order.awaitingPayment",
   placed: "order.waiting",
   accepted: "order.preparing",
   ready: "order.ready",
@@ -94,10 +98,10 @@ export default function OrderScreen() {
 
   // Optimistic cancel: the screen shows "Cancelled" at once and rolls back if the server refuses.
   const cancel = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (refundTo?: "source" | "wallet") => {
       const { data, error } = await api.orders.POST("/v1/orders/{id}/cancel", {
         params: { path: { id } },
-        body: { reason: t("order.cancelReason") },
+        body: { reason: t("order.cancelReason"), ...(refundTo ? { refund_to: refundTo } : {}) },
       });
       if (error) throw new Error(error.error.message);
       return data;
@@ -114,6 +118,62 @@ export default function OrderScreen() {
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["order", id] }),
   });
+
+  // Paying: the in-app browser opens; the server's answer afterwards is the truth.
+  const [payMsg, setPayMsg] = useState<string | null>(null);
+  const pay = useMutation({
+    mutationFn: () => payOnline(id),
+    onSuccess: (r) => {
+      if (r.order) qc.setQueryData(["order", id], r.order);
+      setPayMsg(r.order?.payment_status === "paid" ? null : r.code ? t(errorKey({ error: { code: r.code } })) : t("order.paymentFailed"));
+      void qc.invalidateQueries({ queryKey: ["orders"] });
+    },
+    onError: () => setPayMsg(t("common.offline")),
+  });
+  // Switching to cash shows "waiting for the restaurant" at once; rolls back if refused.
+  const payCash = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.orders.POST("/v1/orders/{id}/pay-cash", { params: { path: { id } } });
+      if (error) throw new Error(error.error.message);
+      return data;
+    },
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey: ["order", id] });
+      const prev = qc.getQueryData<Order>(["order", id]);
+      if (prev) qc.setQueryData<Order>(["order", id], { ...prev, status: "placed", payment_method: "cod" });
+      return { prev };
+    },
+    onError: (_e, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["order", id], ctx.prev);
+      Alert.alert(t("common.error"));
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["order", id] }),
+  });
+
+  // Countdown for an unpaid order, ticking once a second.
+  const awaiting = order.data?.status === "awaiting_payment";
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!awaiting) return;
+    const h = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(h);
+  }, [awaiting]);
+
+  function askCancel(o: Order) {
+    const refundable = o.payment_status === "paid" && o.payment_method === "online";
+    if (!refundable) {
+      Alert.alert(t("order.cancel"), undefined, [
+        { text: t("common.back"), style: "cancel" },
+        { text: t("order.cancel"), style: "destructive", onPress: () => cancel.mutate(undefined) },
+      ]);
+      return;
+    }
+    Alert.alert(t("order.cancel"), t("order.refundWhere", { amount: formatMoney(locale, o.bill.total_paise) }), [
+      { text: t("order.refundToWallet"), onPress: () => cancel.mutate("wallet") },
+      { text: t("order.refundToSource"), onPress: () => cancel.mutate("source") },
+      { text: t("common.back"), style: "cancel" },
+    ]);
+  }
 
   if (order.isPending) {
     return (
@@ -147,7 +207,29 @@ export default function OrderScreen() {
         </T>
         <T variant="muted">{o.restaurant_name}</T>
 
-        {o.delivery_otp && isOpen(o.status) ? (
+        {o.status === "awaiting_payment" ? (
+          <View style={styles.payBox}>
+            {timeLeft(o.payment_expires_at, now) ? (
+              <T accessibilityLiveRegion="polite">{t("order.payBy", { time: timeLeft(o.payment_expires_at, now)! })}</T>
+            ) : null}
+            {payMsg ? (
+              <T variant="error" accessibilityLiveRegion="polite">
+                {payMsg}
+              </T>
+            ) : null}
+            <Button
+              title={t("order.payNow", { amount: formatMoney(locale, o.bill.total_paise) })}
+              loading={pay.isPending}
+              onPress={() => {
+                setPayMsg(null);
+                pay.mutate();
+              }}
+            />
+            <Button kind="link" title={t("order.payCash")} loading={payCash.isPending} onPress={() => payCash.mutate()} />
+          </View>
+        ) : null}
+
+        {o.delivery_otp && isOpen(o.status) && o.status !== "awaiting_payment" ? (
           <View style={styles.otp} accessible accessibilityLabel={t("order.deliveryOtp", { otp: o.delivery_otp.split("").join(" ") })}>
             <T>{t("order.deliveryOtp", { otp: "" }).replace(/[:：]\s*$/, "")}</T>
             <T style={[styles.otpDigits, semibold]}>{o.delivery_otp}</T>
@@ -169,7 +251,15 @@ export default function OrderScreen() {
         ) : (
           <View style={styles.box}>
             {o.cancel_reason ? <T>{o.cancel_reason}</T> : null}
-            {o.payment_status === "refunded" ? <T>{t("order.refunded")}</T> : null}
+            {o.payment_status === "refunded" ? (
+              <T>
+                {o.refund_to === "wallet" || o.payment_method === "wallet"
+                  ? t("order.refundedWallet", { amount: formatMoney(locale, o.bill.total_paise) })
+                  : o.refund_to === "source"
+                    ? t("order.refundedSource", { amount: formatMoney(locale, o.bill.total_paise) })
+                    : t("order.refunded")}
+              </T>
+            ) : null}
           </View>
         )}
 
@@ -188,32 +278,19 @@ export default function OrderScreen() {
             </View>
           ))}
           <View style={styles.divider} />
-          <View style={styles.line}>
-            <T style={[styles.flex, semibold]}>{t("cart.toPay")}</T>
-            <T style={semibold}>{formatMoney(locale, o.bill.total_paise)}</T>
-          </View>
+          <BillDetails bill={o.bill} />
           <T variant="muted">
             {o.payment_method === "cod" && o.payment_status === "pending"
               ? t("order.paidCash", { amount: formatMoney(locale, o.bill.total_paise) })
               : o.payment_status === "paid"
-                ? t("order.paidOnline")
+                ? t(o.payment_method === "wallet" ? "order.paidWallet" : "order.paidOnline")
                 : ""}
           </T>
         </View>
       </ScrollView>
-      {o.status === "placed" ? (
+      {o.status === "placed" || o.status === "awaiting_payment" ? (
         <View style={styles.footer}>
-          <Button
-            kind="link"
-            title={t("order.cancel")}
-            loading={cancel.isPending}
-            onPress={() =>
-              Alert.alert(t("order.cancel"), undefined, [
-                { text: t("common.back"), style: "cancel" },
-                { text: t("order.cancel"), style: "destructive", onPress: () => cancel.mutate() },
-              ])
-            }
-          />
+          <Button kind="link" title={t("order.cancel")} loading={cancel.isPending} onPress={() => askCancel(o)} />
         </View>
       ) : null}
     </Screen>
@@ -225,6 +302,7 @@ const styles = StyleSheet.create({
   loader: { marginTop: space.xl },
   center: { alignItems: "center", marginTop: space.xl, gap: space.sm },
   body: { gap: space.md, paddingBottom: space.lg },
+  payBox: { backgroundColor: "#FFF4E5", borderRadius: radius.md, padding: space.md, gap: space.sm },
   otp: { backgroundColor: "#FFF4E5", borderRadius: radius.md, padding: space.md, alignItems: "center", gap: space.xs },
   otpDigits: { fontSize: 36, letterSpacing: 8 },
   box: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: space.md, gap: space.sm },

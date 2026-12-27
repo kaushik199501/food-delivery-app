@@ -127,7 +127,9 @@ type NearbyRestaurant struct {
 // NearbyResult is the home list plus whether we deliver to the point at all.
 type NearbyResult struct {
 	Restaurants []NearbyRestaurant `json:"restaurants"`
-	Zone        ZoneInfo           `json:"zone"`
+	// Total matching before the limit, for "24 restaurants" headers.
+	Total int      `json:"total"`
+	Zone  ZoneInfo `json:"zone"`
 }
 
 // ---------- Hours ----------

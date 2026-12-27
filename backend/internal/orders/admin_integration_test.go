@@ -3,6 +3,7 @@ package orders
 import (
 	"context"
 	"fmt"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/payments"
 	"testing"
 
 	"github.com/google/uuid"
@@ -49,7 +50,7 @@ func TestAdminListAndPricing(t *testing.T) {
 	}
 
 	// Fees: a bad value is refused, a good one changes the next quote at once.
-	before, err := f.svc.Quote(ctx, f.cart())
+	before, err := f.svc.Quote(ctx, uuid.Nil, f.cart())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +71,7 @@ func TestAdminListAndPricing(t *testing.T) {
 	if saved.FoodGSTBasisPoints != DefaultPricing().FoodGSTBasisPoints {
 		t.Fatalf("GST changed through admin settings: %d", saved.FoodGSTBasisPoints)
 	}
-	after, err := f.svc.Quote(ctx, f.cart())
+	after, err := f.svc.Quote(ctx, uuid.Nil, f.cart())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,8 +79,21 @@ func TestAdminListAndPricing(t *testing.T) {
 		t.Fatalf("platform fee %d -> %d, want 500 -> 900", before.Bill.PlatformFeePaise, after.Bill.PlatformFeePaise)
 	}
 
+	// Rain: the surge switch adds the fee to the next quote.
+	p.SurgeOn, p.SurgeReason = true, "rain"
+	if _, err := f.svc.SetPricing(ctx, p, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if q, _ := f.svc.Quote(ctx, uuid.Nil, f.cart()); q.Bill.SurgeFeePaise != 2000 || q.Bill.SurgeReason != "rain" {
+		t.Fatalf("surge: %+v", q.Bill)
+	}
+	p.SurgeOn = false
+	if _, err := f.svc.SetPricing(ctx, p, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+
 	// A new service instance (another server) reads the saved value.
-	other := NewService(f.svc.pool, f.cat, DefaultPricing(), f.svc.log)
+	other := NewService(f.svc.pool, f.cat, DefaultPricing(), payments.NewService(f.svc.pool, f.sim, nil, f.svc.log), f.svc.log)
 	if got := other.Pricing(ctx).PlatformFeePaise; got != 900 {
 		t.Fatalf("other instance sees %d", got)
 	}

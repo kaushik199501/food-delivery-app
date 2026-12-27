@@ -4,10 +4,13 @@ info:
   version: 0.1.0
   description: |
     Quotes, placement and the order lifecycle. Money is integer paise.
-    Status flow: placed -> accepted -> ready -> picked_up -> delivered, with exits
+    Status flow: [awaiting_payment ->] placed -> accepted -> ready -> picked_up -> delivered, with exits
     rejected (restaurant) and cancelled (customer before acceptance, or admin).
     Handover: the restaurant enters the rider's pickup OTP. Delivery: the rider
     enters the customer's delivery OTP.
+    Online orders start as awaiting_payment (hidden from the restaurant) until the
+    gateway confirms the payment; unpaid ones are cancelled after 15 minutes.
+    Payments, refunds, the wallet and reconciliation are served by this service too.
 servers:
   - url: http://localhost:8083
 security: [{ bearer: [] }]
@@ -19,7 +22,9 @@ paths:
       description: >-
         Refused with 422 not_serviceable (address outside our zones, another zone, or too far),
         409 zone_paused (message carries the reason) or 409 restaurant_closed (message says when it opens).
-        Placing an order applies the same checks.
+        Placing an order applies the same checks. A coupon that doesn't apply never fails the
+        quote: the bill is priced without it and `coupon` says why (with `gap_paise` for "add more").
+        Placing with such a coupon is refused with 409 coupon_invalid.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/Cart" } } }
@@ -49,6 +54,12 @@ paths:
         - { name: before, in: query, description: "placed_at of the last order seen", schema: { type: string, format: date-time } }
       responses:
         "200": { $ref: "#/components/responses/OrderList" }
+  /v1/offers:
+    get:
+      operationId: listOfferBadges
+      summary: Live public offers for restaurant cards (customer); cached a minute
+      responses:
+        "200": { description: Offers, content: { application/json: { schema: { $ref: "#/components/schemas/OfferBadges" } } } }
   /v1/orders/{id}:
     get:
       operationId: getOrder
@@ -60,10 +71,103 @@ paths:
   /v1/orders/{id}/cancel:
     post:
       operationId: cancelOrder
-      summary: Cancel before the restaurant accepts (customer)
+      summary: Cancel before the restaurant accepts (customer). A paid order is refunded to source or wallet.
       parameters: [{ $ref: "#/components/parameters/OrderID" }]
-      requestBody: { $ref: "#/components/requestBodies/Reason" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason: { type: string, maxLength: 200 }
+                refund_to: { type: string, enum: [source, wallet], description: "Default source (3-5 working days); wallet is instant" }
       responses: { "200": { $ref: "#/components/responses/Order" }, "409": { $ref: "#/components/responses/Error" } }
+  /v1/orders/{id}/pay:
+    post:
+      operationId: payOrder
+      summary: Open a payment for an order awaiting one (customer). Each call is a fresh attempt.
+      parameters: [{ $ref: "#/components/parameters/OrderID" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                return_url: { type: string, description: "App link the payment page returns to (allowed schemes only); status=captured|failed is added" }
+      responses:
+        "200":
+          description: Payment page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [checkout_url, expires_at]
+                properties:
+                  checkout_url: { type: string, description: "Absolute, or a path relative to this service" }
+                  expires_at: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/orders/{id}/pay-cash:
+    post:
+      operationId: payOrderCash
+      summary: Switch an order awaiting payment to cash on delivery (customer)
+      parameters: [{ $ref: "#/components/parameters/OrderID" }]
+      responses:
+        "200": { $ref: "#/components/responses/Order" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/orders/{id}/payment-check:
+    post:
+      operationId: checkOrderPayment
+      summary: Ask the gateway about this order's payment now and return the order (customer)
+      parameters: [{ $ref: "#/components/parameters/OrderID" }]
+      responses:
+        "200": { $ref: "#/components/responses/Order" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/wallet:
+    get:
+      operationId: getWallet
+      summary: Wallet balance and the last 30 lines of history (customer)
+      parameters:
+        - { name: before, in: query, description: "id of the last line seen", schema: { type: integer } }
+      responses:
+        "200": { description: Wallet, content: { application/json: { schema: { $ref: "#/components/schemas/Wallet" } } } }
+  /v1/payments/webhook/{provider}:
+    post:
+      operationId: paymentWebhook
+      summary: Gateway webhook (signed; no token)
+      security: []
+      parameters: [{ name: provider, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses:
+        "204": { description: Applied }
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/payments/sim/{id}:
+    get:
+      operationId: simCheckoutPage
+      summary: Test gateway's payment page (HTML; only with PAYMENTS_PROVIDER=sim)
+      security: []
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: Page, content: { text/html: { schema: { type: string } } } } }
+    post:
+      operationId: simCheckoutPay
+      summary: Pay or fail on the test page (form post); redirects to the app
+      security: []
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                method: { type: string, enum: [upi, card, netbanking, wallet_app] }
+                outcome: { type: string, enum: [pay, fail] }
+      responses: { "303": { description: Back to the app } }
   /v1/restaurants/{restaurantID}/orders/open:
     get:
       operationId: restaurantOpenOrders
@@ -160,12 +264,97 @@ paths:
       responses:
         "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/PricingSettings" } } } }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/admin/coupons:
+    get:
+      operationId: adminListCoupons
+      summary: Every coupon with its uses, newest first (admin)
+      responses:
+        "200":
+          description: Coupons
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [coupons]
+                properties: { coupons: { type: array, items: { $ref: "#/components/schemas/Coupon" } } }
+    post:
+      operationId: adminCreateCoupon
+      summary: Add a coupon (admin). 400 carries field errors.
+      requestBody: { $ref: "#/components/requestBodies/Coupon" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Coupon" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/admin/coupons/{couponID}:
+    put:
+      operationId: adminUpdateCoupon
+      summary: Change a coupon; the code itself never changes (admin)
+      parameters: [{ name: couponID, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { $ref: "#/components/requestBodies/Coupon" }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/Coupon" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/admin/payments:
+    get:
+      operationId: adminListPayments
+      summary: Payment attempts, newest first (admin)
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [created, captured, failed] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Payments
+          content:
+            application/json:
+              schema: { type: object, required: [payments], properties: { payments: { type: array, items: { $ref: "#/components/schemas/Payment" } } } }
+  /v1/admin/refunds:
+    get:
+      operationId: adminListRefunds
+      summary: Refunds, newest first (admin)
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, processed, failed] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Refunds
+          content:
+            application/json:
+              schema: { type: object, required: [refunds], properties: { refunds: { type: array, items: { $ref: "#/components/schemas/Refund" } } } }
+  /v1/admin/payments/recon:
+    get:
+      operationId: adminReconRuns
+      summary: The last 60 reconciled days (admin)
+      responses:
+        "200":
+          description: Runs
+          content:
+            application/json:
+              schema: { type: object, required: [runs], properties: { runs: { type: array, items: { $ref: "#/components/schemas/ReconRun" } } } }
+  /v1/admin/payments/recon/{day}:
+    parameters: [{ name: day, in: path, required: true, description: "YYYY-MM-DD, Kolkata", schema: { type: string, format: date } }]
+    get:
+      operationId: adminReconDay
+      summary: One day's reconciliation with its mismatches (admin)
+      responses:
+        "200": { description: Run, content: { application/json: { schema: { $ref: "#/components/schemas/ReconRun" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: adminReconRun
+      summary: Reconcile a day now (runs by itself every night after 02:00) (admin)
+      responses:
+        "200": { description: Run, content: { application/json: { schema: { $ref: "#/components/schemas/ReconRun" } } } }
+        "400": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
   parameters:
     OrderID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
   requestBodies:
+    Coupon:
+      required: true
+      content: { application/json: { schema: { $ref: "#/components/schemas/CouponInput" } } }
     Reason:
       required: true
       content:
@@ -207,8 +396,11 @@ components:
         error:
           type: object
           required: [code, message]
-          properties: { code: { type: string }, message: { type: string } }
-    OrderStatus: { type: string, enum: [placed, accepted, ready, picked_up, delivered, rejected, cancelled] }
+          properties:
+            code: { type: string }
+            message: { type: string }
+            fields: { type: object, additionalProperties: { type: string }, description: "Field name -> message, for forms" }
+    OrderStatus: { type: string, enum: [awaiting_payment, placed, accepted, ready, picked_up, delivered, rejected, cancelled] }
     Address:
       type: object
       required: [text, lat, lng]
@@ -230,13 +422,14 @@ components:
         lines: { type: array, minItems: 1, maxItems: 30, items: { $ref: "#/components/schemas/CartLine" } }
         address: { $ref: "#/components/schemas/Address" }
         tip_paise: { type: integer, minimum: 0, maximum: 50000 }
+        coupon_code: { type: string, maxLength: 40, description: "As typed; case and spaces don't matter" }
     PlaceRequest:
       allOf:
         - { $ref: "#/components/schemas/Cart" }
         - type: object
           required: [payment_method, idempotency_key]
           properties:
-            payment_method: { type: string, enum: [cod, online] }
+            payment_method: { type: string, enum: [cod, online, wallet] }
             delivery_note: { type: string, maxLength: 200 }
             idempotency_key: { type: string, minLength: 8, maxLength: 64 }
     Line:
@@ -253,24 +446,194 @@ components:
         addon_ids: { type: array, items: { type: string, format: uuid } }
     Bill:
       type: object
-      required: [items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, distance_m]
+      description: >-
+        total = items + delivery + platform + small_cart + surge + tax + tip - discount.
+        tax = food_tax (5% on food after a food discount) + 18% on fees.
+      required: [items_total_paise, delivery_fee_paise, platform_fee_paise, small_cart_fee_paise, small_cart_gap_paise, surge_fee_paise,
+        tax_paise, food_tax_paise, tip_paise, discount_paise, restaurant_discount_paise, total_paise, distance_m]
       properties:
         items_total_paise: { type: integer }
         delivery_fee_paise: { type: integer }
         platform_fee_paise: { type: integer }
+        small_cart_fee_paise: { type: integer }
+        small_cart_gap_paise: { type: integer, description: "Food to add to drop the small-cart fee (0 when none)" }
+        surge_fee_paise: { type: integer }
+        surge_reason: { $ref: "#/components/schemas/SurgeReason" }
         tax_paise: { type: integer }
+        food_tax_paise: { type: integer }
         tip_paise: { type: integer }
         discount_paise: { type: integer }
+        restaurant_discount_paise: { type: integer, description: "Part of the discount the restaurant pays for" }
+        coupon_code: { type: string }
         total_paise: { type: integer }
         distance_m: { type: integer }
+    SurgeReason: { type: string, enum: [rain, demand, late_night] }
+    WalletTxn:
+      type: object
+      required: [id, amount_paise, kind, note, balance_after_paise, at]
+      properties:
+        id: { type: integer }
+        amount_paise: { type: integer, description: "+ in, - out" }
+        kind: { type: string, enum: [refund, order_payment, adjustment] }
+        order_id: { type: string, format: uuid }
+        note: { type: string }
+        balance_after_paise: { type: integer }
+        at: { type: string, format: date-time }
+    Wallet:
+      type: object
+      required: [balance_paise, txns]
+      properties:
+        balance_paise: { type: integer }
+        txns: { type: array, items: { $ref: "#/components/schemas/WalletTxn" } }
+    Payment:
+      type: object
+      required: [id, order_id, amount_paise, provider, method, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        amount_paise: { type: integer }
+        provider: { type: string }
+        provider_payment_id: { type: string }
+        method: { type: string, enum: ["", upi, card, netbanking, wallet_app] }
+        status: { type: string, enum: [created, captured, failed] }
+        failure_reason: { type: string }
+        created_at: { type: string, format: date-time }
+        captured_at: { type: string, format: date-time }
+    Refund:
+      type: object
+      required: [id, order_id, amount_paise, destination, status, reason, attempts, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        amount_paise: { type: integer }
+        destination: { type: string, enum: [source, wallet] }
+        status: { type: string, enum: [pending, processed, failed] }
+        reason: { type: string }
+        attempts: { type: integer }
+        last_error: { type: string }
+        created_at: { type: string, format: date-time }
+        processed_at: { type: string, format: date-time }
+    ReconItem:
+      type: object
+      required: [kind, provider_payment_id]
+      properties:
+        kind: { type: string, enum: [missing_at_gateway, missing_here, amount_differs] }
+        provider_payment_id: { type: string }
+        order_id: { type: string, format: uuid }
+        ours_paise: { type: integer }
+        theirs_paise: { type: integer }
+    ReconRun:
+      type: object
+      required: [day, ran_at, ours_count, ours_paise, theirs_count, theirs_paise, matched, mismatches]
+      properties:
+        day: { type: string, format: date }
+        ran_at: { type: string, format: date-time }
+        ours_count: { type: integer }
+        ours_paise: { type: integer }
+        theirs_count: { type: integer }
+        theirs_paise: { type: integer }
+        matched: { type: integer }
+        mismatches: { type: integer }
+        items: { type: array, items: { $ref: "#/components/schemas/ReconItem" } }
+    CouponKind: { type: string, enum: [percent, flat, free_delivery] }
+    CouponProblem: { type: string, enum: [not_found, expired, other_restaurant, min_order, used_up, sold_out, first_order] }
+    CouponResult:
+      type: object
+      required: [code, applied]
+      properties:
+        code: { type: string }
+        applied: { type: boolean }
+        problem: { $ref: "#/components/schemas/CouponProblem" }
+        message: { type: string }
+        gap_paise: { type: integer }
+    Offer:
+      type: object
+      required: [code, title, description, kind, value, max_discount_paise, min_order_paise, restaurant_only, usable, savings_paise]
+      properties:
+        code: { type: string }
+        title: { type: string }
+        description: { type: string }
+        kind: { $ref: "#/components/schemas/CouponKind" }
+        value: { type: integer, description: "Basis points for percent (1000 = 10%), paise for flat" }
+        max_discount_paise: { type: integer, description: "0 = no cap" }
+        min_order_paise: { type: integer }
+        restaurant_only: { type: boolean }
+        ends_at: { type: string, format: date-time }
+        usable: { type: boolean }
+        gap_paise: { type: integer, description: "When not usable: food to add" }
+        savings_paise: { type: integer }
+    OfferBadge:
+      type: object
+      required: [code, title, kind, value, max_discount_paise, min_order_paise]
+      properties:
+        code: { type: string }
+        title: { type: string }
+        kind: { $ref: "#/components/schemas/CouponKind" }
+        value: { type: integer }
+        max_discount_paise: { type: integer }
+        min_order_paise: { type: integer }
+    OfferBadges:
+      type: object
+      required: [everywhere, by_restaurant]
+      properties:
+        everywhere: { type: array, items: { $ref: "#/components/schemas/OfferBadge" } }
+        by_restaurant: { type: object, additionalProperties: { $ref: "#/components/schemas/OfferBadge" }, description: "Best offer per restaurant id" }
+    CouponInput:
+      type: object
+      required: [code, title, kind, funded_by]
+      properties:
+        code: { type: string, description: "3-20 letters or digits; upper-cased. Ignored on update." }
+        title: { type: string, minLength: 3, maxLength: 60 }
+        description: { type: string, maxLength: 200 }
+        kind: { $ref: "#/components/schemas/CouponKind" }
+        value: { type: integer, description: "percent: 100-10000 basis points; flat: 100-50000 paise; free_delivery: 0" }
+        max_discount_paise: { type: integer, description: "0 = no cap" }
+        min_order_paise: { type: integer }
+        funded_by: { type: string, enum: [platform, restaurant] }
+        restaurant_id: { type: [string, "null"], format: uuid, description: "Required when the restaurant pays; null = every restaurant" }
+        per_user_limit: { type: integer, minimum: 1, maximum: 100 }
+        total_limit: { type: [integer, "null"], minimum: 1 }
+        first_order_only: { type: boolean }
+        is_public: { type: boolean, description: "Listed in the cart; otherwise works only when typed" }
+        starts_at: { type: [string, "null"], format: date-time }
+        ends_at: { type: [string, "null"], format: date-time }
+        is_active: { type: boolean }
+    Coupon:
+      type: object
+      required: [id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit,
+        total_limit, first_order_only, is_public, starts_at, ends_at, is_active, uses, discount_given_paise, live_now]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        title: { type: string }
+        description: { type: string }
+        kind: { $ref: "#/components/schemas/CouponKind" }
+        value: { type: integer }
+        max_discount_paise: { type: integer }
+        min_order_paise: { type: integer }
+        funded_by: { type: string, enum: [platform, restaurant] }
+        restaurant_id: { type: [string, "null"], format: uuid }
+        per_user_limit: { type: integer }
+        total_limit: { type: [integer, "null"] }
+        first_order_only: { type: boolean }
+        is_public: { type: boolean }
+        starts_at: { type: [string, "null"], format: date-time }
+        ends_at: { type: [string, "null"], format: date-time }
+        is_active: { type: boolean }
+        uses: { type: integer, description: "Orders that used it, not counting cancelled or rejected" }
+        discount_given_paise: { type: integer }
+        live_now: { type: boolean }
     Quote:
       type: object
-      required: [restaurant_name, lines, bill, eta_minutes]
+      required: [restaurant_name, lines, bill, eta_minutes, offers, wallet_balance_paise]
       properties:
         restaurant_name: { type: string }
         lines: { type: array, items: { $ref: "#/components/schemas/Line" } }
         bill: { $ref: "#/components/schemas/Bill" }
         eta_minutes: { type: integer }
+        coupon: { $ref: "#/components/schemas/CouponResult" }
+        wallet_balance_paise: { type: integer, description: "Offer 'pay from wallet' when it covers the total" }
+        offers: { type: array, items: { $ref: "#/components/schemas/Offer" } }
     StatusEvent:
       type: object
       required: [status, by, at]
@@ -293,8 +656,10 @@ components:
         restaurant_lng: { type: number }
         items: { type: array, items: { $ref: "#/components/schemas/Line" } }
         bill: { $ref: "#/components/schemas/Bill" }
-        payment_method: { type: string, enum: [cod, online] }
+        payment_method: { type: string, enum: [cod, online, wallet] }
         payment_status: { type: string, enum: [pending, paid, refunded] }
+        payment_expires_at: { type: string, format: date-time, description: "awaiting_payment: pay by then" }
+        refund_to: { type: string, enum: [source, wallet] }
         delivery_address: { type: string }
         delivery_lat: { type: number }
         delivery_lng: { type: number }
@@ -322,3 +687,8 @@ components:
         max_delivery_paise: { type: integer, format: int64, description: "Cap on the delivery fee" }
         platform_fee_paise: { type: integer, format: int64, description: "Flat fee per order" }
         max_delivery_distance_m: { type: integer, description: "Farthest delivery, restaurant to customer" }
+        small_cart_below_paise: { type: integer, format: int64, description: "Item totals below this pay the small-cart fee" }
+        small_cart_fee_paise: { type: integer, format: int64 }
+        surge_on: { type: boolean, description: "Rain or rush: add surge_fee_paise to every order" }
+        surge_fee_paise: { type: integer, format: int64 }
+        surge_reason: { $ref: "#/components/schemas/SurgeReason" }

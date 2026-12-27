@@ -396,3 +396,61 @@ VALUES (@id, @group_id, @name, @price_paise, @is_veg, @is_available, @sort_order
 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, price_paise = EXCLUDED.price_paise,
     is_veg = EXCLUDED.is_veg, is_available = EXCLUDED.is_available, sort_order = EXCLUDED.sort_order
 WHERE catalog.addons.group_id = EXCLUDED.group_id;
+
+-- ---------- Search and discovery (#20) ----------
+
+-- name: SearchDishes :many
+-- Dishes at the restaurants given (the customer's nearby list) whose words
+-- start with what was typed (@words, a prefix tsquery such as "biry:*"), that
+-- contain it, or, for 5+ letters, that are a near spelling ("biriyani").
+-- Bounded by restaurant_id; menu_items_search and menu_items_name_trgm help.
+SELECT i.id, i.restaurant_id, i.name, i.description, i.price_paise, i.is_veg, i.image_url, i.is_available,
+       (EXISTS (SELECT 1 FROM catalog.menu_variants v WHERE v.item_id = i.id)
+        OR EXISTS (SELECT 1 FROM catalog.addon_groups g WHERE g.item_id = i.id))::bool AS has_options,
+       (ts_rank(i.search, to_tsquery('simple', @words::text))
+        + word_similarity(@query::text, i.name))::float8 AS score
+FROM catalog.menu_items i
+WHERE i.restaurant_id = ANY(@restaurant_ids::uuid[])
+  AND (i.search @@ to_tsquery('simple', @words::text)
+       OR i.name ILIKE '%' || @query::text || '%'
+       OR (char_length(@query::text) >= 5 AND word_similarity(@query::text, i.name) >= 0.45))
+ORDER BY score DESC, i.name
+LIMIT @max_results::int;
+
+-- name: ListBanners :many
+SELECT id, title, subtitle, image_url, target_kind, target, starts_at, ends_at, is_active, sort_order, created_at
+FROM catalog.banners
+ORDER BY sort_order, created_at;
+
+-- name: ListLiveBanners :many
+-- Active banners; the date window is checked per request so the list can be cached.
+SELECT id, title, subtitle, image_url, target_kind, target, starts_at, ends_at
+FROM catalog.banners
+WHERE is_active
+ORDER BY sort_order, created_at;
+
+-- name: CreateBanner :one
+INSERT INTO catalog.banners (title, subtitle, target_kind, target, starts_at, ends_at, is_active, sort_order)
+VALUES (@title, @subtitle, @target_kind, @target, sqlc.narg('starts_at'), sqlc.narg('ends_at'), @is_active,
+        (SELECT coalesce(max(sort_order), 0) + 1 FROM catalog.banners))
+RETURNING id;
+
+-- name: UpdateBanner :execrows
+UPDATE catalog.banners
+SET title = @title, subtitle = @subtitle, target_kind = @target_kind, target = @target,
+    starts_at = sqlc.narg('starts_at'), ends_at = sqlc.narg('ends_at'), is_active = @is_active
+WHERE id = @id;
+
+-- name: DeleteBanner :one
+DELETE FROM catalog.banners WHERE id = @id RETURNING image_url;
+
+-- name: GetBannerImage :one
+SELECT image_url FROM catalog.banners WHERE id = @id;
+
+-- name: SetBannerImage :execrows
+UPDATE catalog.banners SET image_url = @image_url WHERE id = @id;
+
+-- name: OrderBanners :execrows
+UPDATE catalog.banners b SET sort_order = o.n
+FROM unnest(@ids::uuid[]) WITH ORDINALITY AS o(id, n)
+WHERE b.id = o.id;

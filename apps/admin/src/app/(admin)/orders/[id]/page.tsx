@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { ErrorNote, Pill, rupees, when } from "@/components/ui";
+import { payLabel } from "@/lib/payments";
 
 export default function OrderShow() {
   const { id } = useParams<{ id: string }>();
@@ -19,10 +20,14 @@ export default function OrderShow() {
     ["Items", b.items_total_paise],
     ["Delivery fee", b.delivery_fee_paise],
     ["Platform fee", b.platform_fee_paise],
-    ["Taxes", b.tax_paise],
-    ["Tip", b.tip_paise],
   ];
-  if (b.discount_paise) lines.push(["Discount", -b.discount_paise]);
+  if (b.surge_fee_paise) lines.push([`Surge fee (${b.surge_reason?.replace("_", " ") ?? "surge"})`, b.surge_fee_paise]);
+  if (b.small_cart_fee_paise) lines.push(["Small-cart fee", b.small_cart_fee_paise]);
+  lines.push([`Taxes (food ${rupees(b.food_tax_paise)}, fees ${rupees(b.tax_paise - b.food_tax_paise)})`, b.tax_paise], ["Tip", b.tip_paise]);
+  if (b.discount_paise) {
+    const who = b.restaurant_discount_paise ? ` · restaurant pays ${rupees(b.restaurant_discount_paise)}` : "";
+    lines.push([`Discount ${b.coupon_code ?? ""}${who}`, -b.discount_paise]);
+  }
 
   return (
     <>
@@ -76,7 +81,8 @@ export default function OrderShow() {
             </tbody>
           </table>
           <p className="muted">
-            {o.payment_method === "cod" ? "Cash on delivery" : "Paid online"} · payment {o.payment_status}
+            {payLabel(o)}
+            {o.status === "awaiting_payment" && o.payment_expires_at ? ` · cancelled at ${when(o.payment_expires_at)} if still unpaid` : ""}
           </p>
         </section>
         <section className="panel">

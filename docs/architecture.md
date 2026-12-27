@@ -125,6 +125,97 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   (`MEDIA_S3_BUCKET`, `MEDIA_BASE_URL`, objects marked `immutable`). Dev: `MEDIA_DIR`, served by
   catalog at `/media/`. Customer and dashboard lists load photos lazily.
 
+### Search and discovery (#20)
+
+- Everything starts from one **candidate set**: restaurants within the radius (and the customer's
+  zone), at most 200, with open state and ETA, in a fixed 3–4 queries
+  (`internal/catalog/discovery.go`). Filters (`min_rating`, `max_eta`, `max_cost_paise`, `veg`,
+  `cuisine`, `collection`) and sorting run in memory on that set, so a new filter never adds a
+  query. Open restaurants always come first. The default sort, "relevance", is the rating pulled
+  towards 3.8 when few people rated (as if 20 more people gave 3.8) minus 0.1 per km.
+- **Dish search** (`GET /v1/search`): `menu_items.search` is a generated `tsvector` (simple config,
+  so English, Bengali and Hindi words all work) with a GIN index, plus a trigram index on the name.
+  A dish matches when a word starts with what was typed (`biry` → "biry:*"), contains it, or, for 5+
+  letters, is a near spelling (`word_similarity ≥ 0.45`: "biriyani" finds Biryani but "roll" doesn't
+  find Rosogolla). The typed text is reduced to letters, marks and digits before it reaches
+  `to_tsquery`. Results are grouped by restaurant (up to 5 dishes each), orderable first.
+- **Home feed** (`GET /v1/home`): live banners, cuisine chips with counts, and collections
+  (`top_rated`, `fast`, `pure_veg`, `budget`; each is a named filter, hidden below 2 restaurants).
+  Banners live in `catalog.banners` (admin-managed, optional dates, a tap opens a restaurant, a
+  collection, a cuisine or a search). The active list is cached for a minute and dropped on every
+  admin edit; the date window and "restaurant delivers here" are checked per request. Banner
+  pictures use the dish photo store (1200 px JPEG).
+- Cuisines are stored lower case (sign-up form lowercases them; migration 000011 fixed old rows).
+- Recent searches stay on the phone (SecureStore), never on the server.
+
+### Cart pricing and coupons (#21)
+
+- **Bill** (`orders.Pricing.Compute`): items + delivery (distance, capped) + platform fee +
+  small-cart fee (food under `small_cart_below_paise`; the bill says how much more food drops it) +
+  surge fee (an admin switch with a reason: rain, demand, late night) + GST + tip − discount.
+  GST is 5% on food after any food discount and 18% on what is actually charged in fees, so a
+  free-delivery coupon also takes the GST on delivery off. All fee rules are admin settings
+  (`orders.settings` "pricing"); a PUT merges into what is saved, so the surge panel can save just
+  its three fields.
+- **Coupons** (`orders.coupons`, `internal/orders/coupons.go`): percent (with an optional cap),
+  flat, or free delivery; paid by the platform or by one restaurant; minimum food total; uses per
+  customer and in all; first order only; optional dates; public (listed in the cart) or private
+  (works only when typed). Codes are upper case and never change once made.
+- A coupon that doesn't apply never fails a quote: the bill is priced without it and `coupon`
+  says why (`not_found`, `expired`, `other_restaurant`, `min_order` with the gap, `used_up`,
+  `sold_out`, `first_order`). The quote also lists the public offers for this cart, usable ones by
+  saving and then the ones a little more food unlocks, in one query for all their use counts.
+- Placing re-checks the coupon inside the order transaction with the coupon row locked
+  (`SELECT … FOR UPDATE`), so two orders can't both take the last use, and writes
+  `orders.coupon_redemptions`. Uses count only orders that weren't cancelled or rejected, so a
+  cancelled order gives the use back without deleting anything.
+- The order stores the split (`restaurant_discount_paise` = the part the restaurant pays) and the
+  ledger books it: the restaurant's share and the commission are worked out on food minus the
+  restaurant-funded discount, and only the platform's part goes to the discounts expense account.
+- `GET /v1/offers` (customer token) gives every live public offer for restaurant cards (best one
+  per restaurant plus the ones good everywhere), cached a minute in the service and dropped on
+  every admin edit. The app's **Offers** chip filters the loaded list on the phone with it.
+
+### Payments, refunds and the wallet (#22)
+
+- **Gateway behind an interface** (`internal/payments/provider.go`: create order, look up, refund,
+  list captured for a day, parse a signed webhook). The only one built is `sim`, a test gateway
+  with its own tables and checkout page (`/v1/payments/sim/{id}`: UPI, card, net banking, wallet
+  apps, plus a "make this payment fail" button). A real gateway (Razorpay, Cashfree…) is one more
+  file that implements the interface; nothing else changes. Production refuses `sim` unless
+  `PAYMENTS_ALLOW_SIM=1`.
+- **Pay after placing.** An online order is saved as `awaiting_payment` (restaurants can't see
+  it) with `payment_expires_at` 15 minutes ahead and no outbox event. `POST /v1/orders/{id}/pay`
+  opens a fresh attempt (`payments.payments`, one row per attempt) and returns the checkout URL;
+  the app opens it in an in-app browser and, when it closes, calls `/payment-check`, which asks
+  the gateway directly in case the webhook is late. The customer can also switch to cash
+  (`/pay-cash`) or cancel. A job every 20 s looks up and then cancels unpaid orders past expiry.
+- **Webhook** `POST /v1/payments/webhook/{provider}` (no token; HMAC signature, 401 if wrong).
+  Capture locks the attempt row and, in the same transaction, moves the order to `placed`
+  (`placed_at` = now, so the restaurant's clock starts at payment) and writes the outbox
+  `order.placed` event. Replays are no-ops. Money that arrives for an order that is no longer
+  waiting (expired or already paid by another attempt) is refunded to source automatically.
+- **Refunds** (`payments.refunds`, one per order): cancelling a paid order refunds it in the same
+  transaction as the status change. The customer picks the destination: **wallet** (credited at
+  once) or **source** (row stays `pending`; a worker sends it to the gateway every 30 s or right
+  after commit, backing off, and marks it `failed` after 10 tries for a person to look at).
+  Wallet-paid orders always go back to the wallet.
+- **Wallet** (`payments.wallets` + `wallet_txns`, balance and history in paise): the row is locked
+  for every change, `balance_after` is stored per line, and a refund or order payment can be
+  written only once per order (unique index). Paying with the wallet happens inside the order
+  transaction (409 `wallet_low` if it doesn't cover the total); the quote returns
+  `wallet_balance_paise` so the cart offers it only when it does.
+- **Daily reconciliation** (`payments.recon_runs`, `recon_items`): after 02:00 Kolkata time one
+  instance (advisory lock) compares yesterday's captured payments with the gateway's list by
+  payment id and records `missing_at_gateway`, `missing_here` and `amount_differs`. Admins see it
+  under **Payments → Daily check** and can re-run any day.
+- **Ledger:** wallet payments book `Dr customer wallet` instead of the gateway; refunds credit
+  the gateway or the customer's wallet (`customer:{id}:wallet`, a liability).
+- Settings: `PAYMENTS_PROVIDER` (default `sim`), `PAYMENTS_WEBHOOK_SECRET` (required in
+  production), `PAYMENTS_PUBLIC_URL` (base of checkout links; empty = paths the app resolves
+  against the orders URL), `PAYMENTS_RETURN_SCHEMES` (app link schemes the payment page may send
+  the customer back to; default `fdcustomer,exp,exps`), `PAYMENTS_ALLOW_SIM`.
+
 ### Running it all (#14)
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`
@@ -196,11 +287,13 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
 - The app sends item IDs and quantities only. The order service asks catalog for live
   prices over `POST /internal/v1/price-check` and prices the cart itself (`orders.Pricing`:
   delivery fee by distance with a cap, platform fee, 5% GST on food under section 9(5),
-  18% on fees, tip). Fees move to admin settings in #21.
+  18% on fees, tip, small-cart and surge fees, coupons). Fee rules are admin settings; see
+  "Cart pricing and coupons (#21)" above.
 - Placing is idempotent: the app sends an `idempotency_key`; a retry returns the same order.
 - Status flow and who may move it are one table in `internal/orders/states.go`
-  (placed, accepted, ready, picked_up, delivered; exits rejected and cancelled). Customers can
-  cancel only before the restaurant accepts.
+  ([awaiting_payment,] placed, accepted, ready, picked_up, delivered; exits rejected and
+  cancelled). Customers can cancel only before the restaurant accepts; see "Payments" above for
+  `awaiting_payment`.
 - Two 4-digit OTPs per order: the rider shows the pickup OTP to the restaurant at handover,
   and the customer gives the delivery OTP to the rider at the door. Each party's view of
   an order leaves out what it shouldn't see (restaurants never get the address).
@@ -269,10 +362,10 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
 
   | Event | Entry | Postings |
   |---|---|---|
-  | `placed`, online and paid | `payment_captured` | Dr gateway, Cr customer prepaid (total) |
-  | `delivered` | `order_delivered` | Dr customer prepaid (online) or rider cash (COD) for the total, Dr discounts; Cr restaurant payable (items minus commission and its GST), commission, GST collected (order GST + GST on commission), delivery fees, platform fees, rider payable (tip) |
+  | `placed`, online or wallet, paid | `payment_captured` | Dr gateway (online) or customer wallet (wallet), Cr customer prepaid (total) |
+  | `delivered` | `order_delivered` | Dr customer prepaid (online) or rider cash (COD) for the total, Dr discounts (the platform-funded part); Cr restaurant payable (food less the restaurant-funded discount, minus commission and its GST), commission, GST collected (order GST + GST on commission), delivery fees (+ surge), platform fees (+ small-cart fee), rider payable (tip) |
   | `delivered` | `rider_payout` | Dr rider payouts, Cr rider payable (trip pay from dispatch's internal `GET /internal/v1/trips/{id}`) |
-  | `cancelled`/`rejected`, refunded | `refund` | Dr customer prepaid, Cr gateway |
+  | `cancelled`/`rejected`, refunded | `refund` | Dr customer prepaid, Cr gateway (refund to source) or customer wallet (refund to wallet, or a wallet-paid order) |
 
 - Commission: 20% of items plus 18% GST on it (`ledger.Rules`; per-restaurant contracts in #18).
   The order event carries the full bill so the ledger never calls orders.

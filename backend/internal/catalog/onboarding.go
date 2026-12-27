@@ -359,7 +359,7 @@ func clean(in ApplicationInput) (ApplicationInput, FieldErrors) {
 	seen := map[string]bool{}
 	cs := []string{}
 	for _, c := range in.Cuisines {
-		c = strings.TrimSpace(c)
+		c = strings.ToLower(strings.TrimSpace(c)) // one spelling for chips, filters and search
 		if c == "" || seen[strings.ToLower(c)] {
 			continue
 		}

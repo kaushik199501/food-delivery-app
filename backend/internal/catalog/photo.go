@@ -17,14 +17,18 @@ import (
 // location or camera data hidden in the original file.
 const (
 	MaxPhotoUpload = 10 << 20
-	photoMaxSide   = 800
+	photoMaxSide   = 800        // dish photos
+	bannerMaxSide  = 1200       // home banners are wide
 	maxPixels      = 40_000_000 // refuse decompression bombs before decoding
 )
 
 var errBadPhoto = errors.New("catalog: not a usable photo")
 
-// shrinkPhoto turns an uploaded JPEG, PNG or WebP into a small JPEG.
-func shrinkPhoto(data []byte) ([]byte, error) {
+// shrinkPhoto turns an uploaded JPEG, PNG or WebP into a dish-sized JPEG.
+func shrinkPhoto(data []byte) ([]byte, error) { return shrinkTo(data, photoMaxSide) }
+
+// shrinkTo re-encodes an image as JPEG with at most maxSide px on the long side.
+func shrinkTo(data []byte, maxSide int) ([]byte, error) {
 	switch http.DetectContentType(data) {
 	case "image/jpeg", "image/png", "image/webp":
 	default:
@@ -39,11 +43,11 @@ func shrinkPhoto(data []byte) ([]byte, error) {
 		return nil, errBadPhoto
 	}
 	w, h := cfg.Width, cfg.Height
-	if w > photoMaxSide || h > photoMaxSide {
+	if w > maxSide || h > maxSide {
 		if w >= h {
-			h, w = h*photoMaxSide/w, photoMaxSide
+			h, w = h*maxSide/w, maxSide
 		} else {
-			w, h = w*photoMaxSide/h, photoMaxSide
+			w, h = w*maxSide/h, maxSide
 		}
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))

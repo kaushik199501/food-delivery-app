@@ -2,7 +2,7 @@
 
 Everything runs on your computer with Docker. Phones (customer and rider apps) talk to it over
 your Wi-Fi. Outside services that aren't signed up yet are simulated: SMS codes are printed
-in the log instead of sent, payments are cash on delivery, maps use straight-line distance.
+in the log instead of sent, online payments go through a test payment page (no real money), maps use straight-line distance.
 
 ## 1. Start it (about 3 minutes the first time)
 
@@ -106,6 +106,29 @@ the rider app on another. Admin on a second browser tab.
     **+ Add dish**: name, veg or non-veg, spice, allergens, "only at certain times", two sizes and
     an "Extras" group. Save, open **Edit** and add a photo. The customer app shows it straight away
     (pull to refresh).
+13. **Finding food.** On the customer home screen swipe the banners, tap a cuisine chip, open
+    "Top rated near you" with **See all**, and try the filter chips (Rating 4.0+, Fast delivery,
+    Pure veg, Sort). Tap the search box and type `biriyani` (misspelt on purpose) or `chingri`:
+    dishes come up grouped by restaurant, and tapping one opens the menu at that dish. Your recent
+    searches are listed next time. In admin **Home banners** add a banner that opens Thakurbari
+    Kitchen with a picture: it shows in the app within a minute.
+14. **Offers and the bill.** Restaurant cards show their best offer (🏷), and the **Offers** chip
+    lists only restaurants with their own. In Thakurbari Kitchen add one plate (under ₹149): the
+    bill shows a small-cart fee with "add ₹… more to skip this fee". Add more food; the cart says
+    "Save ₹… with THAKUR20". Tap **Apply**: the discount and "You're saving ₹…" appear, and GST
+    drops with it. **See all offers** lists the rest, with "add ₹… more to unlock" on the ones the
+    cart can't use yet, and a box for typed codes. In admin **Settings** switch the **Surge fee**
+    on with "Rain": the next bill has a "Rain fee" line. Switch it off again. In admin **Coupons**
+    make a private code and type it in the cart. After the order, the restaurant's card says
+    "Your offer THAKUR20: ₹… off", and admin **Orders** shows who paid for the discount.
+15. **Paying online.** In the cart leave **UPI, cards, net banking** selected and tap **Pay ₹…**.
+    The test payment page opens: pick UPI and tap **Pay**. Back in the app the order is waiting for
+    the restaurant as usual. Order again and tap **Make this payment fail**: the order screen says
+    no money was taken, counts down the 15 minutes left, and offers **Pay ₹… now** and **Pay cash
+    on delivery instead**. Pay, then cancel before the restaurant accepts and choose **Wallet
+    (instant)**: the money is in **Your orders → Wallet** at once, and the next cart offers
+    **Wallet (₹…)** as a way to pay. In admin **Payments** see each attempt, the refund, and under
+    **Daily check** tap **Check this day now** for today: every payment matches the gateway.
 
 ## When something goes wrong
 

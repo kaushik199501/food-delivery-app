@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -40,6 +42,8 @@ func NewHandler(svc *Service, v *auth.Verifier, log *slog.Logger) *Handler {
 // need the restaurant's owner or staff (or an admin).
 func (h *Handler) Routes(r chi.Router) {
 	r.Get("/v1/restaurants", h.listNearby)
+	r.Get("/v1/home", h.home)
+	r.Get("/v1/search", h.search)
 	r.Get("/v1/restaurants/{id}", h.restaurantPage)
 	r.Get("/v1/serviceability", h.serviceability)
 	r.Group(func(r chi.Router) {
@@ -236,7 +240,114 @@ func parseNearby(r *http.Request) (NearbyParams, string) {
 	if len(p.Query) > maxQueryLen {
 		return NearbyParams{}, "q is too long"
 	}
+	f, msg := parseFilters(q)
+	if msg != "" {
+		return NearbyParams{}, msg
+	}
+	p.Filters = f
 	return p, ""
+}
+
+// parseFilters reads the list filters: min_rating, max_eta, max_cost_paise,
+// veg, cuisine, sort, or collection (a named set of the others).
+func parseFilters(q url.Values) (Filters, string) {
+	var f Filters
+	if c := q.Get("collection"); c != "" {
+		cf, ok := CollectionFilters(c)
+		if !ok {
+			return f, "unknown collection"
+		}
+		f = cf
+	}
+	if v := q.Get("min_rating"); v != "" {
+		r, err := strconv.ParseFloat(v, 64)
+		if err != nil || r < 0 || r > 5 {
+			return f, "min_rating must be between 0 and 5"
+		}
+		f.MinRating = r
+	}
+	if v := q.Get("max_eta"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 5 || n > 180 {
+			return f, "max_eta must be between 5 and 180 minutes"
+		}
+		f.MaxETA = n
+	}
+	if v := q.Get("max_cost_paise"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 100 || n > 10_000_00 {
+			return f, "max_cost_paise must be between 100 and 1000000"
+		}
+		f.MaxCostPaise = n
+	}
+	if v := q.Get("veg"); v != "" {
+		f.PureVeg = v == "1" || v == "true"
+	}
+	if v := strings.ToLower(strings.TrimSpace(q.Get("cuisine"))); v != "" {
+		if len(v) > 40 {
+			return f, "cuisine is too long"
+		}
+		f.Cuisine = v
+	}
+	if v := q.Get("sort"); v != "" {
+		if !slices.Contains(SortOrders, v) {
+			return f, "sort must be one of " + strings.Join(SortOrders, ", ")
+		}
+		f.Sort = v
+	}
+	return f, ""
+}
+
+// latLng reads the required lat and lng query parameters.
+func latLng(q url.Values) (float64, float64, string) {
+	lat, err := strconv.ParseFloat(q.Get("lat"), 64)
+	if err != nil || lat < -90 || lat > 90 {
+		return 0, 0, "lat must be a number between -90 and 90"
+	}
+	lng, err := strconv.ParseFloat(q.Get("lng"), 64)
+	if err != nil || lng < -180 || lng > 180 {
+		return 0, 0, "lng must be a number between -180 and 180"
+	}
+	return lat, lng, ""
+}
+
+func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
+	lat, lng, msg := latLng(r.URL.Query())
+	if msg != "" {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", msg)
+		return
+	}
+	feed, err := h.svc.Home(r.Context(), lat, lng)
+	if err != nil {
+		h.log.Error("catalog: home", "err", err)
+		httpx.Fail(w, http.StatusInternalServerError, "internal", "could not load the home feed")
+		return
+	}
+	httpx.JSON(w, http.StatusOK, feed)
+}
+
+func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	lat, lng, msg := latLng(q)
+	query := strings.Join(strings.Fields(q.Get("q")), " ")
+	switch {
+	case msg != "":
+	case len([]rune(query)) < 2:
+		msg = "q needs at least 2 letters"
+	case len(query) > maxQueryLen:
+		msg = "q is too long"
+	}
+	if msg != "" {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", msg)
+		return
+	}
+	res, err := h.svc.Search(r.Context(), lat, lng, query)
+	if err != nil {
+		h.log.Error("catalog: search", "err", err)
+		httpx.Fail(w, http.StatusInternalServerError, "internal", "could not search")
+		return
+	}
+	httpx.JSON(w, http.StatusOK, res)
 }
 
 // ---------- Serviceability, hours and zones (#17) ----------

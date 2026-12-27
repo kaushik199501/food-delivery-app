@@ -16,6 +16,7 @@ import (
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog/catalogdb"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/orders/ordersdb"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/config"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
 )
@@ -40,10 +41,18 @@ func run(ctx context.Context) error {
 
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		n, err := Seed(ctx, catalogdb.New(tx))
-		if err == nil {
-			fmt.Printf("seeded %d restaurants\n", n)
+		if err != nil {
+			return err
 		}
-		return err
+		var thakurbari uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT id FROM catalog.restaurants WHERE slug = 'park-street-thakurbari'`).Scan(&thakurbari); err != nil {
+			return err
+		}
+		if err := SeedCoupons(ctx, ordersdb.New(tx), thakurbari); err != nil {
+			return err
+		}
+		fmt.Printf("seeded %d restaurants\n", n)
+		return nil
 	})
 }
 
@@ -89,6 +98,9 @@ func Seed(ctx context.Context, q *catalogdb.Queries) (int, error) {
 		}
 	}
 	if err := seedServiceability(ctx, q); err != nil {
+		return 0, err
+	}
+	if err := seedBanners(ctx, q); err != nil {
 		return 0, err
 	}
 	return len(restaurants), nil
@@ -147,6 +159,51 @@ func seedMenuDepth(ctx context.Context, q *catalogdb.Queries, rid uuid.UUID, slu
 		}
 		if err := catalog.ReplaceDish(ctx, q, rid, it.ID, in); err != nil {
 			return fmt.Errorf("%s: %w", it.Name, err)
+		}
+	}
+	return nil
+}
+
+// seedBanners adds two home banners, only when there are none, so an admin's
+// own banners are never touched.
+func seedBanners(ctx context.Context, q *catalogdb.Queries) error {
+	have, err := q.ListBanners(ctx)
+	if err != nil || len(have) > 0 {
+		return err
+	}
+	for _, b := range []catalogdb.CreateBannerParams{
+		{Title: "Hungry? Fast picks", Subtitle: "Hot food at your door in 30 minutes", TargetKind: "collection", Target: "fast", IsActive: true},
+		{Title: "Biryani o'clock", Subtitle: "Kolkata biryani with the aloo, from the best handis", TargetKind: "cuisine", Target: "biryani", IsActive: true},
+	} {
+		if _, err := q.CreateBanner(ctx, b); err != nil {
+			return fmt.Errorf("banner %q: %w", b.Title, err)
+		}
+	}
+	return nil
+}
+
+// SeedCoupons adds three demo coupons, only when there are none, so an
+// admin's own coupons are never touched.
+func SeedCoupons(ctx context.Context, q *ordersdb.Queries, thakurbari uuid.UUID) error {
+	have, err := q.ListCoupons(ctx)
+	if err != nil || len(have) > 0 {
+		return err
+	}
+	for _, c := range []ordersdb.CreateCouponParams{
+		{Code: "WELCOME", Title: "Free delivery on your first order", Description: "For new customers, any restaurant",
+			Kind: "free_delivery", FundedBy: "platform", FirstOrderOnly: true},
+		{Code: "FEAST100", Title: "₹100 off on ₹499 and above", Description: "Any restaurant, twice per customer",
+			Kind: "flat", Value: 10000, MinOrderPaise: 49900, FundedBy: "platform", PerUserLimit: 2},
+		{Code: "THAKUR20", Title: "20% off up to ₹120", Description: "Thakurbari Kitchen's own offer on ₹299 and above",
+			Kind: "percent", Value: 2000, MaxDiscountPaise: 12000, MinOrderPaise: 29900, FundedBy: "restaurant",
+			RestaurantID: uuid.NullUUID{UUID: thakurbari, Valid: true}, PerUserLimit: 3},
+	} {
+		c.IsPublic, c.IsActive = true, true
+		if c.PerUserLimit == 0 {
+			c.PerUserLimit = 1
+		}
+		if _, err := q.CreateCoupon(ctx, c); err != nil {
+			return fmt.Errorf("coupon %s: %w", c.Code, err)
 		}
 	}
 	return nil

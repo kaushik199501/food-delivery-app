@@ -25,6 +25,7 @@ import (
 type fakeQuerier struct {
 	noZones
 	noMenuExtras
+	noDiscovery
 	restaurants map[uuid.UUID]catalogdb.GetRestaurantRow
 	cats        []catalogdb.ListMenuCategoriesRow
 	items       []catalogdb.ListMenuItemsRow
@@ -245,6 +246,15 @@ func TestListNearbyValidation(t *testing.T) {
 		{"/v1/restaurants?lat=22.55&lng=88.35&limit=0", http.StatusBadRequest},
 		{"/v1/restaurants?lat=22.55&lng=88.35", http.StatusOK},
 		{"/v1/restaurants?lat=22.55&lng=88.35&radius_m=3000&limit=10&q=biryani", http.StatusOK},
+		{"/v1/restaurants?lat=22.55&lng=88.35&sort=rating&min_rating=4&veg=1&max_eta=30&max_cost_paise=40000&cuisine=Bengali", http.StatusOK},
+		{"/v1/restaurants?lat=22.55&lng=88.35&collection=top_rated", http.StatusOK},
+		{"/v1/restaurants?lat=22.55&lng=88.35&sort=random", http.StatusBadRequest},
+		{"/v1/restaurants?lat=22.55&lng=88.35&min_rating=9", http.StatusBadRequest},
+		{"/v1/restaurants?lat=22.55&lng=88.35&collection=nope", http.StatusBadRequest},
+		{"/v1/search?lat=22.55&lng=88.35&q=b", http.StatusBadRequest},
+		{"/v1/search?lat=22.55&lng=88.35&q=biryani", http.StatusOK},
+		{"/v1/home?lat=22.55", http.StatusBadRequest},
+		{"/v1/home?lat=22.55&lng=88.35", http.StatusOK},
 	}
 	for _, c := range cases {
 		rec := httptest.NewRecorder()
@@ -253,7 +263,12 @@ func TestListNearbyValidation(t *testing.T) {
 			t.Errorf("%s: want %d, got %d (%s)", c.url, c.want, rec.Code, rec.Body)
 		}
 	}
-	if p := q.lastNearby; p.RadiusM != 3000 || p.MaxResults != 10 || p.Query.String != "biryani" {
+	// The database returns every candidate; the limit applies after ranking.
+	if p := q.lastNearby; p.MaxResults != maxCandidates {
+		t.Errorf("candidates: %+v", p)
+	}
+	srv.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/v1/restaurants?lat=22.55&lng=88.35&radius_m=3000&limit=10&q=biryani", nil))
+	if p := q.lastNearby; p.RadiusM != 3000 || p.Query.String != "biryani" {
 		t.Errorf("params not passed through: %+v", p)
 	}
 }
@@ -329,5 +344,15 @@ func (noMenuExtras) ListAddonGroupsByItems(context.Context, []uuid.UUID) ([]cata
 	return nil, nil
 }
 func (noMenuExtras) ListAddonsByItems(context.Context, []uuid.UUID) ([]catalogdb.CatalogAddon, error) {
+	return nil, nil
+}
+
+// noDiscovery: no dish matches, no banners.
+type noDiscovery struct{}
+
+func (noDiscovery) SearchDishes(context.Context, catalogdb.SearchDishesParams) ([]catalogdb.SearchDishesRow, error) {
+	return nil, nil
+}
+func (noDiscovery) ListLiveBanners(context.Context) ([]catalogdb.ListLiveBannersRow, error) {
 	return nil, nil
 }

@@ -12,6 +12,7 @@
 //	platform:rider_payouts  expense    what trips cost us
 //	platform:discounts      expense    platform-funded discounts
 //	customer:{id}:prepaid   liability  paid online, not yet delivered
+//	customer:{id}:wallet    liability  wallet balance (refunds in, wallet payments out)
 //	restaurant:{id}:payable liability  owed to the restaurant
 //	rider:{id}:payable      liability  owed to the rider (trip pay and tips)
 //	rider:{id}:cash         asset      COD cash the rider collected for us
@@ -106,6 +107,9 @@ var (
 
 func accPrepaid(customer uuid.UUID) Account {
 	return owned("customer", customer, "prepaid", "liability", "Paid online, not yet delivered")
+}
+func accWallet(customer uuid.UUID) Account {
+	return owned("customer", customer, "wallet", "liability", "Wallet balance")
 }
 func accRestaurant(r uuid.UUID) Account {
 	return owned("restaurant", r, "payable", "liability", "Owed to restaurant")

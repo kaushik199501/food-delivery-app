@@ -87,6 +87,14 @@ curl -XPOST localhost:8082/v1/auth/login -d '{"email":"admin@example.com","passw
 # -> totp_setup_required: POST /v1/auth/totp/setup, scan otpauth_url, POST /v1/auth/totp/confirm
 ```
 
+### Find food (catalog)
+
+```sh
+curl "localhost:8081/v1/home?lat=22.5535&lng=88.3520"            # banners, cuisines, collections
+curl "localhost:8081/v1/search?lat=22.5535&lng=88.3520&q=biriyani" # dishes + restaurants, typos ok
+curl "localhost:8081/v1/restaurants?lat=22.5535&lng=88.3520&sort=rating&veg=1&max_eta=30"
+```
+
 ### Place an order (orders)
 
 ```sh
@@ -96,7 +104,17 @@ curl -XPOST localhost:8083/v1/orders/quote -H "Authorization: Bearer $AT" -d '{
   "address":{"text":"18 Park Street, Flat 3B","lat":22.5535,"lng":88.3520},"tip_paise":2000}'
 # same body plus "payment_method":"cod","idempotency_key":"<random>" to POST /v1/orders
 # a dish with sizes / add-ons: {"item_id":"<id>","quantity":1,"variant_id":"<size id>","addon_ids":["<id>"]}
+# a coupon: add "coupon_code":"THAKUR20"; the quote's "coupon" says if it applies, "offers" lists the rest
+curl localhost:8083/v1/offers -H "Authorization: Bearer $AT"   # offers for restaurant cards
+# online: place with "payment_method":"online" (status awaiting_payment), then
+curl -XPOST localhost:8083/v1/orders/<id>/pay -H "Authorization: Bearer $AT" -d '{}'
+# open http://localhost:8083<checkout_url> in a browser and pay (test page, no real money)
+curl -XPOST localhost:8083/v1/orders/<id>/payment-check -H "Authorization: Bearer $AT"  # now "placed", "paid"
+curl localhost:8083/v1/wallet -H "Authorization: Bearer $AT"     # wallet balance and history
 ```
+
+The seed adds three coupons: `WELCOME` (free delivery, first order), `FEAST100` (₹100 off on ₹499+)
+and `THAKUR20` (20% off up to ₹120 at Thakurbari Kitchen, paid by the restaurant).
 
 ### Find a rider (dispatch)
 

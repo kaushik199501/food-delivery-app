@@ -10,6 +10,14 @@ export const when = (iso?: string) =>
   iso ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso)) : "";
 
 const STATUS_TONE: Record<string, string> = {
+  awaiting_payment: "warn",
+  captured: "ok",
+  processed: "ok",
+  pending: "warn",
+  created: "warn",
+  failed: "bad",
+  ok: "ok",
+  bad: "bad",
   placed: "warn",
   accepted: "info",
   ready: "info",

@@ -21,6 +21,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/identity"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/ledger"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/orders"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/payments"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/cache"
 )
@@ -40,6 +41,9 @@ func specRoutes(t *testing.T, file string) []string {
 	var out []string
 	for p, ops := range doc.Paths {
 		for m := range ops {
+			if m == "parameters" || m == "summary" || m == "description" {
+				continue // path-level fields, not operations
+			}
 			out = append(out, strings.ToUpper(m)+" "+p)
 		}
 	}
@@ -76,6 +80,7 @@ func TestCatalogSpecMatchesRoutes(t *testing.T) {
 	catalog.NewHandler(catalog.NewService(nil, cache.NewMemory(), time.Minute, discard), signer.Verifier(), discard).Routes(r)
 	catalog.NewOnboardingHandler(nil, signer.Verifier(), discard).Routes(r)
 	catalog.NewMenuHandler(nil, signer.Verifier(), discard).Routes(r)
+	catalog.NewBannerHandler(nil, signer.Verifier(), discard).Routes(r)
 	assertSame(t, specRoutes(t, "catalog.yaml"), routerRoutes(t, r))
 }
 
@@ -89,6 +94,7 @@ func TestOrdersSpecMatchesRoutes(t *testing.T) {
 	r := chi.NewRouter()
 	signer, _ := auth.NewSigner(base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	orders.NewHandler(nil, signer.Verifier(), discard).Routes(r)
+	payments.NewHandler(payments.NewService(nil, payments.NewSim(nil, "", "spec"), nil, discard), signer.Verifier(), discard).Routes(r)
 	assertSame(t, specRoutes(t, "orders.yaml"), routerRoutes(t, r))
 }
 

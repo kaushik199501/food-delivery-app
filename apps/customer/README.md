@@ -15,9 +15,16 @@ For a standalone APK: `npx eas-cli@latest build -p android --profile preview` (n
 
 - `src/app/(auth)`: phone, OTP (auto-submits at 6 digits, SMS autofill, 30 s resend timer), sign-up
   (name + date-of-birth picker; under-18s blocked on the phone and on the server).
-- `src/app/(app)/index.tsx`: home. Location (falls back to Park Street with a note), search
-  (debounced, name or cuisine), pure-veg toggle, restaurants nearest first with ETA, distance,
-  cost for two; pull to refresh.
+- `src/app/(app)/index.tsx`: home. Location (falls back to Park Street with a note), a search box
+  that opens the search screen, then the feed from `GET /v1/home`: banners (a tap opens a
+  restaurant, a collection, a cuisine or a search), "What's on your mind?" cuisine chips and
+  collection rows with **See all**. Below, every restaurant with filter chips (Sort, Rating 4.0+,
+  Fast delivery, Pure veg, Under ₹300 for two, 🏷 Offers, Clear); open ones first; pull to refresh.
+  Cards show the restaurant's best offer. Filter rules live in `src/lib/discovery.ts`, offer text in
+  `src/lib/offers.ts`.
+- `src/app/(app)/search.tsx`: search as you type (dishes grouped by restaurant, and restaurants);
+  spelling doesn't have to be exact. Recent searches are kept only on the phone. Tapping a dish
+  opens the restaurant scrolled to it, highlighted.
 - `src/app/(app)/restaurant/[id].tsx`: menu by category with veg marks, egg / spice / allergen
   notes, lazy-loaded photos and Add / − n + steppers. Dishes served later ("Served 07:00–11:00")
   can't be added yet. Dishes with sizes or add-ons open `src/components/CustomiseSheet.tsx`: pick a
@@ -35,7 +42,15 @@ For a standalone APK: `npx eas-cli@latest build -p android --profile preview` (n
   tiles come from `EXPO_PUBLIC_MAP_TILE_URL` (OpenStreetMap for development only).
 - The home header shows where you're delivering (a saved address, else your location); tap it to change.
 - `src/app/(app)/cart.tsx`: cart and checkout on one screen. Live bill from the server,
-  the chosen saved address (with any quality warnings, Change and Edit), note, tip chips, cash or online (test mode), one "Place order · ₹total" button.
+  the chosen saved address (with any quality warnings, Change and Edit), note, tip chips, pay online (UPI, cards, net banking; default), cash, or wallet when it covers the bill, one "Pay ₹total" / "Place order · ₹total" button.
+- **Paying** (`src/lib/payments.ts`): placing an online order opens the payment page in an in-app browser (`expo-web-browser`), then asks the server where the payment stands. An unpaid order shows a 15-minute countdown with "Pay now" and "Pay cash instead". Cancelling a paid order asks where the refund goes (wallet: instant; original payment: 3-5 working days).
+- **Wallet** (`src/app/(app)/wallet.tsx`, linked from Your orders): balance and history.
+  An **Offers** box shows the best saving ("Save ₹80 with THAKUR20 · Apply"), the applied coupon with
+  Remove, or why a coupon doesn't apply; **See all offers** (`src/components/OffersSheet.tsx`) lists
+  every offer with its saving or "add ₹… more to unlock", plus a box for typed codes. The bill
+  (`src/components/BillDetails.tsx`, also on the order screen) shows each fee with why it is there
+  (small-cart fee with "add ₹… more to skip", rain/demand/late-night fee), GST split into food and
+  fees, the discount, and "You're saving ₹…".
   Each checkout uses one idempotency key, so a retry can't create a second order.
 - `src/app/(app)/order/[id].tsx`: live status over Socket.IO (`order:watch`, then
   `order:updated` and `rider:location`; polling every 5 s only while the socket is down),

@@ -33,7 +33,11 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/v1/orders/quote", h.quote)
 		r.Post("/v1/orders", h.place)
 		r.Get("/v1/orders", h.listMine)
+		r.Get("/v1/offers", h.badges)
 		r.Post("/v1/orders/{id}/cancel", h.change(StatusCancelled))
+		r.Post("/v1/orders/{id}/pay", h.payOrder)
+		r.Post("/v1/orders/{id}/pay-cash", h.payCash)
+		r.Post("/v1/orders/{id}/payment-check", h.paymentCheck)
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware())
@@ -52,6 +56,9 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/admin/orders", h.adminList)
 		r.Get("/v1/admin/settings/pricing", h.getPricing)
 		r.Put("/v1/admin/settings/pricing", h.putPricing)
+		r.Get("/v1/admin/coupons", h.listCoupons)
+		r.Post("/v1/admin/coupons", h.createCoupon)
+		r.Put("/v1/admin/coupons/{couponID}", h.updateCoupon)
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware(auth.RoleRider))
@@ -70,7 +77,9 @@ func (h *Handler) quote(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &c) {
 		return
 	}
-	q, err := h.svc.Quote(r.Context(), c)
+	cl, _ := auth.FromContext(r.Context())
+	uid, _ := cl.UserID()
+	q, err := h.svc.Quote(r.Context(), uid, c)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -145,13 +154,117 @@ func (h *Handler) getPricing(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) putPricing(w http.ResponseWriter, r *http.Request) {
-	var p Pricing
+	// Start from what is saved, so a form that sends only some fields
+	// (e.g. just the surge switch) leaves the others as they are.
+	p := h.svc.Pricing(r.Context())
 	if !decode(w, r, &p) {
 		return
 	}
 	c, _ := auth.FromContext(r.Context())
 	uid, _ := c.UserID()
 	out, err := h.svc.SetPricing(r.Context(), p, uid)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, out)
+}
+
+func customerID(r *http.Request) uuid.UUID {
+	c, _ := auth.FromContext(r.Context())
+	uid, _ := c.UserID()
+	return uid
+}
+
+func (h *Handler) payOrder(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var b struct {
+		ReturnURL string `json:"return_url"`
+	}
+	if r.ContentLength != 0 && !decode(w, r, &b) {
+		return
+	}
+	link, err := h.svc.Pay(r.Context(), customerID(r), id, b.ReturnURL)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, link)
+}
+
+func (h *Handler) payCash(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	o, err := h.svc.PayCash(r.Context(), customerID(r), id)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, o)
+}
+
+func (h *Handler) paymentCheck(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	o, err := h.svc.CheckPayment(r.Context(), customerID(r), id)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, o)
+}
+
+func (h *Handler) badges(w http.ResponseWriter, r *http.Request) {
+	b, err := h.svc.Badges(r.Context())
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=60")
+	httpx.JSON(w, http.StatusOK, b)
+}
+
+func (h *Handler) listCoupons(w http.ResponseWriter, r *http.Request) {
+	cs, err := h.svc.ListCoupons(r.Context())
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"coupons": cs})
+}
+
+func (h *Handler) createCoupon(w http.ResponseWriter, r *http.Request) {
+	var in CouponInput
+	if !decode(w, r, &in) {
+		return
+	}
+	c, _ := auth.FromContext(r.Context())
+	uid, _ := c.UserID()
+	out, err := h.svc.CreateCoupon(r.Context(), in, uid)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, out)
+}
+
+func (h *Handler) updateCoupon(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "couponID")
+	if !ok {
+		return
+	}
+	var in CouponInput
+	if !decode(w, r, &in) {
+		return
+	}
+	out, err := h.svc.UpdateCoupon(r.Context(), id, in)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -199,6 +312,7 @@ func (h *Handler) riderTrips(w http.ResponseWriter, r *http.Request) {
 }
 
 type changeBody struct {
+	RefundTo    string `json:"refund_to"`
 	PrepMinutes int    `json:"prep_minutes"`
 	Reason      string `json:"reason"`
 	OTP         string `json:"otp"`
@@ -215,7 +329,7 @@ func (h *Handler) change(to string) http.HandlerFunc {
 			return
 		}
 		c, _ := auth.FromContext(r.Context())
-		o, err := h.svc.Transition(r.Context(), c, id, Change{To: to, PrepMinutes: b.PrepMinutes, Reason: b.Reason, OTP: b.OTP})
+		o, err := h.svc.Transition(r.Context(), c, id, Change{To: to, PrepMinutes: b.PrepMinutes, Reason: b.Reason, OTP: b.OTP, RefundTo: b.RefundTo})
 		if err != nil {
 			h.fail(w, err)
 			return
@@ -245,6 +359,10 @@ func (h *Handler) assign(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) fail(w http.ResponseWriter, err error) {
 	var e *Error
 	if errors.As(err, &e) {
+		if e.Fields != nil {
+			httpx.FailFields(w, e.Status, e.Code, e.Message, e.Fields)
+			return
+		}
 		httpx.Fail(w, e.Status, e.Code, e.Message)
 		return
 	}

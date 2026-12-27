@@ -4,18 +4,21 @@ import "github.com/kaushik199501/food-delivery-app/backend/internal/platform/aut
 
 // Order statuses.
 const (
-	StatusPlaced    = "placed"
-	StatusAccepted  = "accepted"
-	StatusReady     = "ready"
-	StatusPickedUp  = "picked_up"
-	StatusDelivered = "delivered"
-	StatusRejected  = "rejected"
-	StatusCancelled = "cancelled"
+	// Online orders wait here until the payment arrives; the restaurant
+	// doesn't see them yet.
+	StatusAwaitingPayment = "awaiting_payment"
+	StatusPlaced          = "placed"
+	StatusAccepted        = "accepted"
+	StatusReady           = "ready"
+	StatusPickedUp        = "picked_up"
+	StatusDelivered       = "delivered"
+	StatusRejected        = "rejected"
+	StatusCancelled       = "cancelled"
 )
 
 func validStatus(s string) bool {
 	switch s {
-	case StatusPlaced, StatusAccepted, StatusReady, StatusPickedUp, StatusDelivered, StatusRejected, StatusCancelled:
+	case StatusAwaitingPayment, StatusPlaced, StatusAccepted, StatusReady, StatusPickedUp, StatusDelivered, StatusRejected, StatusCancelled:
 		return true
 	}
 	return false
@@ -33,6 +36,10 @@ const (
 // transitions lists, for each status, which actor may move it to which status.
 // Anything not listed is refused.
 var transitions = map[string]map[string][]string{
+	StatusAwaitingPayment: {
+		StatusPlaced:    {ActorSystem},                            // the payment arrived
+		StatusCancelled: {ActorCustomer, ActorSystem, ActorAdmin}, // system: not paid in time
+	},
 	StatusPlaced: {
 		StatusAccepted:  {ActorRestaurant},
 		StatusRejected:  {ActorRestaurant, ActorSystem}, // system: restaurant didn't answer in time
