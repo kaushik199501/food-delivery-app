@@ -14,7 +14,15 @@ const ZoneMap = dynamic(() => import("@/components/ZoneMap").then((m) => m.ZoneM
 
 type Draft = { id?: string; name: string; points: LngLat[] };
 
-/** Delivery zones: draw where we deliver, pause an area in bad weather. */
+type DelayReason = "rain" | "demand" | "traffic" | "festival";
+const DELAY_REASONS: { value: DelayReason; label: string }[] = [
+  { value: "rain", label: "rain" },
+  { value: "demand", label: "lots of orders" },
+  { value: "traffic", label: "traffic" },
+  { value: "festival", label: "festival" },
+];
+
+/** Delivery zones: draw where we deliver, slow or pause an area in bad weather. */
 export default function ZonesPage() {
   const { api } = useSession();
   const qc = useQueryClient();
@@ -61,6 +69,25 @@ export default function ZonesPage() {
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
   });
 
+  // Slower deliveries (rain, rush…): every ETA in the zone grows and customers see why.
+  const delay = useMutation({
+    mutationFn: async ({ id, minutes, reason }: { id: string; minutes: number; reason: DelayReason | "" }) => {
+      const { error } = await api.catalog.PUT("/v1/admin/zones/{id}/delay", {
+        params: { path: { id } },
+        body: minutes ? { minutes, reason: reason as DelayReason } : { minutes: 0 },
+      });
+      if (error) throw new Error(error.error.message);
+    },
+    onMutate: async ({ id, minutes, reason }) => {
+      await qc.cancelQueries({ queryKey: key });
+      const before = qc.getQueryData<Zone[]>(key);
+      qc.setQueryData<Zone[]>(key, (zs) => zs?.map((z) => (z.id === id ? { ...z, delay_minutes: minutes, delay_reason: minutes ? reason : "" } : z)));
+      return { before };
+    },
+    onError: (_e, _v, ctx) => qc.setQueryData(key, ctx?.before),
+    onSettled: () => qc.invalidateQueries({ queryKey: key }),
+  });
+
   const remove = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await api.catalog.DELETE("/v1/admin/zones/{id}", { params: { path: { id } } });
@@ -77,7 +104,8 @@ export default function ZonesPage() {
       <h1>Delivery zones</h1>
       <p className="muted">
         Customers can order only from restaurants in the same zone as their address. With no zones, everything within the
-        farthest-delivery distance is allowed. Pause a zone in heavy rain or a strike; customers see your reason.
+        farthest-delivery distance is allowed. In rain or a rush, mark a zone slower: every delivery time there grows and
+        customers see why. Pause a zone only when deliveries must stop (a strike, flooding); customers see your reason.
       </p>
 
       <div className="zones">
@@ -122,7 +150,7 @@ export default function ZonesPage() {
           {zones.isLoading && <p className="muted">Loading…</p>}
           {zones.isError && <ErrorNote error={zones.error} />}
           {!zones.isLoading && list.length === 0 && <p className="muted">No zones yet: we deliver anywhere within the distance limit.</p>}
-          {(pause.isError || remove.isError) && <ErrorNote error={(pause.error ?? remove.error)!} />}
+          {(pause.isError || remove.isError || delay.isError) && <ErrorNote error={(pause.error ?? remove.error ?? delay.error)!} />}
           <ul className="zone-list">
             {list.map((z) => (
               <li key={z.id} className="panel">
@@ -131,6 +159,37 @@ export default function ZonesPage() {
                   <span className={z.is_paused ? "pill pill-warn" : "pill pill-ok"}>{z.is_paused ? "Paused" : "Taking orders"}</span>
                 </div>
                 {z.is_paused && <p style={{ margin: "6px 0" }}>Reason shown to customers: “{z.pause_reason}”</p>}
+                <div className="row" style={{ margin: "6px 0" }}>
+                  <label htmlFor={`delay-${z.id}`}>Deliveries</label>
+                  <select
+                    id={`delay-${z.id}`}
+                    value={z.delay_reason}
+                    onChange={(e) => {
+                      const reason = e.target.value as DelayReason | "";
+                      delay.mutate({ id: z.id, reason, minutes: reason ? z.delay_minutes || 15 : 0 });
+                    }}
+                  >
+                    <option value="">On time</option>
+                    {DELAY_REASONS.map((r) => (
+                      <option key={r.value} value={r.value}>
+                        Slower: {r.label}
+                      </option>
+                    ))}
+                  </select>
+                  {z.delay_reason ? (
+                    <select
+                      aria-label="Extra minutes"
+                      value={z.delay_minutes}
+                      onChange={(e) => delay.mutate({ id: z.id, reason: z.delay_reason as DelayReason, minutes: Number(e.target.value) })}
+                    >
+                      {[10, 15, 20, 30, 45].map((m) => (
+                        <option key={m} value={m}>
+                          +{m} min
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+                </div>
                 <p className="muted" style={{ margin: "6px 0" }}>Changed {when(z.updated_at)}</p>
                 {pausing?.id === z.id ? (
                   <form className="row" onSubmit={(e) => { e.preventDefault(); pause.mutate({ id: z.id, paused: true, reason: pausing.reason }); }}>

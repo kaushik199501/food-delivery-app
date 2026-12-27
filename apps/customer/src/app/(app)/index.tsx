@@ -11,6 +11,7 @@ import { MiniCard, openRestaurant, RestaurantCard } from "@/components/Restauran
 import { Button, Screen, T } from "@/components/ui";
 import { labelOf, useDeliveryPlace } from "@/lib/addresses";
 import { activeCount, bannerAction, filterQuery, type ListFilters, NO_FILTERS, SORTS } from "@/lib/discovery";
+import { zoneDelayText } from "@/lib/delays";
 import { useI18n } from "@/lib/i18n";
 import { hasOwnOffer, useOfferBadges } from "@/lib/offers";
 import { api } from "@/lib/session";
@@ -73,6 +74,10 @@ export default function Home() {
         <View style={styles.notice} accessibilityLiveRegion="polite">
           <T style={semibold}>{t("zone.pausedTitle", { zone: zone.name ?? "" })}</T>
           <T>{zone.reason ? t("zone.pausedBody", { reason: zone.reason }) : t("zone.pausedNoReason")}</T>
+        </View>
+      ) : zoneDelayText(t, zone) ? (
+        <View style={styles.notice} accessibilityLiveRegion="polite">
+          <T>{zoneDelayText(t, zone)}</T>
         </View>
       ) : null}
 

@@ -216,6 +216,40 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   against the orders URL), `PAYMENTS_RETURN_SCHEMES` (app link schemes the payment page may send
   the customer back to; default `fdcustomer,exp,exps`), `PAYMENTS_ALLOW_SIM`.
 
+### Order safeguards (#23)
+
+- **Honest ETAs.** A restaurant in **busy mode** adds 10–30 minutes to its prep time for an hour
+  (`catalog.restaurants.busy_extra_minutes` / `busy_until`; `PUT /v1/restaurants/{id}/busy`) instead of
+  pausing. An admin can mark a **zone slower** for rain, high demand, traffic or a festival
+  (`catalog.zones.delay_minutes` / `delay_reason`; `PUT /v1/admin/zones/{id}/delay`). Both are added
+  to the ETA on the home list and in the quote, and the app says why (home banner, "Busy kitchen"
+  on the card and menu, lines under the cart's ETA). The order stores the promise
+  (`eta_minutes`, `travel_minutes`); `arrive_by` is placed + ETA, moved to accepted + the
+  restaurant's prep time + travel once it accepts.
+- **Free-cancel window.** Customers can cancel until the restaurant accepts, and for
+  `cancel_grace_seconds` (default 60) after placing even if it accepted at once. The order view
+  says `can_cancel` and `cancel_until`; after that the API answers 409 `kitchen_started`.
+- **Who pays** (`internal/orders/rules.go`, `Settle`). Every cancel or reject records `fault`
+  (customer, restaurant, rider, platform: customer for their own cancels and unpaid orders,
+  restaurant for rejects, chosen by staff for admin cancels on `POST /v1/admin/orders/{id}/cancel`):
+
+  | fault | before the kitchen starts | after it starts |
+  |---|---|---|
+  | customer | full refund | no refund; the restaurant is paid its share of the food |
+  | restaurant | full refund | full refund; restaurant penalty (`restaurant_fault_penalty_pct` of the food, default 10%) |
+  | rider / platform | full refund | full refund; we pay the restaurant its share of the food |
+
+  The outcome is stored on the order (`refund_paise`, `restaurant_compensated`,
+  `restaurant_penalty_paise`) and travels in the order event, so the ledger books it without
+  deciding anything itself (see the Ledger table).
+- **Monthly refund limits** (`monthly_refund_count` 3, `monthly_refund_paise` ₹1,000 per customer
+  since the 1st, Kolkata): `RefundUse` counts refunds with an index on
+  `(customer_id, closed_at) WHERE refund_paise > 0`. Admins see it before cancelling; automatic
+  refunds for complaints (#27) stop at it and go to a person.
+- Rules are admin settings (`orders.settings` "safeguards", Settings → Cancellations and refunds).
+- **Order again:** the app rebuilds a past order from today's menu and prices
+  (`apps/customer/src/lib/reorder.ts`) and names any dish, size or add-on that is gone.
+
 ### Running it all (#14)
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`
@@ -365,7 +399,10 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   | `placed`, online or wallet, paid | `payment_captured` | Dr gateway (online) or customer wallet (wallet), Cr customer prepaid (total) |
   | `delivered` | `order_delivered` | Dr customer prepaid (online) or rider cash (COD) for the total, Dr discounts (the platform-funded part); Cr restaurant payable (food less the restaurant-funded discount, minus commission and its GST), commission, GST collected (order GST + GST on commission), delivery fees (+ surge), platform fees (+ small-cart fee), rider payable (tip) |
   | `delivered` | `rider_payout` | Dr rider payouts, Cr rider payable (trip pay from dispatch's internal `GET /internal/v1/trips/{id}`) |
-  | `cancelled`/`rejected`, refunded | `refund` | Dr customer prepaid, Cr gateway (refund to source) or customer wallet (refund to wallet, or a wallet-paid order) |
+  | `cancelled`/`rejected`, refunded | `refund` | Dr customer prepaid, Cr gateway (refund to source) or customer wallet (refund to wallet, or a wallet-paid order), for `refund_paise` |
+  | `cancelled`, paid, not refunded (customer's fault after cooking) | `cancellation_kept` | Dr customer prepaid, Cr cancellation fees |
+  | `cancelled`, restaurant compensated | `restaurant_compensation` | Dr cancellation costs, Cr restaurant payable (its share of the food after commission) |
+  | `cancelled`, restaurant penalty | `restaurant_penalty` | Dr restaurant payable, Cr restaurant penalties |
 
 - Commission: 20% of items plus 18% GST on it (`ledger.Rules`; per-restaurant contracts in #18).
   The order event carries the full bill so the ledger never calls orders.

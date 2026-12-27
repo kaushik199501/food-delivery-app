@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/restaurants/{id}/busy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Busy mode - add prep minutes for a while instead of going offline (owner or staff). 0 = back to normal. */
+        put: operations["setRestaurantBusy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/restaurants/{id}/items/{itemID}/availability": {
         parameters: {
             query?: never;
@@ -361,6 +378,23 @@ export interface paths {
         put: operations["adminUpdateZone"];
         post?: never;
         delete: operations["adminDeleteZone"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/zones/{id}/delay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Slow every delivery in a zone (rain, high demand, traffic, festival) by some minutes, or 0 to clear */
+        put: operations["adminDelayZone"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -786,8 +820,10 @@ export interface components {
              */
             opens_at?: string;
             always_open: boolean;
-            /** @description Cooking time + about 4 min per km + 5 min */
+            /** @description Cooking time (+ busy minutes) + about 4 min per km + 5 min (+ the zone's delay) */
             eta_minutes: number;
+            /** @description Extra cooking minutes while the kitchen is busy; 0 normally */
+            busy_minutes: number;
         };
         Restaurant: {
             /** Format: uuid */
@@ -807,6 +843,13 @@ export interface components {
             image_url: string;
             lat: number;
             lng: number;
+            /** @description Extra cooking minutes while the kitchen is busy; 0 normally */
+            busy_minutes: number;
+            /**
+             * Format: date-time
+             * @description When busy mode ends (null when not busy)
+             */
+            busy_until: string | null;
         };
         /** @description Served only between these Kolkata times (may run past midnight); null = whenever open */
         Window: {
@@ -935,13 +978,21 @@ export interface components {
             name?: string;
             /** @description Why the zone is paused */
             reason?: string;
+            /** @description Added to every ETA in the zone; 0 normally */
+            delay_minutes: number;
+            delay_reason?: components["schemas"]["DelayReason"];
         };
+        /** @enum {string} */
+        DelayReason: "rain" | "demand" | "traffic" | "festival";
         Zone: {
             /** Format: uuid */
             id: string;
             name: string;
             is_paused: boolean;
             pause_reason: string;
+            delay_minutes: number;
+            /** @enum {string} */
+            delay_reason: "" | "rain" | "demand" | "traffic" | "festival";
             /** @description Closed ring of [lng, lat] */
             polygon: number[][];
             /** Format: date-time */
@@ -1129,6 +1180,44 @@ export interface operations {
                     };
                 };
             };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    setRestaurantBusy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 5 to 60, or 0 to turn busy mode off */
+                    extra_minutes: number;
+                    /** @description 15 to 240 when turning it on */
+                    for_minutes?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        extra_minutes: number;
+                        /** Format: date-time */
+                        until?: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
         };
@@ -1741,6 +1830,35 @@ export interface operations {
                 };
                 content?: never;
             };
+            404: components["responses"]["Error"];
+        };
+    };
+    adminDelayZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    minutes: number;
+                    reason?: components["schemas"]["DelayReason"];
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
             404: components["responses"]["Error"];
         };
     };

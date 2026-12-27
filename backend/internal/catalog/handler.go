@@ -51,6 +51,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/restaurants/{id}/hours", h.getHours)
 		r.Put("/v1/restaurants/{id}/hours", h.putHours)
 		r.Put("/v1/restaurants/{id}/accepting-orders", h.setAccepting)
+		r.Put("/v1/restaurants/{id}/busy", h.setBusy)
 		r.Put("/v1/restaurants/{id}/items/{itemID}/availability", h.setAvailable)
 	})
 	r.Group(func(r chi.Router) {
@@ -61,6 +62,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Put("/v1/admin/zones/{id}", h.updateZone)
 		r.Delete("/v1/admin/zones/{id}", h.deleteZone)
 		r.Put("/v1/admin/zones/{id}/pause", h.pauseZone)
+		r.Put("/v1/admin/zones/{id}/delay", h.delayZone)
 	})
 }
 
@@ -102,6 +104,28 @@ func (h *Handler) setAccepting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.done(w, h.svc.SetAccepting(r.Context(), id, *b.Accepting), map[string]any{"is_accepting_orders": *b.Accepting})
+}
+
+// setBusy turns busy mode on (extra prep minutes for a while) or off.
+func (h *Handler) setBusy(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "id must be a UUID")
+		return
+	}
+	if !canManage(r, id) {
+		httpx.Fail(w, http.StatusForbidden, "forbidden", "you don't manage this restaurant")
+		return
+	}
+	var b struct {
+		ExtraMinutes int `json:"extra_minutes"`
+		ForMinutes   int `json:"for_minutes"`
+	}
+	if !decodeJSON(w, r, &b) {
+		return
+	}
+	busy, err := h.svc.SetBusy(r.Context(), id, b.ExtraMinutes, b.ForMinutes)
+	h.done(w, err, busy)
 }
 
 func (h *Handler) setAvailable(w http.ResponseWriter, r *http.Request) {
@@ -464,6 +488,18 @@ func (h *Handler) pauseZone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.done(w, h.svc.PauseZone(r.Context(), id, *b.Paused, b.Reason), map[string]any{"id": id, "is_paused": *b.Paused})
+}
+
+func (h *Handler) delayZone(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.zoneID(w, r)
+	var b struct {
+		Minutes int    `json:"minutes"`
+		Reason  string `json:"reason"`
+	}
+	if !ok || !decodeJSON(w, r, &b) {
+		return
+	}
+	h.done(w, h.svc.SetZoneDelay(r.Context(), id, b.Minutes, b.Reason), map[string]any{"id": id, "delay_minutes": b.Minutes, "delay_reason": b.Reason})
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {

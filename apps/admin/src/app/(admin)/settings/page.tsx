@@ -6,7 +6,7 @@ import { useState, type FormEvent } from "react";
 
 import { ErrorNote } from "@/components/ui";
 
-type Field = { key: string; label: string; hint?: string; unit: "rupees" | "km" | "metres" | "seconds" | "count" };
+type Field = { key: string; label: string; hint?: string; unit: "rupees" | "km" | "metres" | "seconds" | "count" | "percent" };
 
 const PRICING: Field[] = [
   { key: "base_delivery_paise", label: "Base delivery fee", unit: "rupees", hint: "Covers the first few km" },
@@ -115,9 +115,16 @@ const DISPATCH: Field[] = [
 // Money is stored in paise; people type rupees.
 const toInput = (f: Field, v: number) => (f.unit === "rupees" ? String(v / 100) : String(v));
 const fromInput = (f: Field, s: string) => (f.unit === "rupees" ? Math.round(Number(s) * 100) : Number(s));
-const SUFFIX = { rupees: "₹", km: "km", metres: "m", seconds: "s", count: "" } as const;
+const SUFFIX = { rupees: "₹", km: "km", metres: "m", seconds: "s", count: "", percent: "%" } as const;
 
-function SettingsForm({ id, title, intro, fields }: { id: "pricing" | "dispatch"; title: string; intro: string; fields: Field[] }) {
+const SAFEGUARDS: Field[] = [
+  { key: "cancel_grace_seconds", label: "Free-cancel time after placing", unit: "seconds", hint: "Even if the restaurant accepts at once. Before it accepts, customers can always cancel." },
+  { key: "restaurant_fault_penalty_pct", label: "Restaurant penalty", unit: "percent", hint: "Of the food, when a restaurant cancels an order it had accepted" },
+  { key: "monthly_refund_count", label: "Refunds per customer a month", unit: "count", hint: "Automatic refunds stop here and go to a person" },
+  { key: "monthly_refund_paise", label: "Refund amount per customer a month", unit: "rupees" },
+];
+
+function SettingsForm({ id, title, intro, fields }: { id: "pricing" | "dispatch" | "safeguards"; title: string; intro: string; fields: Field[] }) {
   const { query } = useOne<(PricingSettings | DispatchSettings) & { id: string }>({ resource: "settings", id });
   const { mutate, mutation } = useUpdate();
   // Only what the admin has typed; everything else shows the saved value.
@@ -189,6 +196,12 @@ export default function SettingsPage() {
       />
       <SurgePanel />
       <SettingsForm id="dispatch" title="Rider offers and pay" intro="How orders are offered to riders and what each trip pays." fields={DISPATCH} />
+      <SettingsForm
+        id="safeguards"
+        title="Cancellations and refunds"
+        intro="Who pays when an order fails: before the kitchen starts, the customer gets everything back. After it starts, a customer who cancels isn't refunded and the restaurant is paid for the food; if the restaurant cancels it pays a penalty; if a rider or we cause it, the customer gets everything back and we pay the restaurant for the food."
+        fields={SAFEGUARDS}
+      />
     </>
   );
 }

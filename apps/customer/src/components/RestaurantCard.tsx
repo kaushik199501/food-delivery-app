@@ -42,6 +42,7 @@ export function RestaurantCard({ r }: { r: RestaurantSummary }) {
           <T variant="muted">{t("home.vegOnly")}</T>
         </View>
       ) : null}
+      {r.busy_minutes > 0 ? <T style={styles.busy}>⏱ {t("delay.busyChip", { minutes: r.busy_minutes })}</T> : null}
       <OfferLine id={r.id} />
       <ClosedNote r={r} />
     </Pressable>
@@ -129,6 +130,7 @@ const styles = StyleSheet.create({
   card: { paddingVertical: space.md, gap: 2 },
   pressed: { backgroundColor: colors.surface },
   closed: { opacity: 0.6 },
+  busy: { color: "#8A5A00" },
   cardTop: { flexDirection: "row", alignItems: "center", gap: space.sm },
   name: { flex: 1, fontSize: fontSize.lg },
   rating: { backgroundColor: colors.veg, borderRadius: radius.sm, paddingHorizontal: 6, paddingVertical: 2 },

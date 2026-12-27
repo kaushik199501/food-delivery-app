@@ -30,10 +30,16 @@ type OrderEvent struct {
 	SurgeFeePaise           int64 `json:"surge_fee_paise"`
 	RestaurantDiscountPaise int64 `json:"restaurant_discount_paise"`
 	// Added in #22: where a refund went, "source" or "wallet".
-	RefundTo      string `json:"refund_to"`
-	TotalPaise    int64  `json:"total_paise"`
-	PaymentMethod string `json:"payment_method"`
-	PaymentStatus string `json:"payment_status"`
+	RefundTo string `json:"refund_to"`
+	// Added in #23 for cancelled/rejected orders. Older events have
+	// RefundPaise 0 with payment_status "refunded": the whole total went back.
+	Fault                  string `json:"fault"`
+	RefundPaise            int64  `json:"refund_paise"`
+	RestaurantCompensated  bool   `json:"restaurant_compensated"`
+	RestaurantPenaltyPaise int64  `json:"restaurant_penalty_paise"`
+	TotalPaise             int64  `json:"total_paise"`
+	PaymentMethod          string `json:"payment_method"`
+	PaymentStatus          string `json:"payment_status"`
 }
 
 // DecodeOrderEvent parses a Kafka message from the orders service.
@@ -105,16 +111,63 @@ func (s *Service) HandleOrderEvent(ctx context.Context, e OrderEvent) error {
 			cr(accRiderPayable(riderID), payout),
 		})
 		return err
-	case (e.Status == "cancelled" || e.Status == "rejected") && e.PaymentStatus == "refunded":
+	case e.Status == "cancelled" || e.Status == "rejected":
+		return s.failed(ctx, e)
+	}
+	return nil
+}
+
+// failed books a cancelled or rejected order (#23 rules, decided by orders):
+//
+//	refund               Dr customer prepaid, Cr gateway or wallet     (refund_paise)
+//	cancellation_kept    Dr customer prepaid, Cr cancellation fees     (paid and not refunded)
+//	restaurant_compensation  Dr cancellation costs, Cr restaurant payable (its share of the food)
+//	restaurant_penalty   Dr restaurant payable, Cr restaurant penalties
+func (s *Service) failed(ctx context.Context, e OrderEvent) error {
+	refund := e.RefundPaise
+	if refund == 0 && e.PaymentStatus == "refunded" {
+		refund = e.TotalPaise // events from before #23
+	}
+	if refund < 0 || refund > e.TotalPaise || e.RestaurantPenaltyPaise < 0 || e.RestaurantPenaltyPaise > e.ItemsTotalPaise {
+		return fmt.Errorf("%w: %s refund %d / penalty %d out of range", ErrBadEvent, e.OrderID, refund, e.RestaurantPenaltyPaise)
+	}
+	if refund > 0 {
 		to := accGateway // back to the card/UPI it came from
 		if e.RefundTo == "wallet" || e.PaymentMethod == "wallet" {
 			to = accWallet(e.CustomerID)
 		}
-		_, err := s.Post(ctx, KindRefund, e.OrderID, "Refund for "+e.Code, []Line{
-			dr(accPrepaid(e.CustomerID), e.TotalPaise),
-			cr(to, e.TotalPaise),
-		})
-		return err
+		if _, err := s.Post(ctx, KindRefund, e.OrderID, "Refund for "+e.Code, []Line{
+			dr(accPrepaid(e.CustomerID), refund),
+			cr(to, refund),
+		}); err != nil {
+			return err
+		}
+	}
+	prepaid := e.PaymentMethod != "cod" && (e.PaymentStatus == "paid" || e.PaymentStatus == "refunded")
+	if kept := e.TotalPaise - refund; prepaid && kept > 0 {
+		if _, err := s.Post(ctx, KindCancellationKept, e.OrderID, "Kept on late cancellation of "+e.Code, []Line{
+			dr(accPrepaid(e.CustomerID), kept),
+			cr(accCancellationFees, kept),
+		}); err != nil {
+			return err
+		}
+	}
+	if e.RestaurantCompensated {
+		share := s.rules.SplitItems(e.ItemsTotalPaise - e.RestaurantDiscountPaise).RestaurantPaise
+		if _, err := s.Post(ctx, KindCompensation, e.OrderID, "Food made for failed order "+e.Code, []Line{
+			dr(accCancellationCosts, share),
+			cr(accRestaurant(e.RestaurantID), share),
+		}); err != nil {
+			return err
+		}
+	}
+	if p := e.RestaurantPenaltyPaise; p > 0 {
+		if _, err := s.Post(ctx, KindRestaurantPenalty, e.OrderID, "Penalty for cancelling "+e.Code, []Line{
+			dr(accRestaurant(e.RestaurantID), p),
+			cr(accPenalties, p),
+		}); err != nil {
+			return err
+		}
 	}
 	return nil
 }

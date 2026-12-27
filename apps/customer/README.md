@@ -45,6 +45,8 @@ For a standalone APK: `npx eas-cli@latest build -p android --profile preview` (n
   the chosen saved address (with any quality warnings, Change and Edit), note, tip chips, pay online (UPI, cards, net banking; default), cash, or wallet when it covers the bill, one "Pay ₹total" / "Place order · ₹total" button.
 - **Paying** (`src/lib/payments.ts`): placing an online order opens the payment page in an in-app browser (`expo-web-browser`), then asks the server where the payment stands. An unpaid order shows a 15-minute countdown with "Pay now" and "Pay cash instead". Cancelling a paid order asks where the refund goes (wallet: instant; original payment: 3-5 working days).
 - **Wallet** (`src/app/(app)/wallet.tsx`, linked from Your orders): balance and history.
+- **Honest times** (`src/lib/delays.ts`): rain/rush banner on home, "Busy kitchen · +N min" on cards and the menu, reasons under the cart's ETA, and "Arriving by" on the order screen.
+- **Cancel and reorder**: the Cancel button shows only while it works (with a countdown in the free-cancel time after acceptance); cancelled orders say who caused it and what was refunded; finished orders have **Order again** (`src/lib/reorder.ts`, today's menu and prices).
   An **Offers** box shows the best saving ("Save ₹80 with THAKUR20 · Apply"), the applied coupon with
   Remove, or why a coupon doesn't apply; **See all offers** (`src/components/OffersSheet.tsx`) lists
   every offer with its saving or "add ₹… more to unlock", plus a box for typed codes. The bill

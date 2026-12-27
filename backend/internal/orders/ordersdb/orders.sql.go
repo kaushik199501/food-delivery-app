@@ -14,7 +14,7 @@ import (
 )
 
 const adminListOrders = `-- name: AdminListOrders :many
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to FROM orders.orders
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise FROM orders.orders
 WHERE ($1::text IS NULL OR status = $1)
   AND ($2::uuid IS NULL OR restaurant_id = $2)
   AND ($3::text IS NULL OR code = $3)
@@ -91,6 +91,12 @@ func (q *Queries) AdminListOrders(ctx context.Context, arg AdminListOrdersParams
 			&i.CouponCode,
 			&i.PaymentExpiresAt,
 			&i.RefundTo,
+			&i.EtaMinutes,
+			&i.TravelMinutes,
+			&i.Fault,
+			&i.RefundPaise,
+			&i.RestaurantCompensated,
+			&i.RestaurantPenaltyPaise,
 		); err != nil {
 			return nil, err
 		}
@@ -291,6 +297,32 @@ func (q *Queries) CreateCoupon(ctx context.Context, arg CreateCouponParams) (Ord
 	return i, err
 }
 
+const customerRefundsSince = `-- name: CustomerRefundsSince :one
+
+SELECT count(*)::int AS n, coalesce(sum(refund_paise), 0)::bigint AS paise
+FROM orders.orders
+WHERE customer_id = $1 AND refund_paise > 0 AND closed_at >= $2
+`
+
+type CustomerRefundsSinceParams struct {
+	CustomerID uuid.UUID  `json:"customer_id"`
+	Since      *time.Time `json:"since"`
+}
+
+type CustomerRefundsSinceRow struct {
+	N     int32 `json:"n"`
+	Paise int64 `json:"paise"`
+}
+
+// ---------- safeguards (#23) ----------
+// Refunds a customer has had since a time (monthly limits). Uses orders_customer_refunds.
+func (q *Queries) CustomerRefundsSince(ctx context.Context, arg CustomerRefundsSinceParams) (CustomerRefundsSinceRow, error) {
+	row := q.db.QueryRow(ctx, customerRefundsSince, arg.CustomerID, arg.Since)
+	var i CustomerRefundsSinceRow
+	err := row.Scan(&i.N, &i.Paise)
+	return i, err
+}
+
 const getCouponByCode = `-- name: GetCouponByCode :one
 
 SELECT id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at FROM orders.coupons WHERE code = $1
@@ -326,7 +358,7 @@ func (q *Queries) GetCouponByCode(ctx context.Context, code string) (OrdersCoupo
 }
 
 const getOrder = `-- name: GetOrder :one
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to FROM orders.orders WHERE id = $1
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise FROM orders.orders WHERE id = $1
 `
 
 func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (OrdersOrder, error) {
@@ -376,12 +408,18 @@ func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (OrdersOrder, erro
 		&i.CouponCode,
 		&i.PaymentExpiresAt,
 		&i.RefundTo,
+		&i.EtaMinutes,
+		&i.TravelMinutes,
+		&i.Fault,
+		&i.RefundPaise,
+		&i.RestaurantCompensated,
+		&i.RestaurantPenaltyPaise,
 	)
 	return i, err
 }
 
 const getOrderForUpdate = `-- name: GetOrderForUpdate :one
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to FROM orders.orders WHERE id = $1 FOR UPDATE
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise FROM orders.orders WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetOrderForUpdate(ctx context.Context, id uuid.UUID) (OrdersOrder, error) {
@@ -431,6 +469,12 @@ func (q *Queries) GetOrderForUpdate(ctx context.Context, id uuid.UUID) (OrdersOr
 		&i.CouponCode,
 		&i.PaymentExpiresAt,
 		&i.RefundTo,
+		&i.EtaMinutes,
+		&i.TravelMinutes,
+		&i.Fault,
+		&i.RefundPaise,
+		&i.RestaurantCompensated,
+		&i.RestaurantPenaltyPaise,
 	)
 	return i, err
 }
@@ -468,13 +512,13 @@ INSERT INTO orders.orders (
     items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise,
     small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code,
     payment_method, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m,
-    delivery_otp, pickup_otp, idempotency_key
+    delivery_otp, pickup_otp, idempotency_key, eta_minutes, travel_minutes
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8,
     $9, $10, $11, $12, $13, $14, $15,
     $16, $17, $18, $19, $20, $21,
     $22, $23, $24, $25, $26, $27,
-    $28, $29, $30
+    $28, $29, $30, $31, $32
 )
 ON CONFLICT (customer_id, idempotency_key) DO NOTHING
 RETURNING id
@@ -511,6 +555,8 @@ type InsertOrderParams struct {
 	DeliveryOtp             string     `json:"delivery_otp"`
 	PickupOtp               string     `json:"pickup_otp"`
 	IdempotencyKey          string     `json:"idempotency_key"`
+	EtaMinutes              int32      `json:"eta_minutes"`
+	TravelMinutes           int32      `json:"travel_minutes"`
 }
 
 func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (uuid.UUID, error) {
@@ -545,6 +591,8 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (uuid.
 		arg.DeliveryOtp,
 		arg.PickupOtp,
 		arg.IdempotencyKey,
+		arg.EtaMinutes,
+		arg.TravelMinutes,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -708,7 +756,7 @@ func (q *Queries) ListCoupons(ctx context.Context) ([]ListCouponsRow, error) {
 }
 
 const listCustomerOrders = `-- name: ListCustomerOrders :many
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to FROM orders.orders
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise FROM orders.orders
 WHERE customer_id = $1
   AND ($2::timestamptz IS NULL OR placed_at < $2)
 ORDER BY placed_at DESC
@@ -774,6 +822,12 @@ func (q *Queries) ListCustomerOrders(ctx context.Context, arg ListCustomerOrders
 			&i.CouponCode,
 			&i.PaymentExpiresAt,
 			&i.RefundTo,
+			&i.EtaMinutes,
+			&i.TravelMinutes,
+			&i.Fault,
+			&i.RefundPaise,
+			&i.RestaurantCompensated,
+			&i.RestaurantPenaltyPaise,
 		); err != nil {
 			return nil, err
 		}
@@ -952,7 +1006,7 @@ func (q *Queries) ListPaymentExpired(ctx context.Context) ([]uuid.UUID, error) {
 }
 
 const listRestaurantOpenOrders = `-- name: ListRestaurantOpenOrders :many
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to FROM orders.orders
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise FROM orders.orders
 WHERE restaurant_id = $1 AND status IN ('placed', 'accepted', 'ready')
 ORDER BY placed_at
 `
@@ -1010,6 +1064,12 @@ func (q *Queries) ListRestaurantOpenOrders(ctx context.Context, restaurantID uui
 			&i.CouponCode,
 			&i.PaymentExpiresAt,
 			&i.RefundTo,
+			&i.EtaMinutes,
+			&i.TravelMinutes,
+			&i.Fault,
+			&i.RefundPaise,
+			&i.RestaurantCompensated,
+			&i.RestaurantPenaltyPaise,
 		); err != nil {
 			return nil, err
 		}
@@ -1022,7 +1082,7 @@ func (q *Queries) ListRestaurantOpenOrders(ctx context.Context, restaurantID uui
 }
 
 const listRestaurantOrdersSince = `-- name: ListRestaurantOrdersSince :many
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to FROM orders.orders
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise FROM orders.orders
 WHERE restaurant_id = $1 AND placed_at >= $2 AND status <> 'awaiting_payment'
 ORDER BY placed_at DESC
 LIMIT $3
@@ -1087,6 +1147,12 @@ func (q *Queries) ListRestaurantOrdersSince(ctx context.Context, arg ListRestaur
 			&i.CouponCode,
 			&i.PaymentExpiresAt,
 			&i.RefundTo,
+			&i.EtaMinutes,
+			&i.TravelMinutes,
+			&i.Fault,
+			&i.RefundPaise,
+			&i.RestaurantCompensated,
+			&i.RestaurantPenaltyPaise,
 		); err != nil {
 			return nil, err
 		}
@@ -1099,7 +1165,7 @@ func (q *Queries) ListRestaurantOrdersSince(ctx context.Context, arg ListRestaur
 }
 
 const listRiderOpenOrders = `-- name: ListRiderOpenOrders :many
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to FROM orders.orders
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise FROM orders.orders
 WHERE rider_id = $1 AND status IN ('accepted', 'ready', 'picked_up')
 ORDER BY placed_at
 `
@@ -1157,6 +1223,12 @@ func (q *Queries) ListRiderOpenOrders(ctx context.Context, riderID uuid.NullUUID
 			&i.CouponCode,
 			&i.PaymentExpiresAt,
 			&i.RefundTo,
+			&i.EtaMinutes,
+			&i.TravelMinutes,
+			&i.Fault,
+			&i.RefundPaise,
+			&i.RestaurantCompensated,
+			&i.RestaurantPenaltyPaise,
 		); err != nil {
 			return nil, err
 		}
@@ -1354,6 +1426,10 @@ UPDATE orders.orders SET
     cancel_reason = coalesce($3, cancel_reason),
     payment_status = coalesce($4, payment_status),
     refund_to = coalesce($5, refund_to),
+    fault = coalesce($6, fault),
+    refund_paise = coalesce($7, refund_paise),
+    restaurant_compensated = coalesce($8, restaurant_compensated),
+    restaurant_penalty_paise = coalesce($9, restaurant_penalty_paise),
     payment_expires_at = CASE WHEN $1 = 'awaiting_payment' THEN payment_expires_at END,
     -- A paid order reaches the restaurant now, so its clock starts now.
     placed_at = CASE WHEN status = 'awaiting_payment' AND $1 = 'placed' THEN now() ELSE placed_at END,
@@ -1363,16 +1439,20 @@ UPDATE orders.orders SET
     delivered_at = CASE WHEN $1 = 'delivered' THEN now() ELSE delivered_at END,
     closed_at = CASE WHEN $1 IN ('rejected', 'cancelled') THEN now() ELSE closed_at END,
     updated_at = now()
-WHERE id = $6
+WHERE id = $10
 `
 
 type UpdateOrderStatusParams struct {
-	Status          string      `json:"status"`
-	PrepTimeMinutes pgtype.Int4 `json:"prep_time_minutes"`
-	CancelReason    pgtype.Text `json:"cancel_reason"`
-	PaymentStatus   pgtype.Text `json:"payment_status"`
-	RefundTo        pgtype.Text `json:"refund_to"`
-	ID              uuid.UUID   `json:"id"`
+	Status                 string      `json:"status"`
+	PrepTimeMinutes        pgtype.Int4 `json:"prep_time_minutes"`
+	CancelReason           pgtype.Text `json:"cancel_reason"`
+	PaymentStatus          pgtype.Text `json:"payment_status"`
+	RefundTo               pgtype.Text `json:"refund_to"`
+	Fault                  pgtype.Text `json:"fault"`
+	RefundPaise            pgtype.Int8 `json:"refund_paise"`
+	RestaurantCompensated  pgtype.Bool `json:"restaurant_compensated"`
+	RestaurantPenaltyPaise pgtype.Int8 `json:"restaurant_penalty_paise"`
+	ID                     uuid.UUID   `json:"id"`
 }
 
 func (q *Queries) UpdateOrderStatus(ctx context.Context, arg UpdateOrderStatusParams) error {
@@ -1382,6 +1462,10 @@ func (q *Queries) UpdateOrderStatus(ctx context.Context, arg UpdateOrderStatusPa
 		arg.CancelReason,
 		arg.PaymentStatus,
 		arg.RefundTo,
+		arg.Fault,
+		arg.RefundPaise,
+		arg.RestaurantCompensated,
+		arg.RestaurantPenaltyPaise,
 		arg.ID,
 	)
 	return err

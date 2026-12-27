@@ -17,6 +17,8 @@ SELECT
     r.id, r.slug, r.name, r.description, r.cuisines, r.address, r.area,
     r.avg_cost_for_two_paise, r.rating, r.rating_count, r.prep_time_minutes,
     r.is_pure_veg, r.is_accepting_orders, r.image_url,
+    CASE WHEN r.busy_until > now() THEN r.busy_extra_minutes ELSE 0 END::int AS busy_minutes,
+    CASE WHEN r.busy_until > now() THEN r.busy_until END::timestamptz AS busy_until,
     ST_Y(r.location::geometry)::float8 AS lat,
     ST_X(r.location::geometry)::float8 AS lng
 FROM catalog.restaurants r
@@ -32,22 +34,24 @@ type AdminListRestaurantsParams struct {
 }
 
 type AdminListRestaurantsRow struct {
-	ID                 uuid.UUID `json:"id"`
-	Slug               string    `json:"slug"`
-	Name               string    `json:"name"`
-	Description        string    `json:"description"`
-	Cuisines           []string  `json:"cuisines"`
-	Address            string    `json:"address"`
-	Area               string    `json:"area"`
-	AvgCostForTwoPaise int64     `json:"avg_cost_for_two_paise"`
-	Rating             float64   `json:"rating"`
-	RatingCount        int32     `json:"rating_count"`
-	PrepTimeMinutes    int32     `json:"prep_time_minutes"`
-	IsPureVeg          bool      `json:"is_pure_veg"`
-	IsAcceptingOrders  bool      `json:"is_accepting_orders"`
-	ImageUrl           string    `json:"image_url"`
-	Lat                float64   `json:"lat"`
-	Lng                float64   `json:"lng"`
+	ID                 uuid.UUID          `json:"id"`
+	Slug               string             `json:"slug"`
+	Name               string             `json:"name"`
+	Description        string             `json:"description"`
+	Cuisines           []string           `json:"cuisines"`
+	Address            string             `json:"address"`
+	Area               string             `json:"area"`
+	AvgCostForTwoPaise int64              `json:"avg_cost_for_two_paise"`
+	Rating             float64            `json:"rating"`
+	RatingCount        int32              `json:"rating_count"`
+	PrepTimeMinutes    int32              `json:"prep_time_minutes"`
+	IsPureVeg          bool               `json:"is_pure_veg"`
+	IsAcceptingOrders  bool               `json:"is_accepting_orders"`
+	ImageUrl           string             `json:"image_url"`
+	BusyMinutes        int32              `json:"busy_minutes"`
+	BusyUntil          pgtype.Timestamptz `json:"busy_until"`
+	Lat                float64            `json:"lat"`
+	Lng                float64            `json:"lng"`
 }
 
 // All restaurants by name, optionally matching q. One row more than a page.
@@ -75,6 +79,8 @@ func (q *Queries) AdminListRestaurants(ctx context.Context, arg AdminListRestaur
 			&i.IsPureVeg,
 			&i.IsAcceptingOrders,
 			&i.ImageUrl,
+			&i.BusyMinutes,
+			&i.BusyUntil,
 			&i.Lat,
 			&i.Lng,
 		); err != nil {
@@ -674,6 +680,8 @@ SELECT
     r.id, r.slug, r.name, r.description, r.cuisines, r.address, r.area,
     r.avg_cost_for_two_paise, r.rating, r.rating_count, r.prep_time_minutes,
     r.is_pure_veg, r.is_accepting_orders, r.image_url,
+    CASE WHEN r.busy_until > now() THEN r.busy_extra_minutes ELSE 0 END::int AS busy_minutes,
+    CASE WHEN r.busy_until > now() THEN r.busy_until END::timestamptz AS busy_until,
     ST_Y(r.location::geometry)::float8 AS lat,
     ST_X(r.location::geometry)::float8 AS lng
 FROM catalog.restaurants r
@@ -681,22 +689,24 @@ WHERE r.id = $1
 `
 
 type GetRestaurantRow struct {
-	ID                 uuid.UUID `json:"id"`
-	Slug               string    `json:"slug"`
-	Name               string    `json:"name"`
-	Description        string    `json:"description"`
-	Cuisines           []string  `json:"cuisines"`
-	Address            string    `json:"address"`
-	Area               string    `json:"area"`
-	AvgCostForTwoPaise int64     `json:"avg_cost_for_two_paise"`
-	Rating             float64   `json:"rating"`
-	RatingCount        int32     `json:"rating_count"`
-	PrepTimeMinutes    int32     `json:"prep_time_minutes"`
-	IsPureVeg          bool      `json:"is_pure_veg"`
-	IsAcceptingOrders  bool      `json:"is_accepting_orders"`
-	ImageUrl           string    `json:"image_url"`
-	Lat                float64   `json:"lat"`
-	Lng                float64   `json:"lng"`
+	ID                 uuid.UUID          `json:"id"`
+	Slug               string             `json:"slug"`
+	Name               string             `json:"name"`
+	Description        string             `json:"description"`
+	Cuisines           []string           `json:"cuisines"`
+	Address            string             `json:"address"`
+	Area               string             `json:"area"`
+	AvgCostForTwoPaise int64              `json:"avg_cost_for_two_paise"`
+	Rating             float64            `json:"rating"`
+	RatingCount        int32              `json:"rating_count"`
+	PrepTimeMinutes    int32              `json:"prep_time_minutes"`
+	IsPureVeg          bool               `json:"is_pure_veg"`
+	IsAcceptingOrders  bool               `json:"is_accepting_orders"`
+	ImageUrl           string             `json:"image_url"`
+	BusyMinutes        int32              `json:"busy_minutes"`
+	BusyUntil          pgtype.Timestamptz `json:"busy_until"`
+	Lat                float64            `json:"lat"`
+	Lng                float64            `json:"lng"`
 }
 
 func (q *Queries) GetRestaurant(ctx context.Context, id uuid.UUID) (GetRestaurantRow, error) {
@@ -717,6 +727,8 @@ func (q *Queries) GetRestaurant(ctx context.Context, id uuid.UUID) (GetRestauran
 		&i.IsPureVeg,
 		&i.IsAcceptingOrders,
 		&i.ImageUrl,
+		&i.BusyMinutes,
+		&i.BusyUntil,
 		&i.Lat,
 		&i.Lng,
 	)
@@ -1239,6 +1251,7 @@ SELECT
     r.id, r.slug, r.name, r.cuisines, r.area,
     r.avg_cost_for_two_paise, r.rating, r.rating_count, r.prep_time_minutes,
     r.is_pure_veg, r.is_accepting_orders, r.image_url,
+    CASE WHEN r.busy_until > now() THEN r.busy_extra_minutes ELSE 0 END::int AS busy_minutes,
     ST_Y(r.location::geometry)::float8 AS lat,
     ST_X(r.location::geometry)::float8 AS lng,
     ST_Distance(r.location, ST_MakePoint($1::float8, $2::float8)::geography)::float8 AS distance_m
@@ -1276,6 +1289,7 @@ type ListNearbyRestaurantsRow struct {
 	IsPureVeg          bool      `json:"is_pure_veg"`
 	IsAcceptingOrders  bool      `json:"is_accepting_orders"`
 	ImageUrl           string    `json:"image_url"`
+	BusyMinutes        int32     `json:"busy_minutes"`
 	Lat                float64   `json:"lat"`
 	Lng                float64   `json:"lng"`
 	DistanceM          float64   `json:"distance_m"`
@@ -1311,6 +1325,7 @@ func (q *Queries) ListNearbyRestaurants(ctx context.Context, arg ListNearbyResta
 			&i.IsPureVeg,
 			&i.IsAcceptingOrders,
 			&i.ImageUrl,
+			&i.BusyMinutes,
 			&i.Lat,
 			&i.Lng,
 			&i.DistanceM,
@@ -1395,17 +1410,19 @@ func (q *Queries) ListVariantsForRestaurant(ctx context.Context, restaurantID uu
 }
 
 const listZones = `-- name: ListZones :many
-SELECT id, name, is_paused, pause_reason, ST_AsGeoJSON(area)::text AS geojson, updated_at
+SELECT id, name, is_paused, pause_reason, delay_minutes, delay_reason, ST_AsGeoJSON(area)::text AS geojson, updated_at
 FROM catalog.zones ORDER BY name
 `
 
 type ListZonesRow struct {
-	ID          uuid.UUID          `json:"id"`
-	Name        string             `json:"name"`
-	IsPaused    bool               `json:"is_paused"`
-	PauseReason string             `json:"pause_reason"`
-	Geojson     string             `json:"geojson"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	ID           uuid.UUID          `json:"id"`
+	Name         string             `json:"name"`
+	IsPaused     bool               `json:"is_paused"`
+	PauseReason  string             `json:"pause_reason"`
+	DelayMinutes int16              `json:"delay_minutes"`
+	DelayReason  string             `json:"delay_reason"`
+	Geojson      string             `json:"geojson"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) ListZones(ctx context.Context) ([]ListZonesRow, error) {
@@ -1422,6 +1439,8 @@ func (q *Queries) ListZones(ctx context.Context) ([]ListZonesRow, error) {
 			&i.Name,
 			&i.IsPaused,
 			&i.PauseReason,
+			&i.DelayMinutes,
+			&i.DelayReason,
 			&i.Geojson,
 			&i.UpdatedAt,
 		); err != nil {
@@ -1798,6 +1817,44 @@ func (q *Queries) SetRestaurantAccepting(ctx context.Context, arg SetRestaurantA
 	return result.RowsAffected(), nil
 }
 
+const setRestaurantBusy = `-- name: SetRestaurantBusy :execrows
+UPDATE catalog.restaurants SET busy_extra_minutes = $1, busy_until = $2, updated_at = now()
+WHERE id = $3
+`
+
+type SetRestaurantBusyParams struct {
+	ExtraMinutes int16              `json:"extra_minutes"`
+	Until        pgtype.Timestamptz `json:"until"`
+	ID           uuid.UUID          `json:"id"`
+}
+
+func (q *Queries) SetRestaurantBusy(ctx context.Context, arg SetRestaurantBusyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRestaurantBusy, arg.ExtraMinutes, arg.Until, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setZoneDelay = `-- name: SetZoneDelay :execrows
+UPDATE catalog.zones SET delay_minutes = $1, delay_reason = $2, updated_at = now()
+WHERE id = $3
+`
+
+type SetZoneDelayParams struct {
+	DelayMinutes int16     `json:"delay_minutes"`
+	DelayReason  string    `json:"delay_reason"`
+	ID           uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SetZoneDelay(ctx context.Context, arg SetZoneDelayParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setZoneDelay, arg.DelayMinutes, arg.DelayReason, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const slugTaken = `-- name: SlugTaken :one
 SELECT EXISTS (SELECT 1 FROM catalog.restaurants WHERE slug = $1)::boolean AS taken
 `
@@ -2137,7 +2194,7 @@ func (q *Queries) ValidShape(ctx context.Context, geojson string) (bool, error) 
 }
 
 const zoneAt = `-- name: ZoneAt :one
-SELECT id, name, is_paused, pause_reason
+SELECT id, name, is_paused, pause_reason, delay_minutes, delay_reason
 FROM catalog.zones
 WHERE ST_Covers(area, ST_MakePoint($1::float8, $2::float8)::geography)
 ORDER BY ST_Area(area)
@@ -2150,10 +2207,12 @@ type ZoneAtParams struct {
 }
 
 type ZoneAtRow struct {
-	ID          uuid.UUID `json:"id"`
-	Name        string    `json:"name"`
-	IsPaused    bool      `json:"is_paused"`
-	PauseReason string    `json:"pause_reason"`
+	ID           uuid.UUID `json:"id"`
+	Name         string    `json:"name"`
+	IsPaused     bool      `json:"is_paused"`
+	PauseReason  string    `json:"pause_reason"`
+	DelayMinutes int16     `json:"delay_minutes"`
+	DelayReason  string    `json:"delay_reason"`
 }
 
 // The smallest zone covering a point. Uses zones_area_gist.
@@ -2165,6 +2224,8 @@ func (q *Queries) ZoneAt(ctx context.Context, arg ZoneAtParams) (ZoneAtRow, erro
 		&i.Name,
 		&i.IsPaused,
 		&i.PauseReason,
+		&i.DelayMinutes,
+		&i.DelayReason,
 	)
 	return i, err
 }

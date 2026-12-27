@@ -15,6 +15,7 @@ import { cartRules, useCart } from "@/lib/cart";
 import { errorKey } from "@/lib/errors";
 import { useI18n } from "@/lib/i18n";
 import { checkAddress, labelOf, useDeliveryPlace } from "@/lib/addresses";
+import { delayTexts } from "@/lib/delays";
 import { problemKey } from "@/lib/offers";
 import { type PayChoice, payOnline, walletCovers } from "@/lib/payments";
 import { api } from "@/lib/session";
@@ -128,6 +129,11 @@ export default function CartScreen() {
             {t("cart.eta", { minutes: quote.data.eta_minutes })} · {t("cart.distance", { distance: formatDistance(locale, quote.data.bill.distance_m) })}
           </T>
         ) : null}
+        {delayTexts(t, quote.data?.delays).map((d) => (
+          <T key={d} style={styles.warn}>
+            ⏱ {d}
+          </T>
+        ))}
 
         <View style={styles.box}>
           {cart.items.map((i) => (

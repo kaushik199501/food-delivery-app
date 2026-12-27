@@ -45,6 +45,11 @@ Only accounts with the admin role get in.
 - **Coupons**: every coupon with what it gives, where, who pays (platform or the restaurant), limits,
   uses and total given. Add or edit with field-level errors; switch on/off with one click (instant,
   undone if refused). Codes can't change once made; private coupons work only when typed.
+- **Delivery zones** also have a **Deliveries: on time / slower (rain, lots of orders, traffic,
+  festival) +N min** control that lengthens every ETA in the zone and tells customers why.
+- **Order detail → Cancel order…**: reason, who caused it, a preview of the refund and any
+  restaurant compensation or penalty, refund destination, and the customer's refunds this month.
+  **Settings → Cancellations and refunds** holds the free-cancel time, penalty and monthly limits.
 - **Payments**: every online payment attempt (paid, started, failed), every refund (to wallet or
   the original payment; waiting, sent, or failed after 10 tries), and the nightly **Daily check**
   against the gateway with each mismatch explained. Any day can be checked again on demand.

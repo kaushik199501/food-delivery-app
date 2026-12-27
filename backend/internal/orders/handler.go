@@ -56,6 +56,10 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/admin/orders", h.adminList)
 		r.Get("/v1/admin/settings/pricing", h.getPricing)
 		r.Put("/v1/admin/settings/pricing", h.putPricing)
+		r.Post("/v1/admin/orders/{id}/cancel", h.change(StatusCancelled))
+		r.Get("/v1/admin/settings/safeguards", h.getSafeguards)
+		r.Put("/v1/admin/settings/safeguards", h.putSafeguards)
+		r.Get("/v1/admin/customers/{customerID}/refunds", h.refundUse)
 		r.Get("/v1/admin/coupons", h.listCoupons)
 		r.Post("/v1/admin/coupons", h.createCoupon)
 		r.Put("/v1/admin/coupons/{couponID}", h.updateCoupon)
@@ -168,6 +172,37 @@ func (h *Handler) putPricing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) getSafeguards(w http.ResponseWriter, r *http.Request) {
+	httpx.JSON(w, http.StatusOK, h.svc.Safeguards(r.Context()))
+}
+
+func (h *Handler) putSafeguards(w http.ResponseWriter, r *http.Request) {
+	g := h.svc.Safeguards(r.Context()) // a form may send only some fields
+	if !decode(w, r, &g) {
+		return
+	}
+	out, err := h.svc.SetSafeguards(r.Context(), g, customerID(r))
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, out)
+}
+
+// refundUse: a customer's refunds this month against the limits (admin).
+func (h *Handler) refundUse(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "customerID")
+	if !ok {
+		return
+	}
+	u, err := h.svc.RefundUse(r.Context(), id)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, u)
 }
 
 func customerID(r *http.Request) uuid.UUID {
@@ -313,6 +348,7 @@ func (h *Handler) riderTrips(w http.ResponseWriter, r *http.Request) {
 
 type changeBody struct {
 	RefundTo    string `json:"refund_to"`
+	Fault       string `json:"fault"`
 	PrepMinutes int    `json:"prep_minutes"`
 	Reason      string `json:"reason"`
 	OTP         string `json:"otp"`
@@ -329,7 +365,7 @@ func (h *Handler) change(to string) http.HandlerFunc {
 			return
 		}
 		c, _ := auth.FromContext(r.Context())
-		o, err := h.svc.Transition(r.Context(), c, id, Change{To: to, PrepMinutes: b.PrepMinutes, Reason: b.Reason, OTP: b.OTP, RefundTo: b.RefundTo})
+		o, err := h.svc.Transition(r.Context(), c, id, Change{To: to, PrepMinutes: b.PrepMinutes, Reason: b.Reason, OTP: b.OTP, RefundTo: b.RefundTo, Fault: b.Fault})
 		if err != nil {
 			h.fail(w, err)
 			return

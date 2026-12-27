@@ -186,9 +186,12 @@ func TestOrderLifecycle(t *testing.T) {
 	if _, err := f.svc.Transition(ctx, f.owner, o.ID, Change{To: StatusAccepted, PrepMinutes: 15}); err != nil {
 		t.Fatal(err)
 	}
-	// Kitchen started: the customer can no longer cancel.
+	// Kitchen started (after the free-cancel time): the customer can no longer cancel.
+	if _, err := f.svc.pool.Exec(ctx, `UPDATE orders.orders SET placed_at = now() - interval '5 minutes' WHERE id = $1`, o.ID); err != nil {
+		t.Fatal(err)
+	}
 	_, err = f.svc.Transition(ctx, f.customer, o.ID, Change{To: StatusCancelled, Reason: "changed my mind"})
-	wantErr(t, err, "invalid_transition")
+	wantErr(t, err, "kitchen_started")
 
 	// Handover needs a rider and the rider's pickup OTP.
 	_, err = f.svc.Transition(ctx, f.owner, o.ID, Change{To: StatusPickedUp, OTP: "0000"})

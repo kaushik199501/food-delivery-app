@@ -85,7 +85,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cancel before the restaurant accepts (customer). A paid order is refunded to source or wallet. */
+        /** Cancel (customer): before the restaurant accepts, or within the free-cancel time after placing (409 kitchen_started after that). A paid order is refunded to source or wallet. */
         post: operations["cancelOrder"];
         delete?: never;
         options?: never;
@@ -382,6 +382,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/orders/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel any open order, saying who caused it; the refund rules decide the money (admin) */
+        post: operations["adminCancelOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/safeguards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Free-cancel time, restaurant penalty and monthly refund limits (admin) */
+        get: operations["adminGetSafeguards"];
+        /** Change the rules (fields left out keep their value) (admin) */
+        put: operations["adminPutSafeguards"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/customers/{customerID}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A customer's refunds since the 1st of the month against the limits (admin) */
+        get: operations["adminCustomerRefunds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/payments": {
         parameters: {
             query?: never;
@@ -538,6 +590,34 @@ export interface components {
         };
         /** @enum {string} */
         SurgeReason: "rain" | "demand" | "late_night";
+        /**
+         * @description Who caused a cancelled or rejected order
+         * @enum {string}
+         */
+        Fault: "customer" | "restaurant" | "rider" | "platform";
+        Safeguards: {
+            /** @description Customer can cancel this long after placing even if accepted */
+            cancel_grace_seconds: number;
+            /** @description Of the food, when a restaurant cancels after accepting */
+            restaurant_fault_penalty_pct: number;
+            monthly_refund_count: number;
+            monthly_refund_paise: number;
+        };
+        RefundUse: {
+            count: number;
+            paise: number;
+            limit_count: number;
+            limit_paise: number;
+            /** @description Another refund would pass a limit */
+            over: boolean;
+        };
+        Delays: {
+            /** @description The kitchen is busy */
+            busy_minutes: number;
+            zone_minutes: number;
+            /** @enum {string} */
+            zone_reason?: "rain" | "demand" | "traffic" | "festival";
+        };
         WalletTxn: {
             id: number;
             /** @description + in, - out */
@@ -722,6 +802,7 @@ export interface components {
             coupon?: components["schemas"]["CouponResult"];
             /** @description Offer 'pay from wallet' when it covers the total */
             wallet_balance_paise: number;
+            delays?: components["schemas"]["Delays"];
             offers: components["schemas"]["Offer"][];
         };
         StatusEvent: {
@@ -757,6 +838,29 @@ export interface components {
             payment_expires_at?: string;
             /** @enum {string} */
             refund_to?: "source" | "wallet";
+            /**
+             * Format: date-time
+             * @description Promised delivery time of an open order
+             */
+            arrive_by?: string;
+            /** @description Customer: the Cancel button works now */
+            can_cancel?: boolean;
+            /**
+             * Format: date-time
+             * @description Customer: free-cancel time ends (accepted orders)
+             */
+            cancel_until?: string;
+            fault?: components["schemas"]["Fault"];
+            refund_paise?: number;
+            /** @description Restaurant and admin only */
+            restaurant_compensated?: boolean;
+            /** @description Restaurant and admin only */
+            restaurant_penalty_paise?: number;
+            /**
+             * Format: uuid
+             * @description Admin only
+             */
+            customer_id?: string;
             delivery_address?: string;
             delivery_lat?: number;
             delivery_lng?: number;
@@ -1423,6 +1527,99 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    adminCancelOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                    fault: components["schemas"]["Fault"];
+                    /** @enum {string} */
+                    refund_to?: "source" | "wallet";
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Order"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    adminGetSafeguards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Safeguards"];
+                };
+            };
+        };
+    };
+    adminPutSafeguards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Safeguards"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Safeguards"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    adminCustomerRefunds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                customerID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Use */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundUse"];
+                };
+            };
         };
     };
     adminListPayments: {

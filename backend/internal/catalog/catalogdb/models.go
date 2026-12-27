@@ -133,6 +133,8 @@ type CatalogRestaurant struct {
 	ImageUrl           string             `json:"image_url"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	BusyExtraMinutes   int16              `json:"busy_extra_minutes"`
+	BusyUntil          pgtype.Timestamptz `json:"busy_until"`
 }
 
 type CatalogRestaurantHour struct {
@@ -143,13 +145,15 @@ type CatalogRestaurantHour struct {
 }
 
 type CatalogZone struct {
-	ID          uuid.UUID          `json:"id"`
-	Name        string             `json:"name"`
-	Area        interface{}        `json:"area"`
-	IsPaused    bool               `json:"is_paused"`
-	PauseReason string             `json:"pause_reason"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	ID           uuid.UUID          `json:"id"`
+	Name         string             `json:"name"`
+	Area         interface{}        `json:"area"`
+	IsPaused     bool               `json:"is_paused"`
+	PauseReason  string             `json:"pause_reason"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	DelayMinutes int16              `json:"delay_minutes"`
+	DelayReason  string             `json:"delay_reason"`
 }
 
 type DispatchJob struct {
@@ -347,6 +351,12 @@ type OrdersOrder struct {
 	CouponCode              string             `json:"coupon_code"`
 	PaymentExpiresAt        pgtype.Timestamptz `json:"payment_expires_at"`
 	RefundTo                string             `json:"refund_to"`
+	EtaMinutes              int32              `json:"eta_minutes"`
+	TravelMinutes           int32              `json:"travel_minutes"`
+	Fault                   string             `json:"fault"`
+	RefundPaise             int64              `json:"refund_paise"`
+	RestaurantCompensated   bool               `json:"restaurant_compensated"`
+	RestaurantPenaltyPaise  int64              `json:"restaurant_penalty_paise"`
 }
 
 type OrdersOrderItem struct {

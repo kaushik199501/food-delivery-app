@@ -130,6 +130,11 @@ export default function RestaurantScreen() {
               {t("restaurant.costForTwo", { amount: formatMoney(locale, r.avg_cost_for_two_paise) })}
             </T>
             <OfferStrip id={r.id} />
+            {r.busy_minutes > 0 && !closed ? (
+              <View style={styles.closedBox} accessibilityLiveRegion="polite">
+                <T>⏱ {t("delay.busy", { minutes: r.busy_minutes })}</T>
+              </View>
+            ) : null}
             {closedByHours ? (
               <View style={styles.closedBox} accessibilityLiveRegion="polite">
                 <T style={{ fontFamily: fontFamily(locale, "semibold") }}>

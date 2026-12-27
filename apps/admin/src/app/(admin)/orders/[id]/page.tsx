@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import { ErrorNote, Pill, rupees, when } from "@/components/ui";
+import { CancelOrder } from "@/components/CancelOrder";
+import { outcomeText } from "@/lib/cancel";
 import { payLabel } from "@/lib/payments";
 
 export default function OrderShow() {
@@ -52,7 +54,16 @@ export default function OrderShow() {
             <>
               <h2>Reason</h2>
               <p>{o.cancel_reason}</p>
+              {outcomeText(o).map((l) => (
+                <p key={l} className="muted" style={{ margin: "2px 0" }}>
+                  {l}
+                </p>
+              ))}
             </>
+          )}
+          {o.arrive_by && <p className="muted">Promised by {when(o.arrive_by)}</p>}
+          {["awaiting_payment", "placed", "accepted", "ready", "picked_up"].includes(o.status) && (
+            <CancelOrder o={o} onDone={() => void query.refetch()} />
           )}
         </section>
         <section className="panel">

@@ -11,7 +11,10 @@ import { RiderTracker } from "@/components/tracker";
 import { Button, Screen, T } from "@/components/ui";
 import { errorKey } from "@/lib/errors";
 import { useI18n } from "@/lib/i18n";
+import { useCart } from "@/lib/cart";
+import { clockTime } from "@/lib/delays";
 import { payOnline, timeLeft } from "@/lib/payments";
+import { reorderLines } from "@/lib/reorder";
 import { type RiderPing, useOrderLive } from "@/lib/realtime";
 import { api } from "@/lib/session";
 import { colors, fontFamily, radius, space } from "@/lib/theme";
@@ -150,14 +153,43 @@ export default function OrderScreen() {
     onSettled: () => qc.invalidateQueries({ queryKey: ["order", id] }),
   });
 
-  // Countdown for an unpaid order, ticking once a second.
-  const awaiting = order.data?.status === "awaiting_payment";
+  // Countdowns (unpaid order, free-cancel time), ticking once a second.
+  const ticking = order.data?.status === "awaiting_payment" || !!order.data?.cancel_until;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!awaiting) return;
+    if (!ticking) return;
     const h = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(h);
-  }, [awaiting]);
+  }, [ticking]);
+
+  // "Order again": today's menu and prices; dishes that are gone are named.
+  const [reordering, setReordering] = useState(false);
+  async function reorder(o: Order) {
+    setReordering(true);
+    try {
+      const page = await qc.fetchQuery({
+        queryKey: ["restaurant", o.restaurant_id],
+        queryFn: async () => {
+          const { data, error } = await api.catalog.GET("/v1/restaurants/{id}", { params: { path: { id: o.restaurant_id } } });
+          if (error) throw new Error(error.error.message);
+          return data;
+        },
+        staleTime: 60_000,
+      });
+      const { items, missing } = reorderLines(o, page);
+      if (!items.length) {
+        Alert.alert(t("order.reorderNone"));
+        return;
+      }
+      useCart.setState({ restaurant: { id: o.restaurant_id, name: o.restaurant_name }, items });
+      router.push("/cart");
+      if (missing.length) Alert.alert(t("order.reorderMissing", { names: missing.join(", ") }));
+    } catch {
+      Alert.alert(t("common.offline"));
+    } finally {
+      setReordering(false);
+    }
+  }
 
   function askCancel(o: Order) {
     const refundable = o.payment_status === "paid" && o.payment_method === "online";
@@ -206,6 +238,9 @@ export default function OrderScreen() {
           {t(STATUS_TEXT[o.status])}
         </T>
         <T variant="muted">{o.restaurant_name}</T>
+        {o.arrive_by && o.status !== "awaiting_payment" ? (
+          <T style={semibold}>{t("order.arriveBy", { time: clockTime(locale, o.arrive_by) })}</T>
+        ) : null}
 
         {o.status === "awaiting_payment" ? (
           <View style={styles.payBox}>
@@ -250,13 +285,16 @@ export default function OrderScreen() {
           </View>
         ) : (
           <View style={styles.box}>
-            {o.cancel_reason ? <T>{o.cancel_reason}</T> : null}
+            {o.fault === "restaurant" ? <T>{t("order.fault.restaurant")}</T> : null}
+            {o.fault === "rider" || o.fault === "platform" ? <T>{t("order.fault.ours")}</T> : null}
+            {o.cancel_reason ? <T variant="muted">{o.cancel_reason}</T> : null}
+            {o.fault === "customer" && o.payment_status === "paid" && !o.refund_paise ? <T>{t("order.noRefundLate")}</T> : null}
             {o.payment_status === "refunded" ? (
               <T>
                 {o.refund_to === "wallet" || o.payment_method === "wallet"
-                  ? t("order.refundedWallet", { amount: formatMoney(locale, o.bill.total_paise) })
+                  ? t("order.refundedWallet", { amount: formatMoney(locale, o.refund_paise || o.bill.total_paise) })
                   : o.refund_to === "source"
-                    ? t("order.refundedSource", { amount: formatMoney(locale, o.bill.total_paise) })
+                    ? t("order.refundedSource", { amount: formatMoney(locale, o.refund_paise || o.bill.total_paise) })
                     : t("order.refunded")}
               </T>
             ) : null}
@@ -288,9 +326,22 @@ export default function OrderScreen() {
           </T>
         </View>
       </ScrollView>
-      {o.status === "placed" || o.status === "awaiting_payment" ? (
+      {!isOpen(o.status) ? (
         <View style={styles.footer}>
+          <Button title={t("order.reorder")} loading={reordering} onPress={() => void reorder(o)} />
+        </View>
+      ) : o.can_cancel && (!o.cancel_until || timeLeft(o.cancel_until, now)) ? (
+        <View style={styles.footer}>
+          {o.cancel_until && timeLeft(o.cancel_until, now) ? (
+            <T variant="muted">{t("order.freeCancel", { time: timeLeft(o.cancel_until, now)! })}</T>
+          ) : null}
           <Button kind="link" title={t("order.cancel")} loading={cancel.isPending} onPress={() => askCancel(o)} />
+        </View>
+      ) : o.status === "accepted" || o.status === "ready" ? (
+        <View style={styles.footer}>
+          <T variant="muted" style={styles.centerText}>
+            {t("order.cantCancel")}
+          </T>
         </View>
       ) : null}
     </Screen>
@@ -312,5 +363,6 @@ const styles = StyleSheet.create({
   muted: { color: colors.textMuted },
   line: { flexDirection: "row", alignItems: "center", gap: space.sm },
   divider: { height: 1, backgroundColor: colors.border },
-  footer: { alignItems: "center", paddingBottom: space.sm },
+  footer: { alignItems: "center", paddingBottom: space.sm, gap: space.xs },
+  centerText: { textAlign: "center" },
 });
