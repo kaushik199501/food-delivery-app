@@ -36,6 +36,7 @@ export const useSession = create<SessionState>((set) => ({
 export const api = createApi({
   catalogUrl: config.catalogUrl,
   identityUrl: config.identityUrl,
+  ordersUrl: config.ordersUrl,
   tokens: {
     get: () => useSession.getState().tokens,
     set: (t) => useSession.getState().setTokens(t),

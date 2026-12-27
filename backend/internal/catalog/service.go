@@ -25,6 +25,7 @@ type Querier interface {
 	GetRestaurant(ctx context.Context, id uuid.UUID) (catalogdb.GetRestaurantRow, error)
 	ListMenuCategories(ctx context.Context, restaurantID uuid.UUID) ([]catalogdb.ListMenuCategoriesRow, error)
 	ListMenuItems(ctx context.Context, restaurantID uuid.UUID) ([]catalogdb.ListMenuItemsRow, error)
+	ListMenuItemsByIDs(ctx context.Context, arg catalogdb.ListMenuItemsByIDsParams) ([]catalogdb.ListMenuItemsByIDsRow, error)
 }
 
 // Service holds catalog business logic.
@@ -143,4 +144,27 @@ func groupMenu(cats []catalogdb.ListMenuCategoriesRow, items []catalogdb.ListMen
 		}
 	}
 	return out
+}
+
+// PriceCheck is what the order service needs to price a cart.
+type PriceCheck struct {
+	Restaurant catalogdb.GetRestaurantRow        `json:"restaurant"`
+	Items      []catalogdb.ListMenuItemsByIDsRow `json:"items"`
+}
+
+// LookupItems returns the restaurant and the requested items that belong to it.
+// Items from other restaurants are simply missing from the result.
+func (s *Service) LookupItems(ctx context.Context, restaurantID uuid.UUID, ids []uuid.UUID) (PriceCheck, error) {
+	r, err := s.q.GetRestaurant(ctx, restaurantID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return PriceCheck{}, ErrNotFound
+	}
+	if err != nil {
+		return PriceCheck{}, err
+	}
+	items, err := s.q.ListMenuItemsByIDs(ctx, catalogdb.ListMenuItemsByIDsParams{RestaurantID: restaurantID, Ids: ids})
+	if err != nil {
+		return PriceCheck{}, err
+	}
+	return PriceCheck{Restaurant: r, Items: items}, nil
 }

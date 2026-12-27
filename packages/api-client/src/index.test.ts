@@ -34,7 +34,7 @@ describe("createApi", () => {
       expect(new URL(req.url).searchParams.get("lat")).toBe("22.55");
       return json(200, { restaurants: [] });
     });
-    const api = createApi({ catalogUrl: "http://c", identityUrl: "http://i", tokens: memoryStore(tokens("a1", "r1")), fetch: fetch as never });
+    const api = createApi({ catalogUrl: "http://c", identityUrl: "http://i", ordersUrl: "http://o", tokens: memoryStore(tokens("a1", "r1")), fetch: fetch as never });
     const { data } = await api.catalog.GET("/v1/restaurants", { params: { query: { lat: 22.55, lng: 88.35 } } });
     expect(data?.restaurants).toEqual([]);
   });
@@ -53,7 +53,7 @@ describe("createApi", () => {
         : json(401, { error: { code: "unauthenticated", message: "expired" } });
     });
     const store = memoryStore(tokens("a1", "r1"));
-    const api = createApi({ catalogUrl: "http://c", identityUrl: "http://i", tokens: store, fetch: fetch as never });
+    const api = createApi({ catalogUrl: "http://c", identityUrl: "http://i", ordersUrl: "http://o", tokens: store, fetch: fetch as never });
 
     const [a, b] = await Promise.all([api.identity.GET("/v1/me"), api.identity.GET("/v1/me")]);
     expect(a.response.status).toBe(200);
@@ -66,7 +66,7 @@ describe("createApi", () => {
     const onLoggedOut = vi.fn();
     const fetch = vi.fn(async () => json(401, { error: { code: "invalid_token", message: "x" } }));
     const store = memoryStore(tokens("a1", "r1"));
-    const api = createApi({ catalogUrl: "http://c", identityUrl: "http://i", tokens: store, onLoggedOut, fetch: fetch as never });
+    const api = createApi({ catalogUrl: "http://c", identityUrl: "http://i", ordersUrl: "http://o", tokens: store, onLoggedOut, fetch: fetch as never });
 
     const { response } = await api.identity.GET("/v1/me");
     expect(response.status).toBe(401);
@@ -76,7 +76,7 @@ describe("createApi", () => {
 
   it("does not retry auth endpoints", async () => {
     const fetch = vi.fn(async () => json(401, { error: { code: "invalid_code", message: "x" } }));
-    const api = createApi({ catalogUrl: "http://c", identityUrl: "http://i", tokens: memoryStore(tokens("a1", "r1")), fetch: fetch as never });
+    const api = createApi({ catalogUrl: "http://c", identityUrl: "http://i", ordersUrl: "http://o", tokens: memoryStore(tokens("a1", "r1")), fetch: fetch as never });
     await api.identity.POST("/v1/auth/otp/verify", { body: { phone: "9830012345", code: "1", app: "customer" } });
     expect(fetch).toHaveBeenCalledTimes(1);
   });

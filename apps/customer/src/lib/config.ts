@@ -2,4 +2,5 @@
 export const config = {
   catalogUrl: process.env.EXPO_PUBLIC_CATALOG_URL ?? "http://10.0.2.2:8081",
   identityUrl: process.env.EXPO_PUBLIC_IDENTITY_URL ?? "http://10.0.2.2:8082",
+  ordersUrl: process.env.EXPO_PUBLIC_ORDERS_URL ?? "http://10.0.2.2:8083",
 };

@@ -8,8 +8,11 @@ import (
 	"os"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog/catalogdb"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/cache"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/config"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
@@ -68,7 +71,12 @@ func run(ctx context.Context, log *slog.Logger) error {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
-	catalog.NewHandler(svc, log).Routes(r)
+	h := catalog.NewHandler(svc, log)
+	h.Routes(r)
+	r.Group(func(r chi.Router) {
+		r.Use(auth.InternalOnly(config.Env("INTERNAL_API_KEY", "")))
+		h.InternalRoutes(r)
+	})
 
 	return httpx.Serve(ctx, log, config.Env("CATALOG_HTTP_ADDR", ":8081"), r)
 }

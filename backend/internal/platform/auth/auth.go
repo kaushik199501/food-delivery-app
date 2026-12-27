@@ -6,6 +6,7 @@ package auth
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -187,4 +188,23 @@ func unauthorized(w http.ResponseWriter, status int, code, msg string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	fmt.Fprintf(w, `{"error":{"code":%q,"message":%q}}`+"\n", code, msg)
+}
+
+// InternalKeyHeader carries the shared key for service-to-service calls.
+const InternalKeyHeader = "X-Internal-Key"
+
+// InternalOnly guards /internal routes with a shared key. It is a stopgap
+// until services authenticate with signed service tokens; never expose
+// /internal routes through the public load balancer.
+func InternalOnly(key string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got := r.Header.Get(InternalKeyHeader)
+			if key == "" || subtle.ConstantTimeCompare([]byte(got), []byte(key)) != 1 {
+				unauthorized(w, http.StatusUnauthorized, "unauthenticated", "internal endpoint")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }

@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -30,10 +31,37 @@ type Handler struct {
 // NewHandler returns the catalog HTTP handler.
 func NewHandler(svc *Service, log *slog.Logger) *Handler { return &Handler{svc: svc, log: log} }
 
-// Routes mounts the catalog endpoints on r.
+// Routes mounts the public catalog endpoints on r.
 func (h *Handler) Routes(r chi.Router) {
 	r.Get("/v1/restaurants", h.listNearby)
 	r.Get("/v1/restaurants/{id}", h.restaurantPage)
+}
+
+// InternalRoutes mounts service-to-service endpoints (guarded by the caller).
+func (h *Handler) InternalRoutes(r chi.Router) {
+	r.Post("/internal/v1/price-check", h.priceCheck)
+}
+
+func (h *Handler) priceCheck(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		RestaurantID uuid.UUID   `json:"restaurant_id"`
+		ItemIDs      []uuid.UUID `json:"item_ids"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b); err != nil || len(b.ItemIDs) == 0 || len(b.ItemIDs) > 100 {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "restaurant_id and 1 to 100 item_ids are required")
+		return
+	}
+	pc, err := h.svc.LookupItems(r.Context(), b.RestaurantID, b.ItemIDs)
+	if errors.Is(err, ErrNotFound) {
+		httpx.Fail(w, http.StatusNotFound, "not_found", "restaurant not found")
+		return
+	}
+	if err != nil {
+		h.log.Error("catalog: price check", "err", err)
+		httpx.Fail(w, http.StatusInternalServerError, "internal", "could not check prices")
+		return
+	}
+	httpx.JSON(w, http.StatusOK, pc)
 }
 
 func (h *Handler) listNearby(w http.ResponseWriter, r *http.Request) {

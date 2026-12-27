@@ -3,6 +3,7 @@
 package api
 
 import (
+	"encoding/base64"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,8 @@ import (
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/identity"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/orders"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/cache"
 )
 
@@ -75,4 +78,11 @@ func TestIdentitySpecMatchesRoutes(t *testing.T) {
 	r := chi.NewRouter()
 	identity.NewHandler(identity.NewTestService(), discard).Routes(r)
 	assertSame(t, specRoutes(t, "identity.yaml"), routerRoutes(t, r))
+}
+
+func TestOrdersSpecMatchesRoutes(t *testing.T) {
+	r := chi.NewRouter()
+	signer, _ := auth.NewSigner(base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	orders.NewHandler(nil, signer.Verifier(), discard).Routes(r)
+	assertSame(t, specRoutes(t, "orders.yaml"), routerRoutes(t, r))
 }

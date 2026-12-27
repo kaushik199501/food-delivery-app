@@ -47,6 +47,11 @@ func (f *fakeQuerier) ListMenuCategories(context.Context, uuid.UUID) ([]catalogd
 	return f.cats, nil
 }
 
+func (f *fakeQuerier) ListMenuItemsByIDs(context.Context, catalogdb.ListMenuItemsByIDsParams) ([]catalogdb.ListMenuItemsByIDsRow, error) {
+	f.calls++
+	return nil, nil
+}
+
 func (f *fakeQuerier) ListMenuItems(context.Context, uuid.UUID) ([]catalogdb.ListMenuItemsRow, error) {
 	f.calls++
 	return f.items, nil

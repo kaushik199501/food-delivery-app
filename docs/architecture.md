@@ -6,7 +6,7 @@
 |------------|------------------------|--------------|
 | catalog    | `catalog`: restaurants, menus | done |
 | identity   | `identity`: users, roles, refresh tokens (OTPs and rate limits in Redis) | done |
-| order      | `orders`: carts, orders, status history | planned |
+| orders     | `orders`: orders, items, status history, outbox | done (#6) |
 | dispatch   | `dispatch`: riders, offers, assignments | planned |
 | ledger     | `ledger`: double-entry accounts and postings, paise | planned |
 | realtime   | none: Socket.IO-compatible gateway over Redis pub/sub | planned |
@@ -57,3 +57,22 @@ data goes through React Query (cache + optimistic updates); small client state
   revokes every token from that login.
 - SMS provider is not chosen yet: OTPs go to the service log in dev, and the service
   refuses to start with `APP_ENV=production` until a provider is wired in.
+
+## Orders
+
+- The app sends item IDs and quantities only. The order service asks catalog for live
+  prices over `POST /internal/v1/price-check` and prices the cart itself (`orders.Pricing`:
+  delivery fee by distance with a cap, platform fee, 5% GST on food under section 9(5),
+  18% on fees, tip). Fees move to admin settings in #21.
+- Placing is idempotent: the app sends an `idempotency_key`; a retry returns the same order.
+- Status flow and who may move it are one table in `internal/orders/states.go`
+  (placed, accepted, ready, picked_up, delivered; exits rejected and cancelled). Customers can
+  cancel only before the restaurant accepts.
+- Two 4-digit OTPs per order: the rider shows the pickup OTP to the restaurant at handover,
+  and the customer gives the delivery OTP to the rider at the door. Each party's view of
+  an order leaves out what it shouldn't see (restaurants never get the address).
+- Every change writes a status-history row and an outbox row in the same transaction; a
+  background loop publishes outbox rows to Kafka (`order.placed`, `order.status_changed`),
+  at least once. Consumers must be idempotent.
+- `/internal/...` routes are protected by `X-Internal-Key` (shared `INTERNAL_API_KEY`) and must
+  not be exposed through the public load balancer. Signed service tokens replace this later.

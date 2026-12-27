@@ -2,11 +2,13 @@ import createClient from "openapi-fetch";
 
 import type { components as CatalogComponents, paths as CatalogPaths } from "./gen/catalog";
 import type { components as IdentityComponents, paths as IdentityPaths } from "./gen/identity";
+import type { components as OrdersComponents, paths as OrdersPaths } from "./gen/orders";
 
-export type { CatalogPaths, IdentityPaths };
+export type { CatalogPaths, IdentityPaths, OrdersPaths };
 
 type CatalogSchemas = CatalogComponents["schemas"];
 type IdentitySchemas = IdentityComponents["schemas"];
+type OrdersSchemas = OrdersComponents["schemas"];
 
 export type RestaurantSummary = CatalogSchemas["RestaurantSummary"];
 export type Restaurant = CatalogSchemas["Restaurant"];
@@ -17,6 +19,12 @@ export type Tokens = IdentitySchemas["Tokens"];
 export type User = IdentitySchemas["User"];
 export type Role = IdentitySchemas["Role"];
 export type LoginResult = IdentitySchemas["LoginResult"];
+export type Order = OrdersSchemas["Order"];
+export type OrderStatus = OrdersSchemas["OrderStatus"];
+export type Quote = OrdersSchemas["Quote"];
+export type Bill = OrdersSchemas["Bill"];
+export type Cart = OrdersSchemas["Cart"];
+export type CartLine = OrdersSchemas["CartLine"];
 export type ApiError = CatalogSchemas["ErrorBody"]["error"];
 
 /** Where the app keeps its tokens: SecureStore on mobile, memory + httpOnly cookie on web. */
@@ -28,6 +36,7 @@ export interface TokenStore {
 export interface ApiConfig {
   catalogUrl: string;
   identityUrl: string;
+  ordersUrl: string;
   tokens: TokenStore;
   /** Called when the refresh token is rejected; the app should show its login screen. */
   onLoggedOut?: () => void;
@@ -85,6 +94,7 @@ export function createApi(config: ApiConfig) {
   return {
     catalog: createClient<CatalogPaths>({ baseUrl: config.catalogUrl, fetch: authFetch }),
     identity: createClient<IdentityPaths>({ baseUrl: config.identityUrl, fetch: authFetch }),
+    orders: createClient<OrdersPaths>({ baseUrl: config.ordersUrl, fetch: authFetch }),
   };
 }
 

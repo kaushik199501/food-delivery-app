@@ -11,6 +11,7 @@ See [docs/architecture.md](docs/architecture.md) for how the pieces fit.
 backend/            Go services (one module, one binary per service)
   cmd/catalog/      restaurant discovery and menus  (:8081)
   cmd/identity/     logins and tokens                (:8082)
+  cmd/orders/       quotes, orders, order lifecycle  (:8083)
   cmd/idctl/        create staff/admin/rider accounts, generate dev keys
   cmd/seed/         loads fake Kolkata restaurants
   db/migrations/    golang-migrate SQL migrations
@@ -36,6 +37,7 @@ make seed           # 12 fake Kolkata restaurants with menus
 make test           # unit + integration tests
 make run-catalog    # :8081
 make run-identity   # :8082, prints OTPs to its log in dev
+make run-orders     # :8083
 ```
 
 Try it:
@@ -61,6 +63,16 @@ curl -XPOST localhost:8082/v1/auth/signup      -d '{"signup_token":"...","full_n
 IDCTL_PASSWORD='a long password' go run ./backend/cmd/idctl create-staff -email admin@example.com -name Admin -role admin
 curl -XPOST localhost:8082/v1/auth/login -d '{"email":"admin@example.com","password":"a long password","app":"admin"}'
 # -> totp_setup_required: POST /v1/auth/totp/setup, scan otpauth_url, POST /v1/auth/totp/confirm
+```
+
+### Place an order (orders)
+
+```sh
+# with a customer access token from the login above
+curl -XPOST localhost:8083/v1/orders/quote -H "Authorization: Bearer $AT" -d '{
+  "restaurant_id":"<id>","lines":[{"item_id":"<id>","quantity":2}],
+  "address":{"text":"18 Park Street, Flat 3B","lat":22.5535,"lng":88.3520},"tip_paise":2000}'
+# same body plus "payment_method":"cod","idempotency_key":"<random>" to POST /v1/orders
 ```
 
 ## API conventions

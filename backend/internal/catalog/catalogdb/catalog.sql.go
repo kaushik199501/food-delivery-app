@@ -188,6 +188,52 @@ func (q *Queries) ListMenuItems(ctx context.Context, restaurantID uuid.UUID) ([]
 	return items, nil
 }
 
+const listMenuItemsByIDs = `-- name: ListMenuItemsByIDs :many
+SELECT id, name, price_paise, is_veg, is_available
+FROM catalog.menu_items
+WHERE restaurant_id = $1 AND id = ANY($2::uuid[])
+`
+
+type ListMenuItemsByIDsParams struct {
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
+	Ids          []uuid.UUID `json:"ids"`
+}
+
+type ListMenuItemsByIDsRow struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	PricePaise  int64     `json:"price_paise"`
+	IsVeg       bool      `json:"is_veg"`
+	IsAvailable bool      `json:"is_available"`
+}
+
+// Price check for an order: only items of this restaurant, in one query.
+func (q *Queries) ListMenuItemsByIDs(ctx context.Context, arg ListMenuItemsByIDsParams) ([]ListMenuItemsByIDsRow, error) {
+	rows, err := q.db.Query(ctx, listMenuItemsByIDs, arg.RestaurantID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMenuItemsByIDsRow{}
+	for rows.Next() {
+		var i ListMenuItemsByIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.PricePaise,
+			&i.IsVeg,
+			&i.IsAvailable,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNearbyRestaurants = `-- name: ListNearbyRestaurants :many
 SELECT
     r.id, r.slug, r.name, r.cuisines, r.area,

@@ -78,3 +78,9 @@ INSERT INTO catalog.menu_items (
 ) VALUES (
     @restaurant_id, @category_id, @name, @description, @price_paise, @is_veg, @image_url, @sort_order
 );
+
+-- name: ListMenuItemsByIDs :many
+-- Price check for an order: only items of this restaurant, in one query.
+SELECT id, name, price_paise, is_veg, is_available
+FROM catalog.menu_items
+WHERE restaurant_id = @restaurant_id AND id = ANY(@ids::uuid[]);
