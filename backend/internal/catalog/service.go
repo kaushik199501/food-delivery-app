@@ -15,6 +15,7 @@ import (
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog/catalogdb"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/cache"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 )
 
@@ -31,6 +32,18 @@ type Querier interface {
 	SetRestaurantAccepting(ctx context.Context, arg catalogdb.SetRestaurantAcceptingParams) (int64, error)
 	SetMenuItemAvailable(ctx context.Context, arg catalogdb.SetMenuItemAvailableParams) (int64, error)
 	AdminListRestaurants(ctx context.Context, arg catalogdb.AdminListRestaurantsParams) ([]catalogdb.AdminListRestaurantsRow, error)
+	// Zones and hours (#17)
+	CountZones(ctx context.Context) (int64, error)
+	ZoneAt(ctx context.Context, arg catalogdb.ZoneAtParams) (catalogdb.ZoneAtRow, error)
+	RestaurantInZone(ctx context.Context, arg catalogdb.RestaurantInZoneParams) (bool, error)
+	ListZones(ctx context.Context) ([]catalogdb.ListZonesRow, error)
+	CreateZone(ctx context.Context, arg catalogdb.CreateZoneParams) (uuid.UUID, error)
+	UpdateZone(ctx context.Context, arg catalogdb.UpdateZoneParams) (int64, error)
+	PauseZone(ctx context.Context, arg catalogdb.PauseZoneParams) (int64, error)
+	DeleteZone(ctx context.Context, id uuid.UUID) (int64, error)
+	ListHours(ctx context.Context, ids []uuid.UUID) ([]catalogdb.CatalogRestaurantHour, error)
+	ReplaceHours(ctx context.Context, arg catalogdb.ReplaceHoursParams) error
+	ValidShape(ctx context.Context, geojson string) (bool, error)
 }
 
 // Service holds catalog business logic.
@@ -39,11 +52,13 @@ type Service struct {
 	cache   cache.Cache
 	menuTTL time.Duration
 	log     *slog.Logger
+	zoning  zoning
+	now     func() time.Time
 }
 
 // NewService wires a Service. menuTTL controls how long a restaurant page is cached.
 func NewService(q Querier, c cache.Cache, menuTTL time.Duration, log *slog.Logger) *Service {
-	return &Service{q: q, cache: c, menuTTL: menuTTL, log: log}
+	return &Service{q: q, cache: c, menuTTL: menuTTL, log: log, now: time.Now}
 }
 
 // NearbyParams filters the restaurant list.
@@ -54,16 +69,48 @@ type NearbyParams struct {
 	Limit    int32
 }
 
-// Nearby lists restaurants around a point, nearest first. Not cached: results
-// depend on the customer's exact location.
-func (s *Service) Nearby(ctx context.Context, p NearbyParams) ([]catalogdb.ListNearbyRestaurantsRow, error) {
+// Nearby lists restaurants around a point, nearest first, with open/closed and
+// delivery time. With zones set up, only restaurants in the customer's zone are
+// listed. Three queries whatever the list length. Not cached: results depend
+// on the customer's exact location and the time.
+func (s *Service) Nearby(ctx context.Context, p NearbyParams) (NearbyResult, error) {
+	zone, err := s.ZoneAt(ctx, p.Lat, p.Lng)
+	if err != nil {
+		return NearbyResult{}, err
+	}
+	out := NearbyResult{Restaurants: []NearbyRestaurant{}, Zone: zone}
+	if zone.Status == ZoneOutside {
+		return out, nil
+	}
 	q := pgtype.Text{}
 	if p.Query != "" {
 		q = pgtype.Text{String: p.Query, Valid: true}
 	}
-	return s.q.ListNearbyRestaurants(ctx, catalogdb.ListNearbyRestaurantsParams{
-		Lat: p.Lat, Lng: p.Lng, RadiusM: p.RadiusM, Query: q, MaxResults: p.Limit,
-	})
+	arg := catalogdb.ListNearbyRestaurantsParams{Lat: p.Lat, Lng: p.Lng, RadiusM: p.RadiusM, Query: q, MaxResults: p.Limit}
+	if zone.ID != nil {
+		arg.ZoneID = pgtype.UUID{Bytes: *zone.ID, Valid: true}
+	}
+	rows, err := s.q.ListNearbyRestaurants(ctx, arg)
+	if err != nil || len(rows) == 0 {
+		return out, err
+	}
+	ids := make([]uuid.UUID, len(rows))
+	for i, r := range rows {
+		ids[i] = r.ID
+	}
+	hours, err := s.q.ListHours(ctx, ids)
+	if err != nil {
+		return out, err
+	}
+	slots, now := slotsFromRows(hours), s.now()
+	for _, r := range rows {
+		out.Restaurants = append(out.Restaurants, NearbyRestaurant{
+			ListNearbyRestaurantsRow: r,
+			OpenState:                OpenAt(slots[r.ID], now),
+			EtaMinutes:               geo.ETAMinutes(int(r.PrepTimeMinutes), int(r.DistanceM)),
+		})
+	}
+	return out, nil
 }
 
 // MenuItem is one dish. Prices are integer paise.
@@ -88,17 +135,21 @@ type MenuCategory struct {
 type RestaurantPage struct {
 	Restaurant catalogdb.GetRestaurantRow `json:"restaurant"`
 	Menu       []MenuCategory             `json:"menu"`
+	Hours      []Slot                     `json:"hours"`
+	// Worked out per request from Hours (the rest of the page is cached).
+	Open OpenState `json:"open"`
 }
 
-func pageKey(id uuid.UUID) string { return "catalog:restaurant-page:v1:" + id.String() }
+func pageKey(id uuid.UUID) string { return "catalog:restaurant-page:v2:" + id.String() }
 
 // RestaurantPage returns a restaurant with its full menu. Menus change rarely,
-// so the page is cached; it is built with exactly three queries however many
+// so the page is cached; it is built with exactly four queries however many
 // categories the menu has.
 func (s *Service) RestaurantPage(ctx context.Context, id uuid.UUID) (RestaurantPage, error) {
 	var page RestaurantPage
 	key := pageKey(id)
 	if err := cache.GetJSON(ctx, s.cache, key, &page); err == nil {
+		page.Open = OpenAt(page.Hours, s.now())
 		return page, nil
 	} else if !errors.Is(err, cache.ErrMiss) {
 		s.log.Warn("catalog: cache read failed", "err", err) // fall through to the database
@@ -119,11 +170,19 @@ func (s *Service) RestaurantPage(ctx context.Context, id uuid.UUID) (RestaurantP
 	if err != nil {
 		return page, fmt.Errorf("list items: %w", err)
 	}
-	page = RestaurantPage{Restaurant: r, Menu: groupMenu(cats, items)}
+	hours, err := s.q.ListHours(ctx, []uuid.UUID{id})
+	if err != nil {
+		return page, fmt.Errorf("list hours: %w", err)
+	}
+	page = RestaurantPage{Restaurant: r, Menu: groupMenu(cats, items), Hours: slotsFromRows(hours)[id]}
+	if page.Hours == nil {
+		page.Hours = []Slot{}
+	}
 
 	if err := cache.SetJSON(ctx, s.cache, key, page, s.menuTTL); err != nil {
 		s.log.Warn("catalog: cache write failed", "err", err)
 	}
+	page.Open = OpenAt(page.Hours, s.now())
 	return page, nil
 }
 
@@ -180,11 +239,13 @@ func groupMenu(cats []catalogdb.ListMenuCategoriesRow, items []catalogdb.ListMen
 type PriceCheck struct {
 	Restaurant catalogdb.GetRestaurantRow        `json:"restaurant"`
 	Items      []catalogdb.ListMenuItemsByIDsRow `json:"items"`
+	// Set when the caller sent the delivery point.
+	Serviceability *Serviceability `json:"serviceability,omitempty"`
 }
 
 // LookupItems returns the restaurant and the requested items that belong to it.
 // Items from other restaurants are simply missing from the result.
-func (s *Service) LookupItems(ctx context.Context, restaurantID uuid.UUID, ids []uuid.UUID) (PriceCheck, error) {
+func (s *Service) LookupItems(ctx context.Context, restaurantID uuid.UUID, ids []uuid.UUID, to *geo.Point) (PriceCheck, error) {
 	r, err := s.q.GetRestaurant(ctx, restaurantID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PriceCheck{}, ErrNotFound
@@ -196,7 +257,15 @@ func (s *Service) LookupItems(ctx context.Context, restaurantID uuid.UUID, ids [
 	if err != nil {
 		return PriceCheck{}, err
 	}
-	return PriceCheck{Restaurant: r, Items: items}, nil
+	pc := PriceCheck{Restaurant: r, Items: items}
+	if to != nil {
+		sv, err := s.serviceability(ctx, restaurantID, to.Lat, to.Lng, s.now())
+		if err != nil {
+			return PriceCheck{}, err
+		}
+		pc.Serviceability = &sv
+	}
+	return pc, nil
 }
 
 // AdminList is every restaurant by name for the admin panel; q matches name or area.

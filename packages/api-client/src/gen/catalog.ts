@@ -72,6 +72,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/serviceability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether we deliver to a point now (outside every zone, or the zone is paused) */
+        get: operations["getServiceability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{id}/hours": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Opening hours, Kolkata time; empty means open all day (owner, staff, admin) */
+        get: operations["getRestaurantHours"];
+        /** Replace the week's hours; up to 3 periods a day, no overlaps, may run past midnight */
+        put: operations["setRestaurantHours"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Delivery zones (admin) */
+        get: operations["adminListZones"];
+        put?: never;
+        post: operations["adminCreateZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/zones/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["adminUpdateZone"];
+        post?: never;
+        delete: operations["adminDeleteZone"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/zones/{id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pause (with a reason customers see, e.g. Heavy rain) or resume a zone */
+        put: operations["adminPauseZone"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/restaurants": {
         parameters: {
             query?: never;
@@ -116,6 +201,15 @@ export interface components {
             lat: number;
             lng: number;
             distance_m: number;
+            open_now: boolean;
+            /**
+             * Format: date-time
+             * @description Next opening
+             */
+            opens_at?: string;
+            always_open: boolean;
+            /** @description Cooking time + about 4 min per km + 5 min */
+            eta_minutes: number;
         };
         Restaurant: {
             /** Format: uuid */
@@ -155,6 +249,48 @@ export interface components {
         RestaurantPage: {
             restaurant: components["schemas"]["Restaurant"];
             menu: components["schemas"]["MenuCategory"][];
+            hours: components["schemas"]["Slot"][];
+            open: components["schemas"]["OpenState"];
+        };
+        Slot: {
+            /** @description 0 = Sunday */
+            day: number;
+            opens: string;
+            /** @description Before opens means past midnight */
+            closes: string;
+        };
+        HoursBody: {
+            hours: components["schemas"]["Slot"][];
+        };
+        OpenState: {
+            open_now: boolean;
+            /** Format: date-time */
+            opens_at?: string;
+            always_open: boolean;
+        };
+        ZoneInfo: {
+            /** @enum {string} */
+            status: "ok" | "outside" | "paused";
+            /** Format: uuid */
+            id?: string;
+            name?: string;
+            /** @description Why the zone is paused */
+            reason?: string;
+        };
+        Zone: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            is_paused: boolean;
+            pause_reason: string;
+            /** @description Closed ring of [lng, lat] */
+            polygon: number[][];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ZoneInput: {
+            name: string;
+            polygon: number[][];
         };
     };
     responses: {
@@ -199,6 +335,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         restaurants: components["schemas"]["RestaurantSummary"][];
+                        zone: components["schemas"]["ZoneInfo"];
                     };
                 };
             };
@@ -295,6 +432,211 @@ export interface operations {
                 };
             };
             403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getServiceability: {
+        parameters: {
+            query: {
+                lat: number;
+                lng: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Zone status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ZoneInfo"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    getRestaurantHours: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Hours */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoursBody"];
+                };
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    setRestaurantHours: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HoursBody"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HoursBody"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    adminListZones: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Zones */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        zones: components["schemas"]["Zone"][];
+                    };
+                };
+            };
+        };
+    };
+    adminCreateZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ZoneInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    adminUpdateZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ZoneInput"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    adminDeleteZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    adminPauseZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    paused: boolean;
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
             404: components["responses"]["Error"];
         };
     };

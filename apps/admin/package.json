@@ -21,6 +21,7 @@
     "@refinedev/core": "^5.0.12",
     "@refinedev/nextjs-router": "^7.0.5",
     "@tanstack/react-query": "^5.108.11",
+    "leaflet": "1.9.4",
     "next": "16.5.3",
     "qrcode": "^1.5.4",
     "react": "19.3.1",
@@ -28,6 +29,7 @@
   },
   "devDependencies": {
     "@fd/config": "workspace:*",
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^24",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.4",

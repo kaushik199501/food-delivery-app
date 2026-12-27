@@ -1,5 +1,5 @@
 import type { MenuItem } from "@fd/api-client";
-import { formatMoney } from "@fd/i18n";
+import { formatMoney, formatOpensAt } from "@fd/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, Alert, SectionList, StyleSheet, View } from "react-native";
@@ -45,8 +45,9 @@ export default function RestaurantScreen() {
     );
   }
 
-  const { restaurant: r, menu } = page.data;
-  const closed = !r.is_accepting_orders;
+  const { restaurant: r, menu, open } = page.data;
+  const closedByHours = !open.open_now;
+  const closed = !r.is_accepting_orders || closedByHours;
 
   function add(item: MenuItem) {
     const doAdd = () =>
@@ -80,7 +81,17 @@ export default function RestaurantScreen() {
               {r.rating > 0 ? `${r.rating.toFixed(1)} ★ · ` : ""}
               {t("restaurant.costForTwo", { amount: formatMoney(locale, r.avg_cost_for_two_paise) })}
             </T>
-            {closed ? <T variant="error">{t("restaurant.closed")}</T> : null}
+            {closedByHours ? (
+              <View style={styles.closedBox} accessibilityLiveRegion="polite">
+                <T style={{ fontFamily: fontFamily(locale, "semibold") }}>
+                  {t("open.closedNow")}
+                  {open.opens_at ? ` · ${formatOpensAt(locale, open.opens_at)}` : ""}
+                </T>
+                <T variant="muted">{t("open.closedCantOrder")}</T>
+              </View>
+            ) : closed ? (
+              <T variant="error">{t("restaurant.closed")}</T>
+            ) : null}
           </View>
         }
         renderSectionHeader={({ section }) => (
@@ -113,6 +124,7 @@ export default function RestaurantScreen() {
 }
 
 const styles = StyleSheet.create({
+  closedBox: { backgroundColor: "#FFF7E6", borderColor: "#F5C56B", borderWidth: 1, borderRadius: 12, padding: 12, gap: 4 },
   loader: { marginTop: space.xl },
   center: { alignItems: "center", marginTop: space.xl, gap: space.sm },
   header: { gap: space.xs, paddingBottom: space.md },

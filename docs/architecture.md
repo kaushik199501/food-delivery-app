@@ -63,6 +63,23 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   pin against the text, not the other way), cached in Redis 30 days per ~11 m. Without a key the app
   falls back to the phone's own geocoder to prefill the area.
 
+### Delivery zones and opening hours (#17)
+
+- Catalog owns both. `catalog.zones` holds PostGIS polygons (GIST index); a delivery point belongs to
+  the smallest zone that covers it. With no zones at all, everything within the farthest-delivery
+  distance is allowed (the zone count is cached 30 s, so this costs nothing per request).
+- An order is serviceable only when the address and the restaurant are in the same zone, that zone
+  isn't paused, and the restaurant is open. Orders asks catalog's price check (`deliver_to`), which
+  answers with `serviceability`; orders turns it into `not_serviceable`, `zone_paused` (with the
+  admin's reason) or `restaurant_closed` ("it opens at 7:00 AM Mon").
+- `catalog.restaurant_hours`: up to 3 periods a day, Kolkata time, a period may run past midnight.
+  No rows means open all day. The restaurant page stays cached; its open/closed state is worked out
+  on every request. Nearby lists open restaurants first with an ETA (`geo.ETAMinutes`: prep time +
+  4 min/km + 5 min).
+- Admin draws zones on a Leaflet map (`/zones`), pauses one with a reason customers see, or deletes
+  it; the restaurant dashboard has an **Hours** tab. The seed adds one "Kolkata launch area" zone and
+  hours for most restaurants; Thakurbari Kitchen has none so the demo works at any hour.
+
 ### Running it all (#14)
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`

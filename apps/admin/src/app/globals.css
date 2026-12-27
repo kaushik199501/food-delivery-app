@@ -143,3 +143,13 @@ a { color: inherit; }
 .ok-text { color: var(--ok); font-weight: 600; }
 .main .code { font-family: ui-monospace, monospace; }
 @media (max-width: 760px) { .shell { flex-direction: column; } .side { width: auto; height: auto; position: static; flex-direction: row; flex-wrap: wrap; } .side-foot { margin: 0; flex-direction: row; } .main { padding: 14px; } }
+
+/* Delivery zones */
+.zones { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 900px) { .zones { grid-template-columns: 1fr; } }
+.zone-map { height: 520px; border-radius: 12px; border: 1px solid var(--line); cursor: crosshair; }
+.zone-list { list-style: none; padding: 0; margin: 0; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row input { min-height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 15px; flex: 1; min-width: 160px; }
+.zone-corner { background: #E23744; color: #fff; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 1px 4px #0006;
+  display: flex !important; align-items: center; justify-content: center; font: 600 12px system-ui, sans-serif; }

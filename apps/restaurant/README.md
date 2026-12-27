@@ -38,6 +38,9 @@ page reloads for 30 days through an httpOnly cookie.
   arrives, type the 4-digit code from their phone and tap Hand over. Turn on sound once
   per visit (browsers block audio until you tap).
 - **Menu**: search dishes, switch any dish to Out of stock and back.
+- **Hours**: your opening times for each day, up to 3 periods a day (a period can run past
+  midnight). Copy Monday to every day, or set open 24 hours. Outside these hours customers see
+  "Closed now · Opens at …" and can't order; the top bar shows a banner.
 - **Taking orders** switch in the top bar pauses the restaurant for customers.
 
 ## Code

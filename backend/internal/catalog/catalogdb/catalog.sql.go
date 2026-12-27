@@ -88,6 +88,35 @@ func (q *Queries) AdminListRestaurants(ctx context.Context, arg AdminListRestaur
 	return items, nil
 }
 
+const countZones = `-- name: CountZones :one
+SELECT count(*) FROM catalog.zones
+`
+
+func (q *Queries) CountZones(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countZones)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createZone = `-- name: CreateZone :one
+INSERT INTO catalog.zones (name, area)
+VALUES ($1, ST_GeomFromGeoJSON($2::text)::geography)
+RETURNING id
+`
+
+type CreateZoneParams struct {
+	Name    string `json:"name"`
+	Geojson string `json:"geojson"`
+}
+
+func (q *Queries) CreateZone(ctx context.Context, arg CreateZoneParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createZone, arg.Name, arg.Geojson)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const deleteMenuForRestaurant = `-- name: DeleteMenuForRestaurant :exec
 DELETE FROM catalog.menu_categories WHERE restaurant_id = $1
 `
@@ -95,6 +124,18 @@ DELETE FROM catalog.menu_categories WHERE restaurant_id = $1
 func (q *Queries) DeleteMenuForRestaurant(ctx context.Context, restaurantID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteMenuForRestaurant, restaurantID)
 	return err
+}
+
+const deleteZone = `-- name: DeleteZone :execrows
+DELETE FROM catalog.zones WHERE id = $1
+`
+
+func (q *Queries) DeleteZone(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteZone, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getRestaurant = `-- name: GetRestaurant :one
@@ -151,6 +192,17 @@ func (q *Queries) GetRestaurant(ctx context.Context, id uuid.UUID) (GetRestauran
 	return i, err
 }
 
+const getRestaurantIDBySlug = `-- name: GetRestaurantIDBySlug :one
+SELECT id FROM catalog.restaurants WHERE slug = $1
+`
+
+func (q *Queries) GetRestaurantIDBySlug(ctx context.Context, slug string) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getRestaurantIDBySlug, slug)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const insertMenuCategory = `-- name: InsertMenuCategory :one
 INSERT INTO catalog.menu_categories (restaurant_id, name, sort_order)
 VALUES ($1, $2, $3)
@@ -179,6 +231,38 @@ type InsertMenuItemsParams struct {
 	IsVeg        bool      `json:"is_veg"`
 	ImageUrl     string    `json:"image_url"`
 	SortOrder    int32     `json:"sort_order"`
+}
+
+const listHours = `-- name: ListHours :many
+SELECT restaurant_id, day_of_week, opens, closes
+FROM catalog.restaurant_hours
+WHERE restaurant_id = ANY ($1::uuid[])
+ORDER BY restaurant_id, day_of_week, opens
+`
+
+func (q *Queries) ListHours(ctx context.Context, ids []uuid.UUID) ([]CatalogRestaurantHour, error) {
+	rows, err := q.db.Query(ctx, listHours, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CatalogRestaurantHour{}
+	for rows.Next() {
+		var i CatalogRestaurantHour
+		if err := rows.Scan(
+			&i.RestaurantID,
+			&i.DayOfWeek,
+			&i.Opens,
+			&i.Closes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listMenuCategories = `-- name: ListMenuCategories :many
@@ -324,8 +408,10 @@ WHERE ST_DWithin(r.location, ST_MakePoint($1::float8, $2::float8)::geography, $3
        OR r.name % $4::text
        OR r.name ILIKE '%' || $4::text || '%'
        OR lower($4::text) = ANY (r.cuisines))
+  AND ($5::uuid IS NULL
+       OR EXISTS (SELECT 1 FROM catalog.zones z WHERE z.id = $5::uuid AND ST_Covers(z.area, r.location)))
 ORDER BY r.location <-> ST_MakePoint($1::float8, $2::float8)::geography
-LIMIT $5::int
+LIMIT $6::int
 `
 
 type ListNearbyRestaurantsParams struct {
@@ -333,6 +419,7 @@ type ListNearbyRestaurantsParams struct {
 	Lat        float64     `json:"lat"`
 	RadiusM    float64     `json:"radius_m"`
 	Query      pgtype.Text `json:"query"`
+	ZoneID     pgtype.UUID `json:"zone_id"`
 	MaxResults int32       `json:"max_results"`
 }
 
@@ -361,6 +448,7 @@ func (q *Queries) ListNearbyRestaurants(ctx context.Context, arg ListNearbyResta
 		arg.Lat,
 		arg.RadiusM,
 		arg.Query,
+		arg.ZoneID,
 		arg.MaxResults,
 	)
 	if err != nil {
@@ -397,6 +485,117 @@ func (q *Queries) ListNearbyRestaurants(ctx context.Context, arg ListNearbyResta
 	return items, nil
 }
 
+const listZones = `-- name: ListZones :many
+SELECT id, name, is_paused, pause_reason, ST_AsGeoJSON(area)::text AS geojson, updated_at
+FROM catalog.zones ORDER BY name
+`
+
+type ListZonesRow struct {
+	ID          uuid.UUID          `json:"id"`
+	Name        string             `json:"name"`
+	IsPaused    bool               `json:"is_paused"`
+	PauseReason string             `json:"pause_reason"`
+	Geojson     string             `json:"geojson"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) ListZones(ctx context.Context) ([]ListZonesRow, error) {
+	rows, err := q.db.Query(ctx, listZones)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListZonesRow{}
+	for rows.Next() {
+		var i ListZonesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.IsPaused,
+			&i.PauseReason,
+			&i.Geojson,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pauseZone = `-- name: PauseZone :execrows
+UPDATE catalog.zones SET is_paused = $1, pause_reason = $2, updated_at = now()
+WHERE id = $3
+`
+
+type PauseZoneParams struct {
+	IsPaused    bool      `json:"is_paused"`
+	PauseReason string    `json:"pause_reason"`
+	ID          uuid.UUID `json:"id"`
+}
+
+func (q *Queries) PauseZone(ctx context.Context, arg PauseZoneParams) (int64, error) {
+	result, err := q.db.Exec(ctx, pauseZone, arg.IsPaused, arg.PauseReason, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const replaceHours = `-- name: ReplaceHours :exec
+WITH new AS (
+    SELECT unnest($2::smallint[]) AS d, unnest($3::time[]) AS o, unnest($4::time[]) AS c
+), gone AS (
+    DELETE FROM catalog.restaurant_hours h
+    WHERE h.restaurant_id = $1::uuid
+      AND (h.day_of_week, h.opens) NOT IN (SELECT new.d, new.o FROM new)
+)
+INSERT INTO catalog.restaurant_hours (restaurant_id, day_of_week, opens, closes)
+SELECT $1::uuid, new.d, new.o, new.c FROM new
+ON CONFLICT (restaurant_id, day_of_week, opens) DO UPDATE SET closes = EXCLUDED.closes
+`
+
+type ReplaceHoursParams struct {
+	RestaurantID uuid.UUID     `json:"restaurant_id"`
+	Days         []int16       `json:"days"`
+	Opens        []pgtype.Time `json:"opens"`
+	Closes       []pgtype.Time `json:"closes"`
+}
+
+// One statement, so a restaurant is never left half-updated: drop slots that
+// are gone, then insert or update the rest.
+func (q *Queries) ReplaceHours(ctx context.Context, arg ReplaceHoursParams) error {
+	_, err := q.db.Exec(ctx, replaceHours,
+		arg.RestaurantID,
+		arg.Days,
+		arg.Opens,
+		arg.Closes,
+	)
+	return err
+}
+
+const restaurantInZone = `-- name: RestaurantInZone :one
+SELECT EXISTS (
+    SELECT 1 FROM catalog.zones z JOIN catalog.restaurants r ON r.id = $1
+    WHERE z.id = $2 AND ST_Covers(z.area, r.location)
+)
+`
+
+type RestaurantInZoneParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	ZoneID       uuid.UUID `json:"zone_id"`
+}
+
+func (q *Queries) RestaurantInZone(ctx context.Context, arg RestaurantInZoneParams) (bool, error) {
+	row := q.db.QueryRow(ctx, restaurantInZone, arg.RestaurantID, arg.ZoneID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const setMenuItemAvailable = `-- name: SetMenuItemAvailable :execrows
 UPDATE catalog.menu_items SET is_available = $1
 WHERE id = $2 AND restaurant_id = $3
@@ -428,6 +627,25 @@ type SetRestaurantAcceptingParams struct {
 
 func (q *Queries) SetRestaurantAccepting(ctx context.Context, arg SetRestaurantAcceptingParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setRestaurantAccepting, arg.Accepting, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateZone = `-- name: UpdateZone :execrows
+UPDATE catalog.zones SET name = $1, area = ST_GeomFromGeoJSON($2::text)::geography, updated_at = now()
+WHERE id = $3
+`
+
+type UpdateZoneParams struct {
+	Name    string    `json:"name"`
+	Geojson string    `json:"geojson"`
+	ID      uuid.UUID `json:"id"`
+}
+
+func (q *Queries) UpdateZone(ctx context.Context, arg UpdateZoneParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateZone, arg.Name, arg.Geojson, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -497,4 +715,48 @@ func (q *Queries) UpsertRestaurant(ctx context.Context, arg UpsertRestaurantPara
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const validShape = `-- name: ValidShape :one
+SELECT ST_IsValid(ST_GeomFromGeoJSON($1::text))::boolean AS ok
+`
+
+func (q *Queries) ValidShape(ctx context.Context, geojson string) (bool, error) {
+	row := q.db.QueryRow(ctx, validShape, geojson)
+	var ok bool
+	err := row.Scan(&ok)
+	return ok, err
+}
+
+const zoneAt = `-- name: ZoneAt :one
+SELECT id, name, is_paused, pause_reason
+FROM catalog.zones
+WHERE ST_Covers(area, ST_MakePoint($1::float8, $2::float8)::geography)
+ORDER BY ST_Area(area)
+LIMIT 1
+`
+
+type ZoneAtParams struct {
+	Lng float64 `json:"lng"`
+	Lat float64 `json:"lat"`
+}
+
+type ZoneAtRow struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	IsPaused    bool      `json:"is_paused"`
+	PauseReason string    `json:"pause_reason"`
+}
+
+// The smallest zone covering a point. Uses zones_area_gist.
+func (q *Queries) ZoneAt(ctx context.Context, arg ZoneAtParams) (ZoneAtRow, error) {
+	row := q.db.QueryRow(ctx, zoneAt, arg.Lng, arg.Lat)
+	var i ZoneAtRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.IsPaused,
+		&i.PauseReason,
+	)
+	return i, err
 }

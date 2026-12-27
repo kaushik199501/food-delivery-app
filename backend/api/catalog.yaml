@@ -23,11 +23,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [restaurants]
+                description: With zones set up, only restaurants in the customer's zone; none when the point is outside every zone.
+                required: [restaurants, zone]
                 properties:
                   restaurants:
                     type: array
                     items: { $ref: "#/components/schemas/RestaurantSummary" }
+                  zone: { $ref: "#/components/schemas/ZoneInfo" }
         "400": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
   /v1/restaurants/{id}:
@@ -81,6 +83,110 @@ paths:
           content: { application/json: { schema: { type: object, required: [id, is_available], properties: { id: { type: string, format: uuid }, is_available: { type: boolean } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/serviceability:
+    get:
+      operationId: getServiceability
+      summary: Whether we deliver to a point now (outside every zone, or the zone is paused)
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number } }
+        - { name: lng, in: query, required: true, schema: { type: number } }
+      responses:
+        "200":
+          description: Zone status
+          content: { application/json: { schema: { $ref: "#/components/schemas/ZoneInfo" } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}/hours:
+    get:
+      operationId: getRestaurantHours
+      summary: Opening hours, Kolkata time; empty means open all day (owner, staff, admin)
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200":
+          description: Hours
+          content: { application/json: { schema: { $ref: "#/components/schemas/HoursBody" } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setRestaurantHours
+      summary: Replace the week's hours; up to 3 periods a day, no overlaps, may run past midnight
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/HoursBody" } } }
+      responses:
+        "200":
+          description: Saved
+          content: { application/json: { schema: { $ref: "#/components/schemas/HoursBody" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/admin/zones:
+    get:
+      operationId: adminListZones
+      summary: Delivery zones (admin)
+      security: [{ bearer: [] }]
+      responses:
+        "200":
+          description: Zones
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [zones]
+                properties: { zones: { type: array, items: { $ref: "#/components/schemas/Zone" } } }
+    post:
+      operationId: adminCreateZone
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ZoneInput" } } }
+      responses:
+        "201":
+          description: Created
+          content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string, format: uuid } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/admin/zones/{id}:
+    put:
+      operationId: adminUpdateZone
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ZoneInput" } } }
+      responses:
+        "200": { description: Saved }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: adminDeleteZone
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/admin/zones/{id}/pause:
+    put:
+      operationId: adminPauseZone
+      summary: Pause (with a reason customers see, e.g. Heavy rain) or resume a zone
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paused]
+              additionalProperties: false
+              properties: { paused: { type: boolean }, reason: { type: string, maxLength: 120 } }
+      responses:
+        "200": { description: Saved }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/admin/restaurants:
     get:
       operationId: adminListRestaurants
@@ -126,7 +232,8 @@ components:
     RestaurantSummary:
       type: object
       required: [id, slug, name, cuisines, area, avg_cost_for_two_paise, rating, rating_count,
-                 prep_time_minutes, is_pure_veg, is_accepting_orders, image_url, lat, lng, distance_m]
+                 prep_time_minutes, is_pure_veg, is_accepting_orders, image_url, lat, lng, distance_m,
+                 open_now, always_open, eta_minutes]
       properties:
         id: { type: string, format: uuid }
         slug: { type: string }
@@ -143,6 +250,10 @@ components:
         lat: { type: number }
         lng: { type: number }
         distance_m: { type: number }
+        open_now: { type: boolean }
+        opens_at: { type: string, format: date-time, description: Next opening, when closed }
+        always_open: { type: boolean }
+        eta_minutes: { type: integer, description: "Cooking time + about 4 min per km + 5 min" }
     Restaurant:
       type: object
       required: [id, slug, name, description, cuisines, address, area, avg_cost_for_two_paise, rating,
@@ -184,7 +295,52 @@ components:
         items: { type: array, items: { $ref: "#/components/schemas/MenuItem" } }
     RestaurantPage:
       type: object
-      required: [restaurant, menu]
+      required: [restaurant, menu, hours, open]
       properties:
         restaurant: { $ref: "#/components/schemas/Restaurant" }
         menu: { type: array, items: { $ref: "#/components/schemas/MenuCategory" } }
+        hours: { type: array, items: { $ref: "#/components/schemas/Slot" } }
+        open: { $ref: "#/components/schemas/OpenState" }
+    Slot:
+      type: object
+      required: [day, opens, closes]
+      properties:
+        day: { type: integer, minimum: 0, maximum: 6, description: 0 = Sunday }
+        opens: { type: string, pattern: "^[0-2][0-9]:[0-5][0-9]$" }
+        closes: { type: string, pattern: "^[0-2][0-9]:[0-5][0-9]$", description: Before opens means past midnight }
+    HoursBody:
+      type: object
+      required: [hours]
+      properties: { hours: { type: array, items: { $ref: "#/components/schemas/Slot" } } }
+    OpenState:
+      type: object
+      required: [open_now, always_open]
+      properties:
+        open_now: { type: boolean }
+        opens_at: { type: string, format: date-time }
+        always_open: { type: boolean }
+    ZoneInfo:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok, outside, paused] }
+        id: { type: string, format: uuid }
+        name: { type: string }
+        reason: { type: string, description: Why the zone is paused }
+    Zone:
+      type: object
+      required: [id, name, is_paused, pause_reason, polygon, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        is_paused: { type: boolean }
+        pause_reason: { type: string }
+        polygon: { type: array, items: { type: array, items: { type: number }, minItems: 2, maxItems: 2 }, description: "Closed ring of [lng, lat]" }
+        updated_at: { type: string, format: date-time }
+    ZoneInput:
+      type: object
+      required: [name, polygon]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 2, maxLength: 60 }
+        polygon: { type: array, minItems: 3, maxItems: 200, items: { type: array, items: { type: number }, minItems: 2, maxItems: 2 } }

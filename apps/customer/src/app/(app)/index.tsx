@@ -1,5 +1,5 @@
 import type { RestaurantSummary } from "@fd/api-client";
-import { formatDistance, formatMoney } from "@fd/i18n";
+import { formatDistance, formatMoney, formatOpensAt } from "@fd/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
@@ -37,12 +37,16 @@ export default function Home() {
         params: { query: { lat: spot.lat, lng: spot.lng, ...(q ? { q } : {}) } },
       });
       if (error) throw new Error(error.error.message);
-      return data.restaurants;
+      return data;
     },
     enabled: !locating,
   });
 
-  const list = (restaurants.data ?? []).filter((r) => !vegOnly || r.is_pure_veg);
+  const zone = restaurants.data?.zone;
+  // Open restaurants first; the server already sorts each group by distance.
+  const list = (restaurants.data?.restaurants ?? [])
+    .filter((r) => !vegOnly || r.is_pure_veg)
+    .sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)));
 
   return (
     <Screen>
@@ -97,6 +101,12 @@ export default function Home() {
           <T>{t("common.error")}</T>
           <Button kind="link" title={t("common.retry")} onPress={() => restaurants.refetch()} />
         </View>
+      ) : zone?.status === "outside" ? (
+        <View style={styles.center}>
+          <T variant="title" style={styles.centerText}>{t("zone.outsideTitle")}</T>
+          <T variant="muted" style={styles.centerText}>{t("zone.outsideBody")}</T>
+          <Button kind="link" title={t("address.change")} onPress={() => router.push({ pathname: "/addresses", params: { pick: "1" } })} />
+        </View>
       ) : (
         <FlatList
           data={list}
@@ -104,7 +114,15 @@ export default function Home() {
           renderItem={({ item }) => <RestaurantCard r={item} />}
           ItemSeparatorComponent={() => <View style={styles.sep} />}
           ListHeaderComponent={
-            list.length ? <T variant="muted">{t("home.restaurantsNearby", { count: list.length })}</T> : undefined
+            <>
+              {zone?.status === "paused" ? (
+                <View style={styles.banner} accessibilityLiveRegion="polite">
+                  <T style={{ fontFamily: fontFamily(locale, "semibold") }}>{t("zone.pausedTitle", { zone: zone.name ?? "" })}</T>
+                  <T>{zone.reason ? t("zone.pausedBody", { reason: zone.reason }) : t("zone.pausedNoReason")}</T>
+                </View>
+              ) : null}
+              {list.length ? <T variant="muted">{t("home.restaurantsNearby", { count: list.length })}</T> : null}
+            </>
           }
           ListEmptyComponent={<T style={styles.empty}>{q ? t("home.searchEmpty", { query: q }) : t("home.empty")}</T>}
           refreshControl={<RefreshControl refreshing={restaurants.isRefetching} onRefresh={() => void restaurants.refetch()} />}
@@ -119,9 +137,13 @@ export default function Home() {
   );
 }
 
+function isOpen(r: RestaurantSummary): boolean {
+  return r.is_accepting_orders && r.open_now;
+}
+
 function RestaurantCard({ r }: { r: RestaurantSummary }) {
   const { t, locale } = useI18n();
-  const closed = !r.is_accepting_orders;
+  const closed = !isOpen(r);
   return (
     <Pressable
       accessibilityRole="button"
@@ -142,7 +164,7 @@ function RestaurantCard({ r }: { r: RestaurantSummary }) {
         {r.cuisines.join(", ")} · {r.area}
       </T>
       <T variant="muted">
-        {t("restaurant.deliveryTime", { minutes: r.prep_time_minutes + Math.round((r.distance_m * 4) / 1000) + 5 })} ·{" "}
+        {t("restaurant.deliveryTime", { minutes: r.eta_minutes })} ·{" "}
         {formatDistance(locale, r.distance_m)} · {t("restaurant.costForTwo", { amount: formatMoney(locale, r.avg_cost_for_two_paise) })}
       </T>
       {r.is_pure_veg ? (
@@ -151,7 +173,11 @@ function RestaurantCard({ r }: { r: RestaurantSummary }) {
           <T variant="muted">{t("home.vegOnly")}</T>
         </View>
       ) : null}
-      {closed ? <T variant="error">{t("restaurant.closed")}</T> : null}
+      {closed ? (
+        <T variant="error">
+          {!r.open_now && r.opens_at ? `${t("open.closedNow")} · ${formatOpensAt(locale, r.opens_at)}` : t("restaurant.closed")}
+        </T>
+      ) : null}
     </Pressable>
   );
 }
@@ -194,4 +220,6 @@ const styles = StyleSheet.create({
   rating: { backgroundColor: colors.veg, borderRadius: radius.sm, paddingHorizontal: 6, paddingVertical: 2 },
   ratingText: { color: "#fff", fontSize: 13 },
   inline: { flexDirection: "row", alignItems: "center", gap: space.xs },
+  centerText: { textAlign: "center" },
+  banner: { backgroundColor: "#FFF7E6", borderColor: "#F5C56B", borderWidth: 1, borderRadius: radius.md, padding: space.md, gap: space.xs, marginBottom: space.sm },
 });

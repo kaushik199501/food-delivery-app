@@ -102,3 +102,12 @@ a { color: inherit; }
 .search { flex: 1; min-width: 220px; min-height: 44px; border-radius: 10px; border: 1px solid var(--line); padding: 0 12px; font-size: 16px; }
 .check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .check input { width: 20px; height: 20px; }
+
+/* Opening hours */
+.hours { display: grid; gap: 8px; }
+.hours-day { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; padding: 12px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+.hours-day.off { background: transparent; }
+.hours-ranges { display: grid; gap: 8px; flex: 1; }
+.hours-range { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.hours-range input[type="time"] { min-height: 44px; font-size: 16px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; }
+.ok { color: var(--ok); font-weight: 600; }

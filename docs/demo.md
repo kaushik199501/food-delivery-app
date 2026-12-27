@@ -84,6 +84,10 @@ the rider app on another. Admin on a second browser tab.
 9. **Admin controls.** In admin **Settings** change the platform fee, wait 30 seconds, and the next
    customer bill shows it. Pause the restaurant from **Restaurants** and the customer app shows it
    as closed.
+10. **Zones and hours.** In admin **Delivery zones** pause "Kolkata launch area" with the reason
+    "Heavy rain": the customer app shows the reason and won't take orders until you resume. On the
+    dashboard **Hours** tab, set today's hours to a time that has passed and save: the customer
+    app shows Thakurbari as closed with when it opens. Set it back to **Open 24 hours** after.
 
 ## When something goes wrong
 

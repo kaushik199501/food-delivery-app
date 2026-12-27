@@ -63,6 +63,26 @@ export function formatDistance(locale: Locale, metres: number): string {
   );
 }
 
+const IST_MS = 330 * 60_000;
+
+/**
+ * "Opens at 7:00 pm", "Opens tomorrow at 11:00 am" or "Opens Friday at 6:00 pm",
+ * in Kolkata time whatever the phone's time zone.
+ */
+export function formatOpensAt(locale: Locale, opensAt: string | Date, now: Date = new Date()): string {
+  const at = new Date(new Date(opensAt).getTime() + IST_MS); // shifted: read with UTC getters
+  const today = new Date(now.getTime() + IST_MS);
+  const dayDiff = Math.round(
+    (Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()) -
+      Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())) / 86_400_000,
+  );
+  const time = new Intl.DateTimeFormat(intlTag[locale], { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(at);
+  if (dayDiff <= 0) return translate(locale, "open.opensToday", { time });
+  if (dayDiff === 1) return translate(locale, "open.opensTomorrow", { time });
+  const day = new Intl.DateTimeFormat(intlTag[locale], { weekday: "long", timeZone: "UTC" }).format(at);
+  return translate(locale, "open.opensOn", { day, time });
+}
+
 /** Picks a supported locale from device preferences such as ["bn-IN", "en-GB"]. */
 export function pickLocale(preferred: readonly string[]): Locale {
   for (const tag of preferred) {

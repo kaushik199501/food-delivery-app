@@ -51,6 +51,23 @@ type CatalogRestaurant struct {
 	UpdatedAt          time.Time      `json:"updated_at"`
 }
 
+type CatalogRestaurantHour struct {
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
+	DayOfWeek    int16       `json:"day_of_week"`
+	Opens        pgtype.Time `json:"opens"`
+	Closes       pgtype.Time `json:"closes"`
+}
+
+type CatalogZone struct {
+	ID          uuid.UUID   `json:"id"`
+	Name        string      `json:"name"`
+	Area        interface{} `json:"area"`
+	IsPaused    bool        `json:"is_paused"`
+	PauseReason string      `json:"pause_reason"`
+	CreatedAt   time.Time   `json:"created_at"`
+	UpdatedAt   time.Time   `json:"updated_at"`
+}
+
 type DispatchJob struct {
 	OrderID      uuid.UUID     `json:"order_id"`
 	OrderCode    string        `json:"order_code"`

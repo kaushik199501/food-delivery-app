@@ -4,10 +4,15 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog/catalogdb"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/config"
@@ -79,7 +84,62 @@ func Seed(ctx context.Context, q *catalogdb.Queries) (int, error) {
 			return 0, fmt.Errorf("%s items: %w", r.Slug, err)
 		}
 	}
+	if err := seedServiceability(ctx, q); err != nil {
+		return 0, err
+	}
 	return len(restaurants), nil
+}
+
+// seedServiceability adds the launch zone and opening hours, without touching
+// zones or hours someone has already set.
+func seedServiceability(ctx context.Context, q *catalogdb.Queries) error {
+	n, err := q.CountZones(ctx)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		ring := append(append([][2]float64(nil), launchZone...), launchZone[0])
+		gj, _ := json.Marshal(map[string]any{"type": "Polygon", "coordinates": [][][2]float64{ring}})
+		if _, err := q.CreateZone(ctx, catalogdb.CreateZoneParams{Name: "Kolkata launch area", Geojson: string(gj)}); err != nil {
+			return fmt.Errorf("launch zone: %w", err)
+		}
+	}
+	for _, r := range restaurants {
+		slots, ok := seedHours[r.Slug]
+		if !ok {
+			continue
+		}
+		id, err := q.GetRestaurantIDBySlug(ctx, r.Slug)
+		if err != nil {
+			return err
+		}
+		if have, err := q.ListHours(ctx, []uuid.UUID{id}); err != nil {
+			return err
+		} else if len(have) > 0 {
+			continue
+		}
+		p := catalogdb.ReplaceHoursParams{RestaurantID: id}
+		for day := int16(0); day < 7; day++ {
+			for _, sl := range slots {
+				o, c, _ := strings.Cut(sl, "-")
+				p.Days = append(p.Days, day)
+				p.Opens = append(p.Opens, hhmm(o))
+				p.Closes = append(p.Closes, hhmm(c))
+			}
+		}
+		if err := q.ReplaceHours(ctx, p); err != nil {
+			return fmt.Errorf("%s hours: %w", r.Slug, err)
+		}
+	}
+	return nil
+}
+
+func hhmm(s string) pgtype.Time {
+	t, err := time.Parse("15:04", s)
+	if err != nil {
+		panic("seed: bad time " + s)
+	}
+	return pgtype.Time{Microseconds: int64(t.Hour()*60+t.Minute()) * 60e6, Valid: true}
 }
 
 func allVeg(items []seedItem) bool {

@@ -17,3 +17,16 @@ func DistanceM(lat1, lng1, lat2, lng2 float64) int {
 func Valid(lat, lng float64) bool {
 	return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 && !(lat == 0 && lng == 0)
 }
+
+// Point is a latitude/longitude pair.
+type Point struct {
+	Lat float64 `json:"lat"`
+	Lng float64 `json:"lng"`
+}
+
+// ETAMinutes is our delivery time estimate: cooking time, about 4 minutes per
+// km in city traffic (rounded up), and 5 minutes for pickup and handover.
+// Catalog (home list) and orders (checkout) both use it, so they agree.
+func ETAMinutes(prepMinutes, distanceM int) int {
+	return prepMinutes + (distanceM*4+999)/1000 + 5
+}

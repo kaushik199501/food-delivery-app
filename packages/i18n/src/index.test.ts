@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import bn from "./locales/bn.json";
 import en from "./locales/en.json";
 import hi from "./locales/hi.json";
-import { formatDistance, formatMoney, pickLocale, translate } from "./index";
+import { formatDistance, formatMoney, formatOpensAt, pickLocale, translate } from "./index";
 
 const placeholders = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
@@ -44,5 +44,15 @@ describe("formatting", () => {
   it("picks a locale from device preferences", () => {
     expect(pickLocale(["bn-IN", "en-GB"])).toBe("bn");
     expect(pickLocale(["fr-FR"])).toBe("en");
+  });
+});
+
+describe("formatOpensAt", () => {
+  // 2027-01-04 08:00 IST (Monday)
+  const now = new Date("2027-01-04T02:30:00Z");
+  it("says today, tomorrow or the day, in Kolkata time", () => {
+    expect(formatOpensAt("en", "2027-01-04T05:30:00Z", now)).toMatch(/^Opens at 11:00\s?am$/i);
+    expect(formatOpensAt("en", "2027-01-05T13:30:00Z", now)).toMatch(/^Opens tomorrow at 7:00\s?pm$/i);
+    expect(formatOpensAt("en", "2027-01-08T12:30:00Z", now)).toMatch(/^Opens Friday at 6:00\s?pm$/i);
   });
 });

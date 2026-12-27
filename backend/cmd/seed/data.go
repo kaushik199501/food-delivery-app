@@ -162,3 +162,24 @@ var restaurants = []seedRestaurant{
 	{"tollygunge-adda-cafe", "Adda Cafe", "Coffee, bakes and long conversations", "Tollygunge Circular Road", "Tollygunge",
 		[]string{"cafe"}, 22.4980, 88.3460, 450, 4.2, 870, 10, false, cafeMenu},
 }
+
+// launchZone covers every seed restaurant: central and south Kolkata, Salt Lake,
+// New Town and Dum Dum. Created only when no zone exists yet.
+var launchZone = [][2]float64{{88.29, 22.48}, {88.48, 22.48}, {88.48, 22.64}, {88.29, 22.64}}
+
+// seedHours are opening hours by slug ("HH:MM-HH:MM", every day). A slug that
+// isn't listed is open all day: Thakurbari Kitchen stays open so the demo and
+// the end-to-end test work at any hour.
+var seedHours = map[string][]string{
+	"esplanade-nawabi-handi":     {"12:00-16:00", "19:00-23:30"},
+	"tangra-red-lantern":         {"12:00-15:30", "18:30-23:00"},
+	"gariahat-roll-corner":       {"16:00-01:00"},
+	"sector-v-byte-cafe":         {"08:00-20:00"},
+	"new-town-annapurna":         {"11:00-22:30"},
+	"ballygunge-ilish-ghar":      {"12:00-15:30", "19:00-22:30"},
+	"college-street-mitra-cabin": {"10:00-21:00"},
+	"behala-biryani-bari":        {"11:30-23:59"},
+	"dum-dum-dragon-wok":         {"12:00-23:00"},
+	"kasba-green-leaf":           {"07:30-22:00"},
+	"tollygunge-adda-cafe":       {"09:00-23:00"},
+}

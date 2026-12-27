@@ -13,6 +13,8 @@ WHERE ST_DWithin(r.location, ST_MakePoint(@lng::float8, @lat::float8)::geography
        OR r.name % sqlc.narg('query')::text
        OR r.name ILIKE '%' || sqlc.narg('query')::text || '%'
        OR lower(sqlc.narg('query')::text) = ANY (r.cuisines))
+  AND (sqlc.narg('zone_id')::uuid IS NULL
+       OR EXISTS (SELECT 1 FROM catalog.zones z WHERE z.id = sqlc.narg('zone_id')::uuid AND ST_Covers(z.area, r.location)))
 ORDER BY r.location <-> ST_MakePoint(@lng::float8, @lat::float8)::geography
 LIMIT @max_results::int;
 
@@ -105,3 +107,66 @@ FROM catalog.restaurants r
 WHERE sqlc.narg('q')::text IS NULL OR r.name ILIKE '%' || sqlc.narg('q') || '%' OR r.area ILIKE '%' || sqlc.narg('q') || '%'
 ORDER BY r.name
 LIMIT @max_results OFFSET @skip;
+
+-- name: CountZones :one
+SELECT count(*) FROM catalog.zones;
+
+-- name: ZoneAt :one
+-- The smallest zone covering a point. Uses zones_area_gist.
+SELECT id, name, is_paused, pause_reason
+FROM catalog.zones
+WHERE ST_Covers(area, ST_MakePoint(@lng::float8, @lat::float8)::geography)
+ORDER BY ST_Area(area)
+LIMIT 1;
+
+-- name: RestaurantInZone :one
+SELECT EXISTS (
+    SELECT 1 FROM catalog.zones z JOIN catalog.restaurants r ON r.id = @restaurant_id
+    WHERE z.id = @zone_id AND ST_Covers(z.area, r.location)
+);
+
+-- name: ListZones :many
+SELECT id, name, is_paused, pause_reason, ST_AsGeoJSON(area)::text AS geojson, updated_at
+FROM catalog.zones ORDER BY name;
+
+-- name: CreateZone :one
+INSERT INTO catalog.zones (name, area)
+VALUES (@name, ST_GeomFromGeoJSON(@geojson::text)::geography)
+RETURNING id;
+
+-- name: UpdateZone :execrows
+UPDATE catalog.zones SET name = @name, area = ST_GeomFromGeoJSON(@geojson::text)::geography, updated_at = now()
+WHERE id = @id;
+
+-- name: PauseZone :execrows
+UPDATE catalog.zones SET is_paused = @is_paused, pause_reason = @pause_reason, updated_at = now()
+WHERE id = @id;
+
+-- name: DeleteZone :execrows
+DELETE FROM catalog.zones WHERE id = $1;
+
+-- name: ListHours :many
+SELECT restaurant_id, day_of_week, opens, closes
+FROM catalog.restaurant_hours
+WHERE restaurant_id = ANY (@ids::uuid[])
+ORDER BY restaurant_id, day_of_week, opens;
+
+-- name: ReplaceHours :exec
+-- One statement, so a restaurant is never left half-updated: drop slots that
+-- are gone, then insert or update the rest.
+WITH new AS (
+    SELECT unnest(@days::smallint[]) AS d, unnest(@opens::time[]) AS o, unnest(@closes::time[]) AS c
+), gone AS (
+    DELETE FROM catalog.restaurant_hours h
+    WHERE h.restaurant_id = @restaurant_id::uuid
+      AND (h.day_of_week, h.opens) NOT IN (SELECT new.d, new.o FROM new)
+)
+INSERT INTO catalog.restaurant_hours (restaurant_id, day_of_week, opens, closes)
+SELECT @restaurant_id::uuid, new.d, new.o, new.c FROM new
+ON CONFLICT (restaurant_id, day_of_week, opens) DO UPDATE SET closes = EXCLUDED.closes;
+
+-- name: ValidShape :one
+SELECT ST_IsValid(ST_GeomFromGeoJSON(@geojson::text))::boolean AS ok;
+
+-- name: GetRestaurantIDBySlug :one
+SELECT id FROM catalog.restaurants WHERE slug = $1;

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 )
 
@@ -40,12 +41,23 @@ func NewHandler(svc *Service, v *auth.Verifier, log *slog.Logger) *Handler {
 func (h *Handler) Routes(r chi.Router) {
 	r.Get("/v1/restaurants", h.listNearby)
 	r.Get("/v1/restaurants/{id}", h.restaurantPage)
+	r.Get("/v1/serviceability", h.serviceability)
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantStaff, auth.RoleAdmin))
+		r.Get("/v1/restaurants/{id}/hours", h.getHours)
+		r.Put("/v1/restaurants/{id}/hours", h.putHours)
 		r.Put("/v1/restaurants/{id}/accepting-orders", h.setAccepting)
 		r.Put("/v1/restaurants/{id}/items/{itemID}/availability", h.setAvailable)
 	})
-	r.With(h.verifier.Middleware(auth.RoleAdmin)).Get("/v1/admin/restaurants", h.adminList)
+	r.Group(func(r chi.Router) {
+		r.Use(h.verifier.Middleware(auth.RoleAdmin))
+		r.Get("/v1/admin/restaurants", h.adminList)
+		r.Get("/v1/admin/zones", h.listZones)
+		r.Post("/v1/admin/zones", h.createZone)
+		r.Put("/v1/admin/zones/{id}", h.updateZone)
+		r.Delete("/v1/admin/zones/{id}", h.deleteZone)
+		r.Put("/v1/admin/zones/{id}/pause", h.pauseZone)
+	})
 }
 
 func (h *Handler) adminList(w http.ResponseWriter, r *http.Request) {
@@ -113,6 +125,10 @@ func (h *Handler) done(w http.ResponseWriter, err error, body any) {
 	switch {
 	case errors.Is(err, ErrNotFound):
 		httpx.Fail(w, http.StatusNotFound, "not_found", "not found")
+	case errors.Is(err, ErrInvalid):
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
+	case errors.Is(err, ErrConflict):
+		httpx.Fail(w, http.StatusConflict, "conflict", strings.TrimPrefix(err.Error(), ErrConflict.Error()+": "))
 	case err != nil:
 		h.log.Error("catalog: update", "err", err)
 		httpx.Fail(w, http.StatusInternalServerError, "internal", "could not save the change")
@@ -130,12 +146,13 @@ func (h *Handler) priceCheck(w http.ResponseWriter, r *http.Request) {
 	var b struct {
 		RestaurantID uuid.UUID   `json:"restaurant_id"`
 		ItemIDs      []uuid.UUID `json:"item_ids"`
+		DeliverTo    *geo.Point  `json:"deliver_to"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b); err != nil || len(b.ItemIDs) == 0 || len(b.ItemIDs) > 100 {
 		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "restaurant_id and 1 to 100 item_ids are required")
 		return
 	}
-	pc, err := h.svc.LookupItems(r.Context(), b.RestaurantID, b.ItemIDs)
+	pc, err := h.svc.LookupItems(r.Context(), b.RestaurantID, b.ItemIDs, b.DeliverTo)
 	if errors.Is(err, ErrNotFound) {
 		httpx.Fail(w, http.StatusNotFound, "not_found", "restaurant not found")
 		return
@@ -154,13 +171,13 @@ func (h *Handler) listNearby(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "invalid_request", msg)
 		return
 	}
-	rows, err := h.svc.Nearby(r.Context(), p)
+	res, err := h.svc.Nearby(r.Context(), p)
 	if err != nil {
 		h.log.Error("catalog: nearby", "err", err)
 		httpx.Fail(w, http.StatusInternalServerError, "internal", "could not load restaurants")
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"restaurants": rows})
+	httpx.JSON(w, http.StatusOK, res)
 }
 
 func (h *Handler) restaurantPage(w http.ResponseWriter, r *http.Request) {
@@ -214,4 +231,130 @@ func parseNearby(r *http.Request) (NearbyParams, string) {
 		return NearbyParams{}, "q is too long"
 	}
 	return p, ""
+}
+
+// ---------- Serviceability, hours and zones (#17) ----------
+
+func (h *Handler) serviceability(w http.ResponseWriter, r *http.Request) {
+	lat, err1 := strconv.ParseFloat(r.URL.Query().Get("lat"), 64)
+	lng, err2 := strconv.ParseFloat(r.URL.Query().Get("lng"), 64)
+	if err1 != nil || err2 != nil || !geo.Valid(lat, lng) {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "lat and lng are required")
+		return
+	}
+	z, err := h.svc.ZoneAt(r.Context(), lat, lng)
+	h.done(w, err, z)
+}
+
+func (h *Handler) managedID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "id must be a UUID")
+		return uuid.Nil, false
+	}
+	if !canManage(r, id) {
+		httpx.Fail(w, http.StatusForbidden, "forbidden", "you don't manage this restaurant")
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func (h *Handler) getHours(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.managedID(w, r)
+	if !ok {
+		return
+	}
+	slots, err := h.svc.Hours(r.Context(), id)
+	h.done(w, err, map[string]any{"hours": slots})
+}
+
+func (h *Handler) putHours(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.managedID(w, r)
+	if !ok {
+		return
+	}
+	var b struct {
+		Hours []Slot `json:"hours"`
+	}
+	if !decodeJSON(w, r, &b) {
+		return
+	}
+	if b.Hours == nil {
+		b.Hours = []Slot{}
+	}
+	h.done(w, h.svc.SetHours(r.Context(), id, b.Hours), map[string]any{"hours": b.Hours})
+}
+
+func (h *Handler) listZones(w http.ResponseWriter, r *http.Request) {
+	zs, err := h.svc.Zones(r.Context())
+	h.done(w, err, map[string]any{"zones": zs})
+}
+
+func (h *Handler) createZone(w http.ResponseWriter, r *http.Request) {
+	var in ZoneInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	id, err := h.svc.CreateZone(r.Context(), in)
+	if err == nil {
+		httpx.JSON(w, http.StatusCreated, map[string]any{"id": id})
+		return
+	}
+	h.done(w, err, nil)
+}
+
+func (h *Handler) zoneID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, http.StatusNotFound, "not_found", "zone not found")
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func (h *Handler) updateZone(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.zoneID(w, r)
+	var in ZoneInput
+	if !ok || !decodeJSON(w, r, &in) {
+		return
+	}
+	h.done(w, h.svc.UpdateZone(r.Context(), id, in), map[string]any{"id": id})
+}
+
+func (h *Handler) deleteZone(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.zoneID(w, r)
+	if !ok {
+		return
+	}
+	if err := h.svc.DeleteZone(r.Context(), id); err != nil {
+		h.done(w, err, nil)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) pauseZone(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.zoneID(w, r)
+	var b struct {
+		Paused *bool  `json:"paused"`
+		Reason string `json:"reason"`
+	}
+	if !ok || !decodeJSON(w, r, &b) {
+		return
+	}
+	if b.Paused == nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "paused (true or false) is required")
+		return
+	}
+	h.done(w, h.svc.PauseZone(r.Context(), id, *b.Paused, b.Reason), map[string]any{"id": id, "is_paused": *b.Paused})
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "body must be valid JSON")
+		return false
+	}
+	return true
 }

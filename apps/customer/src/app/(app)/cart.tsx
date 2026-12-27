@@ -86,7 +86,7 @@ export default function CartScreen() {
         cart.clear();
         router.replace({ pathname: "/order/[id]", params: { id: data.id } });
       } else {
-        setError(e?.error.code === "not_serviceable" ? t("restaurant.notServiceable") : t(errorKey(e)));
+        setError(t(errorKey(e)));
       }
     } catch {
       setError(t("common.offline"));
@@ -178,7 +178,7 @@ export default function CartScreen() {
             </>
           ) : quoteErr ? (
             <T variant="error">
-              {quoteErr.body?.error?.code === "not_serviceable" ? t("restaurant.notServiceable") : t(errorKey(quoteErr.body))}
+              {t(errorKey(quoteErr.body))}
             </T>
           ) : (
             <T variant="muted">…</T>
