@@ -89,6 +89,21 @@ type DispatchSetting struct {
 	UpdatedAt time.Time     `json:"updated_at"`
 }
 
+type IdentityAddress struct {
+	ID        uuid.UUID `json:"id"`
+	UserID    uuid.UUID `json:"user_id"`
+	Label     string    `json:"label"`
+	LabelNote string    `json:"label_note"`
+	House     string    `json:"house"`
+	Area      string    `json:"area"`
+	Landmark  string    `json:"landmark"`
+	Lat       float64   `json:"lat"`
+	Lng       float64   `json:"lng"`
+	IsDefault bool      `json:"is_default"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type IdentityRefreshToken struct {
 	ID        uuid.UUID  `json:"id"`
 	UserID    uuid.UUID  `json:"user_id"`

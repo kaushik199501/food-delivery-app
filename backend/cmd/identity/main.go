@@ -14,6 +14,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/config"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/observability"
 )
@@ -79,6 +80,13 @@ func run(ctx context.Context, log *slog.Logger) error {
 	svc, err := identity.NewService(pool, rdb, sms, signer, cfg, log)
 	if err != nil {
 		return err
+	}
+	// Map lookups for the address check. Without a key the check still runs,
+	// just without "the pin is somewhere else" warnings.
+	if key := config.Env("MAPPLS_REST_KEY", ""); key != "" {
+		svc.SetPlaces(geo.CachedPlaces{Next: geo.Mappls{Key: key}, Redis: rdb})
+	} else {
+		log.Info("MAPPLS_REST_KEY not set: address pins are not checked against the map")
 	}
 
 	r := httpx.NewRouter(log)

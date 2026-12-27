@@ -50,6 +50,19 @@ the 15-minute access token (kept in memory). The page calls the Go APIs directly
 that bearer token, so the services allow the web origins listed in `CORS_ORIGINS`
 (exact matches, no credentials). Fonts are self-hosted with `@fontsource`.
 
+### Saved addresses (#16)
+
+- Identity owns them (`identity.addresses`, at most 20 per customer, one default enforced by a
+  partial unique index). `/v1/me/addresses` CRUD plus `/default`; deleting the default promotes the
+  newest remaining one. Orders still receive a plain `{text, lat, lng}` copy, so an order keeps the
+  address it was placed with even if the customer edits it later.
+- Quality check (`POST /v1/me/addresses/check`) returns warnings, never errors: no digit in the
+  flat/house field, or the pin's locality/pincode (reverse-geocoded) missing from the typed text.
+- Reverse geocoding goes through `geo.Places`: Mappls `rev-geocode` when `MAPPLS_REST_KEY` is set
+  (Mappls doesn't return coordinates for forward geocoding without a premium plan, so we check the
+  pin against the text, not the other way), cached in Redis 30 days per ~11 m. Without a key the app
+  falls back to the phone's own geocoder to prefill the area.
+
 ### Running it all (#14)
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`

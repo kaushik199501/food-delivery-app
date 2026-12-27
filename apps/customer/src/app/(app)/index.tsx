@@ -9,7 +9,7 @@ import { CartBar, VegMark } from "@/components/food";
 import { LanguagePicker } from "@/components/LanguagePicker";
 import { Button, Screen, T } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
-import { useDeliverySpot } from "@/lib/location";
+import { labelOf, useDeliveryPlace } from "@/lib/addresses";
 import { api } from "@/lib/session";
 import { colors, fontFamily, fontSize, radius, space, touch } from "@/lib/theme";
 
@@ -25,7 +25,7 @@ function useDebounced<T>(value: T, ms: number): T {
 /** Home: where you are, a search box, a veg toggle, and restaurants nearest first. */
 export default function Home() {
   const { t, locale } = useI18n();
-  const { spot, loading: locating } = useDeliverySpot();
+  const { place: spot, loading: locating } = useDeliveryPlace();
   const [query, setQuery] = useState("");
   const [vegOnly, setVegOnly] = useState(false);
   const q = useDebounced(query.trim(), 300);
@@ -47,15 +47,23 @@ export default function Home() {
   return (
     <Screen>
       <View style={styles.header}>
-        <View style={styles.flex}>
-          <T variant="muted">{t("home.deliverTo")}</T>
+        <Pressable
+          style={styles.flex}
+          accessibilityRole="button"
+          accessibilityHint={t("address.pickHint")}
+          onPress={() => router.push({ pathname: "/addresses", params: { pick: "1" } })}
+        >
+          <T variant="muted">
+            {t("home.deliverTo")}
+            {spot.kind === "saved" ? ` · ${labelOf(t, spot.address)}` : ""} ▾
+          </T>
           <T numberOfLines={1} style={{ fontFamily: fontFamily(locale, "semibold") }}>
             {spot.label || "…"}
           </T>
-        </View>
+        </Pressable>
         <Button kind="link" title={t("home.yourOrders")} onPress={() => router.push("/orders")} />
       </View>
-      {!locating && !spot.fromDevice ? <T variant="muted">{t("home.locationDenied")}</T> : null}
+      {!locating && spot.kind === "here" && !spot.fromDevice ? <T variant="muted">{t("home.locationDenied")}</T> : null}
 
       <TextInput
         value={query}

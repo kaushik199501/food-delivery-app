@@ -72,3 +72,34 @@ ORDER BY user_id, role;
 
 -- name: SetUserStatus :execrows
 UPDATE identity.users SET status = @status, updated_at = now() WHERE id = @id;
+
+-- name: ListAddresses :many
+SELECT * FROM identity.addresses WHERE user_id = $1 ORDER BY is_default DESC, created_at DESC;
+
+-- name: CountAddresses :one
+SELECT count(*) FROM identity.addresses WHERE user_id = $1;
+
+-- name: CreateAddress :one
+INSERT INTO identity.addresses (user_id, label, label_note, house, area, landmark, lat, lng, is_default)
+VALUES (@user_id, @label, @label_note, @house, @area, @landmark, @lat, @lng, @is_default)
+RETURNING *;
+
+-- name: UpdateAddress :one
+UPDATE identity.addresses
+SET label = @label, label_note = @label_note, house = @house, area = @area, landmark = @landmark,
+    lat = @lat, lng = @lng, updated_at = now()
+WHERE id = @id AND user_id = @user_id
+RETURNING *;
+
+-- name: DeleteAddress :one
+DELETE FROM identity.addresses WHERE id = $1 AND user_id = $2 RETURNING is_default;
+
+-- name: ClearDefaultAddress :exec
+UPDATE identity.addresses SET is_default = false WHERE user_id = $1 AND is_default;
+
+-- name: SetDefaultAddress :execrows
+UPDATE identity.addresses SET is_default = true, updated_at = now() WHERE id = $1 AND user_id = $2;
+
+-- name: PromoteNewestAddress :exec
+UPDATE identity.addresses SET is_default = true
+WHERE id = (SELECT a.id FROM identity.addresses a WHERE a.user_id = $1 ORDER BY a.created_at DESC LIMIT 1);

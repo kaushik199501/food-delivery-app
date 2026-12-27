@@ -25,6 +25,7 @@ import (
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/identity/identitydb"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 )
 
 // Apps that can request tokens.
@@ -117,6 +118,7 @@ type Service struct {
 	cfg    Config
 	now    func() time.Time
 	log    *slog.Logger
+	places geo.Places // nil: no map lookups
 }
 
 // NewService wires the identity service.

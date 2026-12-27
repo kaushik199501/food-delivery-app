@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -138,8 +139,9 @@ func (s *Service) validateCart(c Cart, p Pricing) error {
 	if c.Address.Lat < -90 || c.Address.Lat > 90 || c.Address.Lng < -180 || c.Address.Lng > 180 || (c.Address.Lat == 0 && c.Address.Lng == 0) {
 		return invalid("address location is missing")
 	}
-	if strings.TrimSpace(c.Address.Text) == "" || len(c.Address.Text) > 300 {
-		return invalid("address text is required (up to 300 characters)")
+	// Saved addresses join flat, area and landmark: up to about 420 characters.
+	if strings.TrimSpace(c.Address.Text) == "" || utf8.RuneCountInString(c.Address.Text) > 450 {
+		return invalid("address text is required (up to 450 characters)")
 	}
 	if c.TipPaise < 0 || c.TipPaise > p.MaxTipPaise {
 		return invalid("tip is out of range")

@@ -208,7 +208,7 @@ components:
     Address:
       type: object
       required: [text, lat, lng]
-      properties: { text: { type: string, maxLength: 300 }, lat: { type: number }, lng: { type: number } }
+      properties: { text: { type: string, maxLength: 450 }, lat: { type: number }, lng: { type: number } }
     CartLine:
       type: object
       required: [item_id, quantity]

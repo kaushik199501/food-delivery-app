@@ -40,6 +40,10 @@ export type LedgerEntryLine = LedgerSchemas["EntryLine"];
 export type PricingSettings = OrdersSchemas["PricingSettings"];
 export type DispatchSettings = DispatchSchemas["DispatchSettings"];
 export type AdminUser = IdentitySchemas["AdminUser"];
+export type Address = IdentitySchemas["Address"];
+export type AddressInput = IdentitySchemas["AddressInput"];
+export type AddressCheck = IdentitySchemas["AddressCheck"];
+export type Place = IdentitySchemas["Place"];
 export type ApiError = CatalogSchemas["ErrorBody"]["error"];
 
 /** Where the app keeps its tokens: SecureStore on mobile, memory + httpOnly cookie on web. */
