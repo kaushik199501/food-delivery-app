@@ -5,42 +5,31 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode"
+
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/kyc"
 )
 
 // Format checks for Indian business identifiers. They catch typos before an
 // application reaches a person; the verification providers confirm the rest.
 
 var (
-	fssaiRe   = regexp.MustCompile(`^[12][0-9]{13}$`)
-	panRe     = regexp.MustCompile(`^[A-Z]{3}[ABCFGHLJPT][A-Z][0-9]{4}[A-Z]$`)
-	gstinRe   = regexp.MustCompile(`^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$`)
-	ifscRe    = regexp.MustCompile(`^[A-Z]{4}0[A-Z0-9]{6}$`)
-	accountRe = regexp.MustCompile(`^[0-9]{9,18}$`)
-	mobileRe  = regexp.MustCompile(`^[6-9][0-9]{9}$`)
+	fssaiRe  = regexp.MustCompile(`^[12][0-9]{13}$`)
+	gstinRe  = regexp.MustCompile(`^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$`)
+	mobileRe = regexp.MustCompile(`^[6-9][0-9]{9}$`)
 )
 
 // compact uppercases and drops spaces and dashes people type in IDs.
-func compact(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) || r == '-' {
-			return -1
-		}
-		return unicode.ToUpper(r)
-	}, s)
-}
+func compact(s string) string { return kyc.Compact(s) }
 
 // ValidFSSAI: 14 digits, starting 1 (licence) or 2 (registration).
 func ValidFSSAI(s string) bool { return fssaiRe.MatchString(s) }
 
-// ValidPAN checks the PAN pattern; the 4th letter is the holder type.
-func ValidPAN(s string) bool { return panRe.MatchString(s) }
-
-// ValidIFSC: 4 bank letters, a zero, 6 branch characters.
-func ValidIFSC(s string) bool { return ifscRe.MatchString(s) }
-
-// ValidAccount: 9 to 18 digits.
-func ValidAccount(s string) bool { return accountRe.MatchString(s) }
+// Shared checks (platform/kyc).
+var (
+	ValidPAN     = kyc.ValidPAN
+	ValidIFSC    = kyc.ValidIFSC
+	ValidAccount = kyc.ValidAccount
+)
 
 // ValidGSTIN checks the pattern and the check character (mod 36).
 func ValidGSTIN(s string) bool {
@@ -85,12 +74,7 @@ func NormalizeMobile(s string) (string, bool) {
 }
 
 // Check is one verification result, shown to the admin reviewing.
-type Check struct {
-	Status    string    `json:"status"` // verified, failed
-	Note      string    `json:"note"`
-	CheckedAt time.Time `json:"checked_at"`
-	Simulated bool      `json:"simulated"`
-}
+type Check = kyc.Check
 
 // Verifier confirms identifiers with the government or bank systems. The
 // providers are not chosen yet, so SimulatedVerifier stands in.
@@ -118,15 +102,7 @@ func (v SimulatedVerifier) result(fail bool, ok, bad string) Check {
 	return c
 }
 
-func digitsEnd0000(s string) bool {
-	d := strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' {
-			return r
-		}
-		return -1
-	}, s)
-	return strings.HasSuffix(d, "0000")
-}
+func digitsEnd0000(s string) bool { return kyc.DigitsEnd0000(s) }
 
 func (v SimulatedVerifier) FSSAI(_ context.Context, n, outlet string) Check {
 	return v.result(digitsEnd0000(n), "Licence active for "+outlet, "No active licence with this number")

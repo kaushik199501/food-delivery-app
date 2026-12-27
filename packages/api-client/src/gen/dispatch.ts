@@ -123,6 +123,196 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dispatch/rider/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The rider's documents, vehicle and zone (rider). Numbers are shown masked. */
+        get: operations["getRiderProfile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/rider/profile/kyc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Send documents for checking (rider). Checks are simulated until a provider is chosen; numbers ending 0000 fail. */
+        put: operations["submitRiderKYC"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/rider/profile/zone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose the zone the rider works in (rider). Zone-only incentives follow it. */
+        put: operations["setRiderZone"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/rider/cash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cash held from cash-on-delivery orders, the limit and recent deposits (rider) */
+        get: operations["getRiderCash"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/rider/incentives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Today's bonuses with progress (rider) */
+        get: operations["listRiderIncentives"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/rider/weeks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The last 8 weeks (Monday to Sunday, India time) of pay, tips, bonuses, cash and deposits (rider) */
+        get: operations["listRiderWeeks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/rider/help": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Insurance cover and cash limit for the rider's help pages (rider) */
+        get: operations["getRiderHelp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/rider/sos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Emergency alert to the operations team with the rider's position (rider). Pressing again within 30 minutes returns the same alert. */
+        post: operations["raiseSOS"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/rider/trips/{orderID}/unreachable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        /** The wait at the door for this order, if started (rider) */
+        get: operations["getUnreachable"];
+        put?: never;
+        /** Customer not answering: start the wait timer. The rider must be at the address with the food (rider). */
+        post: operations["startUnreachable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/rider/trips/{orderID}/unreachable/call": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a call to the customer (rider). Taps within 20 seconds count once. */
+        post: operations["countUnreachableCall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/rider/trips/{orderID}/unreachable/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** After the wait and calls, close the trip with a photo of the door (rider). The order is cancelled with the customer at fault; the trip is paid. */
+        post: operations["closeUnreachable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/dispatch/orders/{orderID}/rider": {
         parameters: {
             query?: never;
@@ -158,6 +348,161 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dispatch/admin/rider-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cash limit, customer-not-reachable rules and insurance details (admin) */
+        get: operations["getRiderRules"];
+        /** Change rider rules; fields left out keep their value (admin) */
+        put: operations["putRiderRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/riders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Riders newest first with documents state, cash held and whether online (admin) */
+        get: operations["adminListRiders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/riders/{riderID}/deposits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record cash a rider handed in (admin). The ledger books it. */
+        post: operations["recordRiderDeposit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/riders/{riderID}/cash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A rider's cash held and deposits (admin) */
+        get: operations["adminRiderCash"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/incentives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All incentives, running first (admin) */
+        get: operations["listIncentives"];
+        put?: never;
+        /** Add a daily trip target with a bonus (admin) */
+        post: operations["createIncentive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/incentives/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change or stop an incentive (admin) */
+        put: operations["updateIncentive"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/sos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rider emergency alerts, newest first (admin) */
+        get: operations["listSOS"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/sos/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close an alert with what was done (admin) */
+        post: operations["resolveSOS"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/orders/{orderID}/doorstep-photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The rider's photo of the door when the customer couldn't be reached (admin) */
+        get: operations["getDoorstepPhoto"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -166,6 +511,10 @@ export interface components {
             error: {
                 code: string;
                 message: string;
+                /** @description Problems per form field */
+                fields?: {
+                    [key: string]: string;
+                };
             };
         };
         Location: {
@@ -182,6 +531,230 @@ export interface components {
             today_trips: number;
             /** Format: int64 */
             today_payout_paise: number;
+            /** Format: int64 */
+            today_tips_paise: number;
+            /** Format: int64 */
+            today_bonus_paise: number;
+            kyc_status: components["schemas"]["KYCStatus"];
+            /** Format: uuid */
+            zone_id?: string;
+            /**
+             * Format: int64
+             * @description Cash held from cash-on-delivery orders
+             */
+            cash_paise: number;
+            /**
+             * Format: int64
+             * @description At or above it, no cash orders until a deposit
+             */
+            cash_limit_paise: number;
+        };
+        /** @enum {string} */
+        KYCStatus: "none" | "verified" | "failed";
+        /** @enum {string} */
+        Vehicle: "bicycle" | "scooter" | "motorbike" | "ev_scooter";
+        KYCCheck: {
+            /** @enum {string} */
+            status: "verified" | "failed";
+            note: string;
+            /** Format: date-time */
+            checked_at: string;
+            simulated: boolean;
+        };
+        KYCInput: {
+            full_name: string;
+            vehicle: components["schemas"]["Vehicle"];
+            /** @description Number plate; not needed for a bicycle */
+            vehicle_number?: string;
+            /** @description Driving licence; not needed for a bicycle */
+            licence_number?: string;
+            pan: string;
+            bank_account: string;
+            ifsc: string;
+        };
+        RiderProfile: {
+            /** Format: uuid */
+            rider_id: string;
+            full_name: string;
+            vehicle: string;
+            vehicle_number: string;
+            kyc_status: components["schemas"]["KYCStatus"];
+            /** @description Last 4 characters of pan, bank_account, licence_number; full ifsc */
+            masked: {
+                [key: string]: string;
+            };
+            /** @description By document: pan, bank, licence */
+            checks: {
+                [key: string]: components["schemas"]["KYCCheck"];
+            };
+            /** Format: date-time */
+            kyc_at?: string;
+            /** Format: uuid */
+            zone_id?: string;
+            /** Format: int64 */
+            cash_paise: number;
+            /** Format: date-time */
+            created_at?: string;
+        };
+        AdminRider: components["schemas"]["RiderProfile"] & {
+            online: boolean;
+            busy: boolean;
+        };
+        Deposit: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            amount_paise: number;
+            /** @enum {string} */
+            method: "hub" | "upi";
+            reference: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        RiderCash: {
+            /** Format: int64 */
+            cash_paise: number;
+            /** Format: int64 */
+            cash_limit_paise: number;
+            over_limit: boolean;
+            deposits: components["schemas"]["Deposit"][];
+        };
+        IncentiveInput: {
+            title: string;
+            /**
+             * Format: uuid
+             * @description Leave empty for every zone
+             */
+            zone_id?: string | null;
+            trips_target: number;
+            /** Format: int64 */
+            bonus_paise: number;
+            /** Format: date */
+            starts_on: string;
+            /** Format: date */
+            ends_on: string;
+            active: boolean;
+        };
+        Incentive: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** Format: uuid */
+            zone_id?: string;
+            trips_target: number;
+            /** Format: int64 */
+            bonus_paise: number;
+            /** Format: date */
+            starts_on: string;
+            /** Format: date */
+            ends_on: string;
+            active: boolean;
+            /** @description Rider view: deliveries today, up to the target */
+            trips_done?: number;
+            /** @description Rider view: bonus already earned today */
+            earned?: boolean;
+        };
+        RiderWeek: {
+            /**
+             * Format: date
+             * @description The Monday
+             */
+            week: string;
+            trips: number;
+            /** Format: int64 */
+            trip_pay_paise: number;
+            /** Format: int64 */
+            tips_paise: number;
+            /** Format: int64 */
+            bonus_paise: number;
+            /** Format: int64 */
+            earned_paise: number;
+            /**
+             * Format: int64
+             * @description Collected at doors
+             */
+            cash_paise: number;
+            /** Format: int64 */
+            deposit_paise: number;
+            /**
+             * Format: int64
+             * @description Positive: we pay the rider; negative: the rider owes cash
+             */
+            net_paise: number;
+        };
+        RiderHelp: {
+            /** @description Empty until an insurer is signed */
+            insurer_name: string;
+            insurance_helpline: string;
+            /** Format: int64 */
+            accident_cover_paise: number;
+            /** Format: int64 */
+            hospital_cover_paise: number;
+            /** Format: int64 */
+            cash_limit_paise: number;
+        };
+        SOS: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            rider_id: string;
+            rider_name?: string;
+            vehicle_number?: string;
+            /** Format: uuid */
+            order_id?: string;
+            lat?: number;
+            lng?: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            resolved_at?: string;
+            note?: string;
+        };
+        Unreachable: {
+            /** Format: uuid */
+            order_id: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            wait_until: string;
+            calls: number;
+            calls_needed: number;
+            can_close: boolean;
+            /**
+             * @description Take the food back to the restaurant, or discard it
+             * @enum {string}
+             */
+            outcome: "return" | "discard";
+            /** Format: date-time */
+            closed_at?: string;
+        };
+        RiderRules: {
+            /** Format: int64 */
+            cash_limit_paise: number;
+            unreachable_wait_minutes: number;
+            unreachable_min_calls: number;
+            return_within_m: number;
+            at_door_m: number;
+            insurer_name: string;
+            insurance_helpline: string;
+            /** Format: int64 */
+            accident_cover_paise: number;
+            /** Format: int64 */
+            hospital_cover_paise: number;
+        };
+        RiderRulesInput: {
+            /** Format: int64 */
+            cash_limit_paise?: number;
+            unreachable_wait_minutes?: number;
+            unreachable_min_calls?: number;
+            return_within_m?: number;
+            at_door_m?: number;
+            insurer_name?: string;
+            insurance_helpline?: string;
+            /** Format: int64 */
+            accident_cover_paise?: number;
+            /** Format: int64 */
+            hospital_cover_paise?: number;
         };
         Offer: {
             /** Format: uuid */
@@ -201,7 +774,7 @@ export interface components {
             expires_at: string;
         };
         /** @enum {string} */
-        TripStatus: "searching" | "assigned" | "delivered" | "cancelled";
+        TripStatus: "searching" | "assigned" | "delivered" | "undeliverable" | "cancelled";
         Trip: {
             /** Format: uuid */
             order_id: string;
@@ -214,6 +787,16 @@ export interface components {
             assigned_at?: string;
             /** Format: date-time */
             finished_at?: string;
+            /**
+             * Format: int64
+             * @description The customer's tip, all of it the rider's
+             */
+            tip_paise?: number;
+            /**
+             * Format: int64
+             * @description Collected at the door
+             */
+            cash_paise?: number;
         };
         RiderPosition: {
             /** Format: uuid */
@@ -258,9 +841,37 @@ export interface components {
                 "application/json": components["schemas"]["RiderHome"];
             };
         };
+        /** @description Rider profile */
+        RiderProfile: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["RiderProfile"];
+            };
+        };
+        /** @description Cash held */
+        RiderCash: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["RiderCash"];
+            };
+        };
+        /** @description Wait at the door */
+        Unreachable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Unreachable"];
+            };
+        };
     };
     parameters: {
         OrderID: string;
+        RiderID: string;
     };
     requestBodies: never;
     headers: never;
@@ -397,6 +1008,230 @@ export interface operations {
             };
         };
     };
+    getRiderProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["RiderProfile"];
+        };
+    };
+    submitRiderKYC: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KYCInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["RiderProfile"];
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    setRiderZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    zone_id?: string | null;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["RiderProfile"];
+        };
+    };
+    getRiderCash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["RiderCash"];
+        };
+    };
+    listRiderIncentives: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Incentives */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        incentives: components["schemas"]["Incentive"][];
+                    };
+                };
+            };
+        };
+    };
+    listRiderWeeks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Weekly statement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        weeks: components["schemas"]["RiderWeek"][];
+                    };
+                };
+            };
+        };
+    };
+    getRiderHelp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Help */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderHelp"];
+                };
+            };
+        };
+    };
+    raiseSOS: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    lat?: number;
+                    lng?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Alert */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SOS"];
+                };
+            };
+        };
+    };
+    getUnreachable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Unreachable"];
+            404: components["responses"]["Error"];
+        };
+    };
+    startUnreachable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Unreachable"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    countUnreachableCall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Unreachable"];
+            409: components["responses"]["Error"];
+        };
+    };
+    closeUnreachable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description JPEG or PNG, up to 5 MB
+                     */
+                    photo: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Unreachable"];
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     getOrderRiderPosition: {
         parameters: {
             query?: never;
@@ -464,6 +1299,277 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+        };
+    };
+    getRiderRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderRules"];
+                };
+            };
+        };
+    };
+    putRiderRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiderRulesInput"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderRules"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    adminListRiders: {
+        parameters: {
+            query?: {
+                kyc_status?: components["schemas"]["KYCStatus"];
+                /** @description Name or number plate */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Riders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        riders: components["schemas"]["AdminRider"][];
+                    };
+                };
+            };
+        };
+    };
+    recordRiderDeposit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                riderID: components["parameters"]["RiderID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: int64 */
+                    amount_paise: number;
+                    /** @enum {string} */
+                    method: "hub" | "upi";
+                    reference?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Deposit */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deposit"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    adminRiderCash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                riderID: components["parameters"]["RiderID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["RiderCash"];
+        };
+    };
+    listIncentives: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Incentives */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        incentives: components["schemas"]["Incentive"][];
+                    };
+                };
+            };
+        };
+    };
+    createIncentive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncentiveInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Incentive"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    updateIncentive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncentiveInput"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Incentive"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    listSOS: {
+        parameters: {
+            query?: {
+                open?: "true" | "false";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Alerts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        alerts: components["schemas"]["SOS"][];
+                    };
+                };
+            };
+        };
+    };
+    resolveSOS: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Resolved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SOS"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getDoorstepPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Photo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            404: components["responses"]["Error"];
         };
     };
 }

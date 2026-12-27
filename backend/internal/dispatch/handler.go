@@ -37,11 +37,35 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/v1/dispatch/rider/offers/{orderID}/accept", h.accept)
 		r.Post("/v1/dispatch/rider/offers/{orderID}/decline", h.decline)
 		r.Get("/v1/dispatch/rider/trips", h.trips)
+		// #24 rider operations
+		r.Get("/v1/dispatch/rider/profile", h.profile)
+		r.Put("/v1/dispatch/rider/profile/kyc", h.submitKYC)
+		r.Put("/v1/dispatch/rider/profile/zone", h.setZone)
+		r.Get("/v1/dispatch/rider/cash", h.cash)
+		r.Get("/v1/dispatch/rider/incentives", h.riderIncentives)
+		r.Get("/v1/dispatch/rider/weeks", h.weeks)
+		r.Get("/v1/dispatch/rider/help", h.help)
+		r.Post("/v1/dispatch/rider/sos", h.sos)
+		r.Get("/v1/dispatch/rider/trips/{orderID}/unreachable", h.unreachableState)
+		r.Post("/v1/dispatch/rider/trips/{orderID}/unreachable", h.startUnreachable)
+		r.Post("/v1/dispatch/rider/trips/{orderID}/unreachable/call", h.unreachableCall)
+		r.Post("/v1/dispatch/rider/trips/{orderID}/unreachable/close", h.closeUnreachable)
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware(auth.RoleAdmin))
 		r.Get("/v1/dispatch/admin/settings", h.getSettings)
 		r.Put("/v1/dispatch/admin/settings", h.putSettings)
+		r.Get("/v1/dispatch/admin/rider-rules", h.getRiderRules)
+		r.Put("/v1/dispatch/admin/rider-rules", h.putRiderRules)
+		r.Get("/v1/dispatch/admin/riders", h.adminRiders)
+		r.Post("/v1/dispatch/admin/riders/{riderID}/deposits", h.recordDeposit)
+		r.Get("/v1/dispatch/admin/riders/{riderID}/cash", h.adminRiderCash)
+		r.Get("/v1/dispatch/admin/incentives", h.listIncentives)
+		r.Post("/v1/dispatch/admin/incentives", h.createIncentive)
+		r.Put("/v1/dispatch/admin/incentives/{id}", h.updateIncentive)
+		r.Get("/v1/dispatch/admin/sos", h.listSOS)
+		r.Post("/v1/dispatch/admin/sos/{id}/resolve", h.resolveSOS)
+		r.Get("/v1/dispatch/admin/orders/{orderID}/doorstep-photo", h.doorstepPhoto)
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware())
@@ -172,6 +196,10 @@ func (h *Handler) reply(w http.ResponseWriter, v any, err error) {
 func (h *Handler) fail(w http.ResponseWriter, err error) {
 	var e *Error
 	if errors.As(err, &e) {
+		if e.Fields != nil {
+			httpx.FailFields(w, e.Status, e.Code, e.Message, e.Fields)
+			return
+		}
 		httpx.Fail(w, e.Status, e.Code, e.Message)
 		return
 	}

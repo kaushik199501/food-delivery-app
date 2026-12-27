@@ -12,15 +12,27 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
 )
 
 type fakeOrders struct {
-	mu       sync.Mutex
-	assigned map[uuid.UUID]uuid.UUID
-	fail     error
+	mu            sync.Mutex
+	assigned      map[uuid.UUID]uuid.UUID
+	undeliverable map[uuid.UUID]uuid.UUID
+	fail          error
+}
+
+func (f *fakeOrders) Undeliverable(_ context.Context, orderID, riderID uuid.UUID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.undeliverable == nil {
+		f.undeliverable = map[uuid.UUID]uuid.UUID{}
+	}
+	f.undeliverable[orderID] = riderID
+	return f.fail
 }
 
 func (f *fakeOrders) Assign(_ context.Context, orderID, riderID uuid.UUID) error {
@@ -68,6 +80,7 @@ type fixture struct {
 	pub    *fakePub
 	mr     *miniredis.Miniredis
 	clock  *time.Time
+	pool   *pgxpool.Pool
 }
 
 // Park Street restaurant, delivery about 2.4 km away.
@@ -88,20 +101,31 @@ func setup(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(ctx, `TRUNCATE dispatch.jobs CASCADE`); err != nil {
+	const wipe = `TRUNCATE dispatch.jobs, dispatch.riders, dispatch.cash_deposits, dispatch.incentives, dispatch.incentive_awards,
+		dispatch.sos_alerts, dispatch.outbox CASCADE; DELETE FROM dispatch.settings WHERE key = 'rider_rules'`
+	if _, err := pool.Exec(ctx, wipe); err != nil {
 		t.Fatal(err)
 	}
 	// Don't leave fake jobs behind for a dispatch service running on the same database.
-	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `TRUNCATE dispatch.jobs CASCADE`) })
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), wipe) })
 	mr := miniredis.RunT(t)
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = rdb.Close() })
-	f := &fixture{orders: &fakeOrders{}, pub: &fakePub{}, mr: mr}
+	f := &fixture{orders: &fakeOrders{}, pub: &fakePub{}, mr: mr, pool: pool}
 	now := time.Now()
 	f.clock = &now
 	f.svc = NewService(pool, NewFleet(rdb, time.Minute), f.orders, f.pub, DefaultRules(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	f.svc.now = func() time.Time { return *f.clock }
 	return f
+}
+
+// verified gives a rider finished documents, as the KYC screen would.
+func (f *fixture) verified(t *testing.T, id uuid.UUID) {
+	t.Helper()
+	if _, err := f.pool.Exec(context.Background(),
+		`INSERT INTO dispatch.riders (rider_id, full_name, kyc_status) VALUES ($1, 'Test Rider', 'verified') ON CONFLICT DO NOTHING`, id); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func accepted(id uuid.UUID) OrderEvent {
@@ -115,6 +139,7 @@ func accepted(id uuid.UUID) OrderEvent {
 func (f *fixture) online(t *testing.T, metersNorth float64) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
+	f.verified(t, id)
 	if _, err := f.svc.GoOnline(context.Background(), id, pLat+metersNorth/111000, pLng); err != nil {
 		t.Fatal(err)
 	}

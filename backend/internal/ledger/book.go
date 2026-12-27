@@ -40,6 +40,41 @@ type OrderEvent struct {
 	TotalPaise             int64  `json:"total_paise"`
 	PaymentMethod          string `json:"payment_method"`
 	PaymentStatus          string `json:"payment_status"`
+	// Added in #24: customer_unreachable means the rider took the food to the
+	// door and nobody came; the trip is still paid.
+	CancelReason string `json:"cancel_reason"`
+}
+
+// MoneyEvent is a rider money event from dispatch (topic dispatch.rider_money).
+type MoneyEvent struct {
+	Kind        string    `json:"kind"` // cash_deposit, incentive
+	Ref         uuid.UUID `json:"ref"`
+	RiderID     uuid.UUID `json:"rider_id"`
+	AmountPaise int64     `json:"amount_paise"`
+	Memo        string    `json:"memo"`
+}
+
+// TopicRiderMoney is where dispatch publishes MoneyEvents.
+const TopicRiderMoney = "dispatch.rider_money"
+
+// HandleMoneyEvent books a cash deposit or a bonus:
+//
+//	rider_cash_deposit  Dr cash handed in, Cr rider cash     (the rider holds less)
+//	rider_incentive     Dr rider bonuses,  Cr rider payable  (we owe the rider more)
+func (s *Service) HandleMoneyEvent(ctx context.Context, e MoneyEvent) error {
+	if e.Ref == uuid.Nil || e.RiderID == uuid.Nil || e.AmountPaise <= 0 {
+		return fmt.Errorf("%w: rider money event %s has no ref, rider or amount", ErrBadEvent, e.Ref)
+	}
+	var err error
+	switch e.Kind {
+	case "cash_deposit":
+		_, err = s.Post(ctx, KindCashDeposit, e.Ref, e.Memo, []Line{dr(accCashDeposits, e.AmountPaise), cr(accRiderCash(e.RiderID), e.AmountPaise)})
+	case "incentive":
+		_, err = s.Post(ctx, KindRiderIncentive, e.Ref, e.Memo, []Line{dr(accRiderIncentives, e.AmountPaise), cr(accRiderPayable(e.RiderID), e.AmountPaise)})
+	default:
+		err = fmt.Errorf("%w: unknown rider money kind %q", ErrBadEvent, e.Kind)
+	}
+	return err
 }
 
 // DecodeOrderEvent parses a Kafka message from the orders service.
@@ -64,8 +99,17 @@ func permanent(err error) bool {
 // back as errors so the message is retried; bad data is recorded in
 // ledger.rejected_events and skipped.
 func (s *Service) HandleMessage(ctx context.Context, topic string, value []byte) error {
-	e, err := DecodeOrderEvent(value)
-	if err == nil {
+	var e OrderEvent
+	var err error
+	if topic == TopicRiderMoney {
+		var m MoneyEvent
+		if err = json.Unmarshal(value, &m); err == nil {
+			e.OrderID = m.Ref
+			err = s.HandleMoneyEvent(ctx, m)
+		} else {
+			err = fmt.Errorf("%w: %v", ErrBadEvent, err)
+		}
+	} else if e, err = DecodeOrderEvent(value); err == nil {
 		err = s.HandleOrderEvent(ctx, e)
 	} else {
 		err = fmt.Errorf("%w: %v", ErrBadEvent, err)
@@ -102,19 +146,29 @@ func (s *Service) HandleOrderEvent(ctx context.Context, e OrderEvent) error {
 		if _, err := s.Post(ctx, KindOrderDelivered, e.OrderID, "Delivered "+e.Code, s.delivered(e)); err != nil {
 			return err
 		}
-		riderID, payout, err := s.trips.Payout(ctx, e.OrderID)
-		if err != nil {
-			return fmt.Errorf("ledger: trip payout for %s: %w", e.OrderID, err)
-		}
-		_, err = s.Post(ctx, KindRiderPayout, e.OrderID, "Trip pay for "+e.Code, []Line{
-			dr(accRiderPayouts, payout),
-			cr(accRiderPayable(riderID), payout),
-		})
-		return err
+		return s.payTrip(ctx, e, "Trip pay for "+e.Code)
 	case e.Status == "cancelled" || e.Status == "rejected":
-		return s.failed(ctx, e)
+		if err := s.failed(ctx, e); err != nil {
+			return err
+		}
+		if e.CancelReason == "customer_unreachable" && e.RiderID != nil {
+			return s.payTrip(ctx, e, "Trip pay for "+e.Code+" (customer not reachable)")
+		}
 	}
 	return nil
+}
+
+// payTrip books what dispatch says the trip paid the rider.
+func (s *Service) payTrip(ctx context.Context, e OrderEvent, memo string) error {
+	riderID, payout, err := s.trips.Payout(ctx, e.OrderID)
+	if err != nil {
+		return fmt.Errorf("ledger: trip payout for %s: %w", e.OrderID, err)
+	}
+	_, err = s.Post(ctx, KindRiderPayout, e.OrderID, memo, []Line{
+		dr(accRiderPayouts, payout),
+		cr(accRiderPayable(riderID), payout),
+	})
+	return err
 }
 
 // failed books a cancelled or rejected order (#23 rules, decided by orders):

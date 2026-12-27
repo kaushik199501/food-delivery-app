@@ -734,8 +734,24 @@ type Change struct {
 // the order is in a state that allows it. Each change is one transaction with
 // a history row and an outbox event.
 func (s *Service) Transition(ctx context.Context, c *auth.Claims, id uuid.UUID, ch Change) (*OrderView, error) {
-	actor := actorFor(c)
 	uid, _ := c.UserID()
+	return s.transition(ctx, c, actorFor(c), uid, id, ch)
+}
+
+// ReasonCustomerUnreachable is the cancel reason when the rider waited at
+// the door, called, took a photo and still couldn't hand over (#24).
+const ReasonCustomerUnreachable = "customer_unreachable"
+
+// Undeliverable closes a picked-up order the rider couldn't hand over
+// because the customer didn't answer. Dispatch calls it after its own
+// checks (wait time, calls, photo). The customer is at fault: no refund,
+// the restaurant is paid for the food and the rider for the trip.
+func (s *Service) Undeliverable(ctx context.Context, id, riderID uuid.UUID) (*OrderView, error) {
+	return s.transition(ctx, nil, ActorSystem, riderID, id, Change{To: StatusCancelled, Reason: ReasonCustomerUnreachable})
+}
+
+// transition does the work of Transition. c is nil for system changes.
+func (s *Service) transition(ctx context.Context, c *auth.Claims, actor string, uid, id uuid.UUID, ch Change) (*OrderView, error) {
 	refunded := false
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		qtx := s.q.WithTx(tx)
@@ -746,8 +762,11 @@ func (s *Service) Transition(ctx context.Context, c *auth.Claims, id uuid.UUID, 
 		if err != nil {
 			return err
 		}
-		if !mayView(c, actor, o) {
+		if c != nil && !mayView(c, actor, o) {
 			return errNotFound
+		}
+		if c == nil && ch.Reason == ReasonCustomerUnreachable && (o.Status != StatusPickedUp || !o.RiderID.Valid || o.RiderID.UUID != uid) {
+			return errNotAllowed
 		}
 		if !CanTransition(o.Status, ch.To, actor) {
 			return errNotAllowed
@@ -897,14 +916,17 @@ type Event struct {
 	// Added in #23 for cancelled/rejected orders: who caused it, how much went
 	// back (older events: refunded = the whole total), and the restaurant's
 	// compensation or penalty.
-	Fault                  string    `json:"fault,omitempty"`
-	RefundPaise            int64     `json:"refund_paise,omitempty"`
-	RestaurantCompensated  bool      `json:"restaurant_compensated,omitempty"`
-	RestaurantPenaltyPaise int64     `json:"restaurant_penalty_paise,omitempty"`
-	TotalPaise             int64     `json:"total_paise"`
-	PaymentMethod          string    `json:"payment_method"`
-	PaymentStatus          string    `json:"payment_status"`
-	At                     time.Time `json:"at"`
+	Fault                  string `json:"fault,omitempty"`
+	RefundPaise            int64  `json:"refund_paise,omitempty"`
+	RestaurantCompensated  bool   `json:"restaurant_compensated,omitempty"`
+	RestaurantPenaltyPaise int64  `json:"restaurant_penalty_paise,omitempty"`
+	// Added in #24: customer_unreachable tells the ledger to pay the rider
+	// for a trip that ended at a closed door.
+	CancelReason  string    `json:"cancel_reason,omitempty"`
+	TotalPaise    int64     `json:"total_paise"`
+	PaymentMethod string    `json:"payment_method"`
+	PaymentStatus string    `json:"payment_status"`
+	At            time.Time `json:"at"`
 }
 
 func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.OrdersOrder) error {
@@ -914,7 +936,7 @@ func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.O
 		ItemsTotalPaise: o.ItemsTotalPaise, DeliveryFeePaise: o.DeliveryFeePaise, PlatformFeePaise: o.PlatformFeePaise,
 		TaxPaise: o.TaxPaise, TipPaise: o.TipPaise, DiscountPaise: o.DiscountPaise,
 		SmallCartFeePaise: o.SmallCartFeePaise, SurgeFeePaise: o.SurgeFeePaise, RestaurantDiscountPaise: o.RestaurantDiscountPaise,
-		RefundTo: o.RefundTo, Fault: o.Fault, RefundPaise: o.RefundPaise,
+		RefundTo: o.RefundTo, Fault: o.Fault, RefundPaise: o.RefundPaise, CancelReason: o.CancelReason,
 		RestaurantCompensated: o.RestaurantCompensated, RestaurantPenaltyPaise: o.RestaurantPenaltyPaise,
 		TotalPaise: o.TotalPaise, PaymentMethod: o.PaymentMethod, PaymentStatus: o.PaymentStatus, At: o.UpdatedAt,
 	}

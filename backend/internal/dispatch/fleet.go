@@ -174,3 +174,30 @@ func (f *Fleet) Nearby(ctx context.Context, lat, lng float64, radiusM, limit int
 	}
 	return out, nil
 }
+
+// States reads the online and busy flags of many riders in one round trip.
+func (f *Fleet) States(ctx context.Context, ids []uuid.UUID) ([]RiderState, error) {
+	out := make([]RiderState, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	seen := make([]*redis.IntCmd, len(ids))
+	busy := make([]*redis.StringCmd, len(ids))
+	_, err := f.rdb.Pipelined(ctx, func(p redis.Pipeliner) error {
+		for i, id := range ids {
+			seen[i] = p.Exists(ctx, keySeen(id))
+			busy[i] = p.Get(ctx, keyBusy(id))
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return nil, err
+	}
+	for i := range ids {
+		out[i].Online = seen[i].Val() == 1
+		if b, err := uuid.Parse(busy[i].Val()); err == nil {
+			out[i].BusyOrderID = &b
+		}
+	}
+	return out, nil
+}

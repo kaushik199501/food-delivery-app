@@ -21,7 +21,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/dispatch/dispatchdb"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/blob"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/seal"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/settings"
 )
 
@@ -38,11 +40,14 @@ type Error struct {
 	Status  int
 	Code    string
 	Message string
+	Fields  map[string]string // per-field problems, for forms
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
 
-func newErr(status int, code, msg string) *Error { return &Error{status, code, msg} }
+func newErr(status int, code, msg string) *Error {
+	return &Error{Status: status, Code: code, Message: msg}
+}
 
 var (
 	errOfferGone   = newErr(http.StatusGone, "offer_gone", "this order was taken by someone else or the offer ran out")
@@ -55,6 +60,7 @@ var (
 // Orders is the part of the order service dispatch calls.
 type Orders interface {
 	Assign(ctx context.Context, orderID, riderID uuid.UUID) error
+	Undeliverable(ctx context.Context, orderID, riderID uuid.UUID) error
 }
 
 // Publisher sends a JSON message. Nil means don't publish.
@@ -71,6 +77,9 @@ type Service struct {
 	pub    Publisher
 	rules  Rules                     // built-in defaults
 	tuning *settings.Store[Settings] // the admin's changes on top
+	riders *settings.Store[RiderRules]
+	kyc    *seal.Box  // encrypts rider documents; nil until SetKYC
+	blobs  blob.Store // private store for KYC and doorstep photos
 	log    *slog.Logger
 	now    func() time.Time
 }
@@ -86,8 +95,18 @@ func NewService(pool *pgxpool.Pool, fleet *Fleet, orders Orders, pub Publisher, 
 			return q.PutSetting(ctx, dispatchdb.PutSettingParams{Key: key, Value: value, UpdatedBy: by})
 		},
 	}, func() Settings { return SettingsOf(rules) }, 30*time.Second, log)
-	return &Service{pool: pool, q: q, fleet: fleet, orders: orders, pub: pub, rules: rules, tuning: tuning, log: log, now: time.Now}
+	riders := settings.New("rider_rules", settings.Backend{
+		Get: q.GetSetting,
+		Put: func(ctx context.Context, key string, value []byte, by uuid.NullUUID) error {
+			return q.PutSetting(ctx, dispatchdb.PutSettingParams{Key: key, Value: value, UpdatedBy: by})
+		},
+	}, DefaultRiderRules, 30*time.Second, log)
+	return &Service{pool: pool, q: q, fleet: fleet, orders: orders, pub: pub, rules: rules, tuning: tuning, riders: riders, log: log, now: time.Now}
 }
+
+// SetKYC gives the service the key for rider documents and the private
+// store for document and doorstep photos.
+func (s *Service) SetKYC(box *seal.Box, store blob.Store) { s.kyc, s.blobs = box, store }
 
 // Rules in force now.
 func (s *Service) Rules(ctx context.Context) Rules { return s.tuning.Get(ctx).Apply(s.rules) }
@@ -116,6 +135,9 @@ type OrderEvent struct {
 	RestaurantLng float64    `json:"restaurant_lng"`
 	DeliveryLat   float64    `json:"delivery_lat"`
 	DeliveryLng   float64    `json:"delivery_lng"`
+	TotalPaise    int64      `json:"total_paise"`
+	TipPaise      int64      `json:"tip_paise"`
+	PaymentMethod string     `json:"payment_method"`
 }
 
 // HandleOrderEvent reacts to an order change. Safe to call more than once
@@ -127,6 +149,8 @@ func (s *Service) HandleOrderEvent(ctx context.Context, e OrderEvent) error {
 			return nil
 		}
 		return s.open(ctx, e)
+	case "picked_up":
+		return s.q.SetPickedUp(ctx, e.OrderID)
 	case "delivered":
 		return s.finish(ctx, e.OrderID, "delivered")
 	case "cancelled", "rejected":
@@ -137,10 +161,14 @@ func (s *Service) HandleOrderEvent(ctx context.Context, e OrderEvent) error {
 
 func (s *Service) open(ctx context.Context, e OrderEvent) error {
 	trip := geo.DistanceM(e.RestaurantLat, e.RestaurantLng, e.DeliveryLat, e.DeliveryLng)
+	var cash int64
+	if e.PaymentMethod == "cod" {
+		cash = e.TotalPaise
+	}
 	job, err := s.q.CreateJob(ctx, dispatchdb.CreateJobParams{
 		OrderID: e.OrderID, OrderCode: e.Code, CustomerID: e.CustomerID, RestaurantID: e.RestaurantID,
 		PickupLat: e.RestaurantLat, PickupLng: e.RestaurantLng, DropLat: e.DeliveryLat, DropLng: e.DeliveryLng,
-		TripM: int32(trip), PayoutPaise: s.Rules(ctx).Payout(trip),
+		TripM: int32(trip), PayoutPaise: s.Rules(ctx).Payout(trip), CashPaise: cash, TipPaise: e.TipPaise,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // already open
@@ -158,10 +186,23 @@ func (s *Service) finish(ctx context.Context, orderID uuid.UUID, outcome string)
 	var riders []uuid.UUID
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		qtx := s.q.WithTx(tx)
+		if outcome == "cancelled" {
+			// The rider waited, called and took a photo: the trip still pays.
+			if u, err := qtx.GetUnreachable(ctx, orderID); err == nil && u.ClosedAt != nil {
+				outcome = "undeliverable"
+			} else if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
 		var err error
 		job, err = qtx.FinishJob(ctx, dispatchdb.FinishJobParams{Status: outcome, OrderID: orderID})
 		if err != nil {
 			return err
+		}
+		if job.Status == "delivered" && job.RiderID.Valid {
+			if err := s.afterDelivery(ctx, qtx, job); err != nil {
+				return err
+			}
 		}
 		if job.Status == "cancelled" {
 			if riders, err = qtx.OfferedRiders(ctx, orderID); err != nil {
@@ -203,14 +244,14 @@ func (s *Service) round(ctx context.Context, q *dispatchdb.Queries, job dispatch
 		skip[r] = true
 	}
 	next := int(job.Round) + 1
-	cands, err := s.fleet.Nearby(ctx, job.PickupLat, job.PickupLng, rules.Radius(next), rules.RidersPerRound, skip)
+	cands, err := s.nearby(ctx, q, job, rules.Radius(next), rules.RidersPerRound, skip)
 	if err != nil {
 		return err
 	}
 	if len(cands) == 0 && len(offered) > 0 {
 		// Everyone nearby has seen it once. Offer it again to the riders
 		// who let it expire or declined, in case they're free now.
-		cands, err = s.fleet.Nearby(ctx, job.PickupLat, job.PickupLng, rules.Radius(next), rules.RidersPerRound, nil)
+		cands, err = s.nearby(ctx, q, job, rules.Radius(next), rules.RidersPerRound, nil)
 		if err != nil {
 			return err
 		}
@@ -233,6 +274,37 @@ func (s *Service) round(ctx context.Context, q *dispatchdb.Queries, job dispatch
 		s.notify(ctx, c.RiderID, job.OrderID, "offered")
 	}
 	return nil
+}
+
+// nearby finds free riders for a job. A cash-on-delivery job skips riders
+// already holding the cash limit (one query for the whole batch).
+func (s *Service) nearby(ctx context.Context, q *dispatchdb.Queries, job dispatchdb.DispatchJob, radiusM, limit int, skip map[uuid.UUID]bool) ([]Candidate, error) {
+	if job.CashPaise == 0 {
+		return s.fleet.Nearby(ctx, job.PickupLat, job.PickupLng, radiusM, limit, skip)
+	}
+	cands, err := s.fleet.Nearby(ctx, job.PickupLat, job.PickupLng, radiusM, limit*3, skip)
+	if err != nil || len(cands) == 0 {
+		return cands, err
+	}
+	ids := make([]uuid.UUID, len(cands))
+	for i, c := range cands {
+		ids[i] = c.RiderID
+	}
+	over, err := q.RidersOverCash(ctx, dispatchdb.RidersOverCashParams{RiderIds: ids, LimitPaise: s.RiderRules(ctx).CashLimitPaise})
+	if err != nil {
+		return nil, err
+	}
+	full := make(map[uuid.UUID]bool, len(over))
+	for _, id := range over {
+		full[id] = true
+	}
+	out := cands[:0]
+	for _, c := range cands {
+		if !full[c.RiderID] && len(out) < limit {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 
 // RunRounds starts the next round for every job whose offers ran out, every
@@ -277,6 +349,14 @@ func (s *Service) GoOnline(ctx context.Context, riderID uuid.UUID, lat, lng floa
 	if !geo.Valid(lat, lng) {
 		return nil, errBadLocation
 	}
+	// Checked when the rider switches on, not on every 15-second ping.
+	if st, err := s.fleet.State(ctx, riderID); err != nil {
+		return nil, err
+	} else if !st.Online {
+		if err := s.readyToWork(ctx, riderID); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.fleet.Ping(ctx, riderID, lat, lng); err != nil {
 		return nil, err
 	}
@@ -306,6 +386,13 @@ type RiderHome struct {
 	RiderState
 	TodayTrips       int32 `json:"today_trips"`
 	TodayPayoutPaise int64 `json:"today_payout_paise"`
+	TodayTipsPaise   int64 `json:"today_tips_paise"`
+	TodayBonusPaise  int64 `json:"today_bonus_paise"`
+	// Added in #24.
+	KYCStatus      string     `json:"kyc_status"` // none, verified, failed
+	ZoneID         *uuid.UUID `json:"zone_id,omitempty"`
+	CashPaise      int64      `json:"cash_paise"`       // cash held from cash-on-delivery orders
+	CashLimitPaise int64      `json:"cash_limit_paise"` // above it, no cash orders until a deposit
 }
 
 // ist is India Standard Time; "today" for earnings starts at midnight IST.
@@ -323,7 +410,26 @@ func (s *Service) Home(ctx context.Context, riderID uuid.UUID) (*RiderHome, erro
 	if err != nil {
 		return nil, err
 	}
-	return &RiderHome{RiderState: st, TodayTrips: e.Trips, TodayPayoutPaise: e.PayoutPaise}, nil
+	h := &RiderHome{RiderState: st, TodayTrips: e.Trips, TodayPayoutPaise: e.PayoutPaise, TodayTipsPaise: e.TipPaise,
+		KYCStatus: "none", CashLimitPaise: s.RiderRules(ctx).CashLimitPaise}
+	awards, err := s.q.AwardsOn(ctx, dispatchdb.AwardsOnParams{RiderID: riderID, Day: day(midnight)})
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range awards {
+		h.TodayBonusPaise += a.BonusPaise
+	}
+	r, err := s.q.GetRider(ctx, riderID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	if err == nil {
+		h.KYCStatus, h.CashPaise = r.KycStatus, r.CashPaise
+		if r.ZoneID.Valid {
+			h.ZoneID = &r.ZoneID.UUID
+		}
+	}
+	return h, nil
 }
 
 // Offer is a job shown to one rider.
@@ -366,11 +472,17 @@ type Trip struct {
 	PayoutPaise int64      `json:"payout_paise"`
 	AssignedAt  *time.Time `json:"assigned_at,omitempty"`
 	FinishedAt  *time.Time `json:"finished_at,omitempty"`
+	TipPaise    int64      `json:"tip_paise"`  // the customer's tip, all of it the rider's
+	CashPaise   int64      `json:"cash_paise"` // collected at the door (cash on delivery)
 }
 
 func tripOf(j dispatchdb.DispatchJob) Trip {
-	return Trip{OrderID: j.OrderID, OrderCode: j.OrderCode, Status: j.Status, TripM: j.TripM, PayoutPaise: j.PayoutPaise,
+	t := Trip{OrderID: j.OrderID, OrderCode: j.OrderCode, Status: j.Status, TripM: j.TripM, PayoutPaise: j.PayoutPaise,
 		AssignedAt: j.AssignedAt, FinishedAt: j.FinishedAt}
+	if j.Status != "undeliverable" {
+		t.TipPaise, t.CashPaise = j.TipPaise, j.CashPaise
+	}
+	return t
 }
 
 // Accept gives the order to the rider if nobody beat them to it.
