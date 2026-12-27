@@ -91,6 +91,7 @@ curl -XPOST localhost:8083/v1/orders/quote -H "Authorization: Bearer $AT" -d '{
   "restaurant_id":"<id>","lines":[{"item_id":"<id>","quantity":2}],
   "address":{"text":"18 Park Street, Flat 3B","lat":22.5535,"lng":88.3520},"tip_paise":2000}'
 # same body plus "payment_method":"cod","idempotency_key":"<random>" to POST /v1/orders
+# a dish with sizes / add-ons: {"item_id":"<id>","quantity":1,"variant_id":"<size id>","addon_ids":["<id>"]}
 ```
 
 ### Find a rider (dispatch)
@@ -132,7 +133,8 @@ Events and rooms are listed in [docs/architecture.md](docs/architecture.md#realt
 
 - JSON, versioned paths (`/v1/...`).
 - Errors: `{"error": {"code": "invalid_request", "message": "..."}}`. Forms that show problems next
-  to each field also get `"fields": {"pan": "format", ...}` with a 422.
+  to each field also get `"fields": {"pan": "format", ...}` with a 422 (nested parts of a form use
+  dotted keys, such as `variants.1` or `addon_groups.0.addons.2`).
 - Money is always integer paise in fields ending `_paise`.
 - `/healthz` (process up) and `/readyz` (dependencies reachable) on every service.
 

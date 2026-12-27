@@ -9,7 +9,7 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { QtyStepper, VegMark } from "@/components/food";
 import { Button, Field, Screen, T } from "@/components/ui";
 import type { MessageKey } from "@fd/i18n";
-import { useCart } from "@/lib/cart";
+import { cartRules, useCart } from "@/lib/cart";
 import { errorKey } from "@/lib/errors";
 import { useI18n } from "@/lib/i18n";
 import { checkAddress, labelOf, useDeliveryPlace } from "@/lib/addresses";
@@ -32,7 +32,7 @@ export default function CartScreen() {
   // One key per checkout attempt: a retry after a network blip can't create a second order.
   const idempotencyKey = useMemo(() => randomUUID(), []);
 
-  const lines = cart.items.map((i) => ({ item_id: i.itemId, quantity: i.quantity }));
+  const lines = cartRules.toLines(cart);
   const body = {
     restaurant_id: cart.restaurant?.id ?? "",
     lines,
@@ -113,14 +113,13 @@ export default function CartScreen() {
 
         <View style={styles.box}>
           {cart.items.map((i) => (
-            <View key={i.itemId} style={styles.line}>
+            <View key={i.key} style={styles.line}>
               <VegMark veg={i.isVeg} />
-              <T style={styles.flex}>{i.name}</T>
-              <QtyStepper
-                qty={i.quantity}
-                onAdd={() => cart.add(cart.restaurant!, { itemId: i.itemId, name: i.name, pricePaise: i.pricePaise, isVeg: i.isVeg })}
-                onRemove={() => cart.remove(i.itemId)}
-              />
+              <View style={styles.flex}>
+                <T>{i.name}</T>
+                {i.options ? <T variant="muted">{i.options}</T> : null}
+              </View>
+              <QtyStepper qty={i.quantity} onAdd={() => cart.increment(i.key)} onRemove={() => cart.remove(i.key)} />
               <T style={styles.amount}>{formatMoney(locale, i.pricePaise * i.quantity)}</T>
             </View>
           ))}

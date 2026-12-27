@@ -215,8 +215,13 @@ components:
       properties: { text: { type: string, maxLength: 450 }, lat: { type: number }, lng: { type: number } }
     CartLine:
       type: object
+      description: The same dish with different choices is a separate line.
       required: [item_id, quantity]
-      properties: { item_id: { type: string, format: uuid }, quantity: { type: integer, minimum: 1, maximum: 20 } }
+      properties:
+        item_id: { type: string, format: uuid }
+        quantity: { type: integer, minimum: 1, maximum: 20 }
+        variant_id: { type: string, format: uuid, description: "The size, for dishes with sizes (required then)" }
+        addon_ids: { type: array, maxItems: 30, items: { type: string, format: uuid } }
     Cart:
       type: object
       required: [restaurant_id, lines, address]
@@ -236,13 +241,16 @@ components:
             idempotency_key: { type: string, minLength: 8, maxLength: 64 }
     Line:
       type: object
-      required: [item_id, name, unit_price_paise, quantity, is_veg]
+      required: [item_id, name, unit_price_paise, quantity, is_veg, options, addon_ids]
       properties:
         item_id: { type: string, format: uuid }
         name: { type: string }
-        unit_price_paise: { type: integer }
+        unit_price_paise: { type: integer, description: "Size price plus add-ons, each" }
         quantity: { type: integer }
         is_veg: { type: boolean }
+        options: { type: string, description: "Size and add-ons as text, e.g. \"Full · Raita\"; empty for a plain dish" }
+        variant_id: { type: string, format: uuid }
+        addon_ids: { type: array, items: { type: string, format: uuid } }
     Bill:
       type: object
       required: [items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, distance_m]

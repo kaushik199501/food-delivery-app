@@ -109,6 +109,22 @@ func (q *Queries) ApproveApplication(ctx context.Context, arg ApproveApplication
 	return result.RowsAffected(), nil
 }
 
+const categoryExists = `-- name: CategoryExists :one
+SELECT EXISTS (SELECT 1 FROM catalog.menu_categories WHERE id = $1 AND restaurant_id = $2)::boolean AS ok
+`
+
+type CategoryExistsParams struct {
+	ID           uuid.UUID `json:"id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+func (q *Queries) CategoryExists(ctx context.Context, arg CategoryExistsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, categoryExists, arg.ID, arg.RestaurantID)
+	var ok bool
+	err := row.Scan(&ok)
+	return ok, err
+}
+
 const countApplications = `-- name: CountApplications :many
 SELECT status, count(*)::bigint AS n FROM catalog.applications GROUP BY status
 `
@@ -157,6 +173,78 @@ RETURNING id
 
 func (q *Queries) CreateApplication(ctx context.Context, userID uuid.UUID) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createApplication, userID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const createCategory = `-- name: CreateCategory :one
+
+INSERT INTO catalog.menu_categories (restaurant_id, name, sort_order, available_from, available_until)
+VALUES ($1, $2,
+        (SELECT coalesce(max(sort_order), 0) + 1 FROM catalog.menu_categories WHERE restaurant_id = $1),
+        $3, $4)
+RETURNING id
+`
+
+type CreateCategoryParams struct {
+	RestaurantID   uuid.UUID   `json:"restaurant_id"`
+	Name           string      `json:"name"`
+	AvailableFrom  pgtype.Time `json:"available_from"`
+	AvailableUntil pgtype.Time `json:"available_until"`
+}
+
+// Menu editor. Every statement is scoped by restaurant so one restaurant's
+// staff can't touch another's menu.
+func (q *Queries) CreateCategory(ctx context.Context, arg CreateCategoryParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createCategory,
+		arg.RestaurantID,
+		arg.Name,
+		arg.AvailableFrom,
+		arg.AvailableUntil,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const createItem = `-- name: CreateItem :one
+INSERT INTO catalog.menu_items (restaurant_id, category_id, name, description, price_paise, is_veg,
+                                contains_egg, spice_level, allergens, available_from, available_until, sort_order)
+VALUES ($1, $2, $3, $4, $5, $6,
+        $7, $8, $9, $10, $11,
+        (SELECT coalesce(max(sort_order), 0) + 1 FROM catalog.menu_items WHERE category_id = $2))
+RETURNING id
+`
+
+type CreateItemParams struct {
+	RestaurantID   uuid.UUID   `json:"restaurant_id"`
+	CategoryID     uuid.UUID   `json:"category_id"`
+	Name           string      `json:"name"`
+	Description    string      `json:"description"`
+	PricePaise     int64       `json:"price_paise"`
+	IsVeg          bool        `json:"is_veg"`
+	ContainsEgg    bool        `json:"contains_egg"`
+	SpiceLevel     int16       `json:"spice_level"`
+	Allergens      []string    `json:"allergens"`
+	AvailableFrom  pgtype.Time `json:"available_from"`
+	AvailableUntil pgtype.Time `json:"available_until"`
+}
+
+func (q *Queries) CreateItem(ctx context.Context, arg CreateItemParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createItem,
+		arg.RestaurantID,
+		arg.CategoryID,
+		arg.Name,
+		arg.Description,
+		arg.PricePaise,
+		arg.IsVeg,
+		arg.ContainsEgg,
+		arg.SpiceLevel,
+		arg.Allergens,
+		arg.AvailableFrom,
+		arg.AvailableUntil,
+	)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
@@ -227,12 +315,93 @@ func (q *Queries) DecideApplication(ctx context.Context, arg DecideApplicationPa
 	return result.RowsAffected(), nil
 }
 
+const deleteAddonGroupsExcept = `-- name: DeleteAddonGroupsExcept :exec
+DELETE FROM catalog.addon_groups WHERE item_id = $1 AND NOT (id = ANY($2::uuid[]))
+`
+
+type DeleteAddonGroupsExceptParams struct {
+	ItemID uuid.UUID   `json:"item_id"`
+	Keep   []uuid.UUID `json:"keep"`
+}
+
+func (q *Queries) DeleteAddonGroupsExcept(ctx context.Context, arg DeleteAddonGroupsExceptParams) error {
+	_, err := q.db.Exec(ctx, deleteAddonGroupsExcept, arg.ItemID, arg.Keep)
+	return err
+}
+
+const deleteAddonsExcept = `-- name: DeleteAddonsExcept :exec
+DELETE FROM catalog.addons WHERE group_id = $1 AND NOT (id = ANY($2::uuid[]))
+`
+
+type DeleteAddonsExceptParams struct {
+	GroupID uuid.UUID   `json:"group_id"`
+	Keep    []uuid.UUID `json:"keep"`
+}
+
+func (q *Queries) DeleteAddonsExcept(ctx context.Context, arg DeleteAddonsExceptParams) error {
+	_, err := q.db.Exec(ctx, deleteAddonsExcept, arg.GroupID, arg.Keep)
+	return err
+}
+
+const deleteEmptyCategory = `-- name: DeleteEmptyCategory :execrows
+DELETE FROM catalog.menu_categories c
+WHERE c.id = $1 AND c.restaurant_id = $2
+  AND NOT EXISTS (SELECT 1 FROM catalog.menu_items i WHERE i.category_id = c.id)
+`
+
+type DeleteEmptyCategoryParams struct {
+	ID           uuid.UUID `json:"id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+func (q *Queries) DeleteEmptyCategory(ctx context.Context, arg DeleteEmptyCategoryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteEmptyCategory, arg.ID, arg.RestaurantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteItem = `-- name: DeleteItem :one
+DELETE FROM catalog.menu_items WHERE id = $1 AND restaurant_id = $2
+RETURNING image_url
+`
+
+type DeleteItemParams struct {
+	ID           uuid.UUID `json:"id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+func (q *Queries) DeleteItem(ctx context.Context, arg DeleteItemParams) (string, error) {
+	row := q.db.QueryRow(ctx, deleteItem, arg.ID, arg.RestaurantID)
+	var image_url string
+	err := row.Scan(&image_url)
+	return image_url, err
+}
+
 const deleteMenuForRestaurant = `-- name: DeleteMenuForRestaurant :exec
 DELETE FROM catalog.menu_categories WHERE restaurant_id = $1
 `
 
 func (q *Queries) DeleteMenuForRestaurant(ctx context.Context, restaurantID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteMenuForRestaurant, restaurantID)
+	return err
+}
+
+const deleteVariantsExcept = `-- name: DeleteVariantsExcept :exec
+
+DELETE FROM catalog.menu_variants WHERE item_id = $1 AND NOT (id = ANY($2::uuid[]))
+`
+
+type DeleteVariantsExceptParams struct {
+	ItemID uuid.UUID   `json:"item_id"`
+	Keep   []uuid.UUID `json:"keep"`
+}
+
+// Children are kept by ID, so a cart holding a size or add-on still finds it
+// after the owner edits the dish. Anything not sent is removed.
+func (q *Queries) DeleteVariantsExcept(ctx context.Context, arg DeleteVariantsExceptParams) error {
+	_, err := q.db.Exec(ctx, deleteVariantsExcept, arg.ItemID, arg.Keep)
 	return err
 }
 
@@ -430,6 +599,22 @@ func (q *Queries) GetApplicationByUser(ctx context.Context, userID uuid.UUID) (G
 	return i, err
 }
 
+const getItemImage = `-- name: GetItemImage :one
+SELECT image_url FROM catalog.menu_items WHERE id = $1 AND restaurant_id = $2
+`
+
+type GetItemImageParams struct {
+	ID           uuid.UUID `json:"id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+func (q *Queries) GetItemImage(ctx context.Context, arg GetItemImageParams) (string, error) {
+	row := q.db.QueryRow(ctx, getItemImage, arg.ID, arg.RestaurantID)
+	var image_url string
+	err := row.Scan(&image_url)
+	return image_url, err
+}
+
 const getRestaurant = `-- name: GetRestaurant :one
 SELECT
     r.id, r.slug, r.name, r.description, r.cuisines, r.address, r.area,
@@ -525,6 +710,145 @@ type InsertMenuItemsParams struct {
 	SortOrder    int32     `json:"sort_order"`
 }
 
+const listAddonGroupsByItems = `-- name: ListAddonGroupsByItems :many
+SELECT id, item_id, name, min_select, max_select, sort_order
+FROM catalog.addon_groups WHERE item_id = ANY($1::uuid[])
+ORDER BY item_id, sort_order
+`
+
+func (q *Queries) ListAddonGroupsByItems(ctx context.Context, ids []uuid.UUID) ([]CatalogAddonGroup, error) {
+	rows, err := q.db.Query(ctx, listAddonGroupsByItems, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CatalogAddonGroup{}
+	for rows.Next() {
+		var i CatalogAddonGroup
+		if err := rows.Scan(
+			&i.ID,
+			&i.ItemID,
+			&i.Name,
+			&i.MinSelect,
+			&i.MaxSelect,
+			&i.SortOrder,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAddonGroupsForRestaurant = `-- name: ListAddonGroupsForRestaurant :many
+SELECT g.id, g.item_id, g.name, g.min_select, g.max_select, g.sort_order
+FROM catalog.addon_groups g JOIN catalog.menu_items i ON i.id = g.item_id
+WHERE i.restaurant_id = $1
+ORDER BY g.item_id, g.sort_order
+`
+
+func (q *Queries) ListAddonGroupsForRestaurant(ctx context.Context, restaurantID uuid.UUID) ([]CatalogAddonGroup, error) {
+	rows, err := q.db.Query(ctx, listAddonGroupsForRestaurant, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CatalogAddonGroup{}
+	for rows.Next() {
+		var i CatalogAddonGroup
+		if err := rows.Scan(
+			&i.ID,
+			&i.ItemID,
+			&i.Name,
+			&i.MinSelect,
+			&i.MaxSelect,
+			&i.SortOrder,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAddonsByItems = `-- name: ListAddonsByItems :many
+SELECT a.id, a.group_id, a.name, a.price_paise, a.is_veg, a.is_available, a.sort_order
+FROM catalog.addons a JOIN catalog.addon_groups g ON g.id = a.group_id
+WHERE g.item_id = ANY($1::uuid[])
+ORDER BY a.group_id, a.sort_order
+`
+
+func (q *Queries) ListAddonsByItems(ctx context.Context, ids []uuid.UUID) ([]CatalogAddon, error) {
+	rows, err := q.db.Query(ctx, listAddonsByItems, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CatalogAddon{}
+	for rows.Next() {
+		var i CatalogAddon
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.Name,
+			&i.PricePaise,
+			&i.IsVeg,
+			&i.IsAvailable,
+			&i.SortOrder,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAddonsForRestaurant = `-- name: ListAddonsForRestaurant :many
+SELECT a.id, a.group_id, a.name, a.price_paise, a.is_veg, a.is_available, a.sort_order
+FROM catalog.addons a
+JOIN catalog.addon_groups g ON g.id = a.group_id
+JOIN catalog.menu_items i ON i.id = g.item_id
+WHERE i.restaurant_id = $1
+ORDER BY a.group_id, a.sort_order
+`
+
+func (q *Queries) ListAddonsForRestaurant(ctx context.Context, restaurantID uuid.UUID) ([]CatalogAddon, error) {
+	rows, err := q.db.Query(ctx, listAddonsForRestaurant, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CatalogAddon{}
+	for rows.Next() {
+		var i CatalogAddon
+		if err := rows.Scan(
+			&i.ID,
+			&i.GroupID,
+			&i.Name,
+			&i.PricePaise,
+			&i.IsVeg,
+			&i.IsAvailable,
+			&i.SortOrder,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listApplications = `-- name: ListApplications :many
 SELECT id, status, outlet_name, area, legal_name, submitted_at, reviewed_at, updated_at
 FROM catalog.applications
@@ -612,16 +936,18 @@ func (q *Queries) ListHours(ctx context.Context, ids []uuid.UUID) ([]CatalogRest
 }
 
 const listMenuCategories = `-- name: ListMenuCategories :many
-SELECT id, name, sort_order
+SELECT id, name, sort_order, available_from, available_until
 FROM catalog.menu_categories
 WHERE restaurant_id = $1
 ORDER BY sort_order, name
 `
 
 type ListMenuCategoriesRow struct {
-	ID        uuid.UUID `json:"id"`
-	Name      string    `json:"name"`
-	SortOrder int32     `json:"sort_order"`
+	ID             uuid.UUID   `json:"id"`
+	Name           string      `json:"name"`
+	SortOrder      int32       `json:"sort_order"`
+	AvailableFrom  pgtype.Time `json:"available_from"`
+	AvailableUntil pgtype.Time `json:"available_until"`
 }
 
 func (q *Queries) ListMenuCategories(ctx context.Context, restaurantID uuid.UUID) ([]ListMenuCategoriesRow, error) {
@@ -633,7 +959,13 @@ func (q *Queries) ListMenuCategories(ctx context.Context, restaurantID uuid.UUID
 	items := []ListMenuCategoriesRow{}
 	for rows.Next() {
 		var i ListMenuCategoriesRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.SortOrder); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.SortOrder,
+			&i.AvailableFrom,
+			&i.AvailableUntil,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -645,22 +977,28 @@ func (q *Queries) ListMenuCategories(ctx context.Context, restaurantID uuid.UUID
 }
 
 const listMenuItems = `-- name: ListMenuItems :many
-SELECT id, category_id, name, description, price_paise, is_veg, is_available, image_url, sort_order
+SELECT id, category_id, name, description, price_paise, is_veg, is_available, image_url, sort_order,
+       contains_egg, spice_level, allergens, available_from, available_until
 FROM catalog.menu_items
 WHERE restaurant_id = $1
 ORDER BY category_id, sort_order, name
 `
 
 type ListMenuItemsRow struct {
-	ID          uuid.UUID `json:"id"`
-	CategoryID  uuid.UUID `json:"category_id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	PricePaise  int64     `json:"price_paise"`
-	IsVeg       bool      `json:"is_veg"`
-	IsAvailable bool      `json:"is_available"`
-	ImageUrl    string    `json:"image_url"`
-	SortOrder   int32     `json:"sort_order"`
+	ID             uuid.UUID   `json:"id"`
+	CategoryID     uuid.UUID   `json:"category_id"`
+	Name           string      `json:"name"`
+	Description    string      `json:"description"`
+	PricePaise     int64       `json:"price_paise"`
+	IsVeg          bool        `json:"is_veg"`
+	IsAvailable    bool        `json:"is_available"`
+	ImageUrl       string      `json:"image_url"`
+	SortOrder      int32       `json:"sort_order"`
+	ContainsEgg    bool        `json:"contains_egg"`
+	SpiceLevel     int16       `json:"spice_level"`
+	Allergens      []string    `json:"allergens"`
+	AvailableFrom  pgtype.Time `json:"available_from"`
+	AvailableUntil pgtype.Time `json:"available_until"`
 }
 
 // All items of a restaurant in one query (no per-category queries).
@@ -683,6 +1021,11 @@ func (q *Queries) ListMenuItems(ctx context.Context, restaurantID uuid.UUID) ([]
 			&i.IsAvailable,
 			&i.ImageUrl,
 			&i.SortOrder,
+			&i.ContainsEgg,
+			&i.SpiceLevel,
+			&i.Allergens,
+			&i.AvailableFrom,
+			&i.AvailableUntil,
 		); err != nil {
 			return nil, err
 		}
@@ -695,9 +1038,12 @@ func (q *Queries) ListMenuItems(ctx context.Context, restaurantID uuid.UUID) ([]
 }
 
 const listMenuItemsByIDs = `-- name: ListMenuItemsByIDs :many
-SELECT id, name, price_paise, is_veg, is_available
-FROM catalog.menu_items
-WHERE restaurant_id = $1 AND id = ANY($2::uuid[])
+SELECT i.id, i.name, i.price_paise, i.is_veg, i.is_available,
+       i.available_from, i.available_until,
+       c.available_from AS category_from, c.available_until AS category_until
+FROM catalog.menu_items i
+JOIN catalog.menu_categories c ON c.id = i.category_id
+WHERE i.restaurant_id = $1 AND i.id = ANY($2::uuid[])
 `
 
 type ListMenuItemsByIDsParams struct {
@@ -706,11 +1052,15 @@ type ListMenuItemsByIDsParams struct {
 }
 
 type ListMenuItemsByIDsRow struct {
-	ID          uuid.UUID `json:"id"`
-	Name        string    `json:"name"`
-	PricePaise  int64     `json:"price_paise"`
-	IsVeg       bool      `json:"is_veg"`
-	IsAvailable bool      `json:"is_available"`
+	ID             uuid.UUID   `json:"id"`
+	Name           string      `json:"name"`
+	PricePaise     int64       `json:"price_paise"`
+	IsVeg          bool        `json:"is_veg"`
+	IsAvailable    bool        `json:"is_available"`
+	AvailableFrom  pgtype.Time `json:"available_from"`
+	AvailableUntil pgtype.Time `json:"available_until"`
+	CategoryFrom   pgtype.Time `json:"category_from"`
+	CategoryUntil  pgtype.Time `json:"category_until"`
 }
 
 // Price check for an order: only items of this restaurant, in one query.
@@ -729,6 +1079,10 @@ func (q *Queries) ListMenuItemsByIDs(ctx context.Context, arg ListMenuItemsByIDs
 			&i.PricePaise,
 			&i.IsVeg,
 			&i.IsAvailable,
+			&i.AvailableFrom,
+			&i.AvailableUntil,
+			&i.CategoryFrom,
+			&i.CategoryUntil,
 		); err != nil {
 			return nil, err
 		}
@@ -831,6 +1185,75 @@ func (q *Queries) ListNearbyRestaurants(ctx context.Context, arg ListNearbyResta
 	return items, nil
 }
 
+const listVariantsByItems = `-- name: ListVariantsByItems :many
+SELECT id, item_id, name, price_paise, sort_order
+FROM catalog.menu_variants WHERE item_id = ANY($1::uuid[])
+ORDER BY item_id, sort_order, price_paise
+`
+
+func (q *Queries) ListVariantsByItems(ctx context.Context, ids []uuid.UUID) ([]CatalogMenuVariant, error) {
+	rows, err := q.db.Query(ctx, listVariantsByItems, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CatalogMenuVariant{}
+	for rows.Next() {
+		var i CatalogMenuVariant
+		if err := rows.Scan(
+			&i.ID,
+			&i.ItemID,
+			&i.Name,
+			&i.PricePaise,
+			&i.SortOrder,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVariantsForRestaurant = `-- name: ListVariantsForRestaurant :many
+
+SELECT v.id, v.item_id, v.name, v.price_paise, v.sort_order
+FROM catalog.menu_variants v JOIN catalog.menu_items i ON i.id = v.item_id
+WHERE i.restaurant_id = $1
+ORDER BY v.item_id, v.sort_order, v.price_paise
+`
+
+// ---------- Menu depth (#19) ----------
+// Sizes and add-ons for a whole restaurant (menu page) or a few items (price
+// check): three queries however many items there are.
+func (q *Queries) ListVariantsForRestaurant(ctx context.Context, restaurantID uuid.UUID) ([]CatalogMenuVariant, error) {
+	rows, err := q.db.Query(ctx, listVariantsForRestaurant, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CatalogMenuVariant{}
+	for rows.Next() {
+		var i CatalogMenuVariant
+		if err := rows.Scan(
+			&i.ID,
+			&i.ItemID,
+			&i.Name,
+			&i.PricePaise,
+			&i.SortOrder,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listZones = `-- name: ListZones :many
 SELECT id, name, is_paused, pause_reason, ST_AsGeoJSON(area)::text AS geojson, updated_at
 FROM catalog.zones ORDER BY name
@@ -879,6 +1302,45 @@ UPDATE catalog.applications SET role_granted = true, updated_at = now() WHERE id
 func (q *Queries) MarkRoleGranted(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, markRoleGranted, id)
 	return err
+}
+
+const orderCategories = `-- name: OrderCategories :execrows
+UPDATE catalog.menu_categories c SET sort_order = o.n
+FROM unnest($2::uuid[]) WITH ORDINALITY AS o(id, n)
+WHERE c.id = o.id AND c.restaurant_id = $1
+`
+
+type OrderCategoriesParams struct {
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
+	Ids          []uuid.UUID `json:"ids"`
+}
+
+func (q *Queries) OrderCategories(ctx context.Context, arg OrderCategoriesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, orderCategories, arg.RestaurantID, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const orderItems = `-- name: OrderItems :execrows
+UPDATE catalog.menu_items i SET sort_order = o.n
+FROM unnest($3::uuid[]) WITH ORDINALITY AS o(id, n)
+WHERE i.id = o.id AND i.restaurant_id = $1 AND i.category_id = $2
+`
+
+type OrderItemsParams struct {
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
+	CategoryID   uuid.UUID   `json:"category_id"`
+	Ids          []uuid.UUID `json:"ids"`
+}
+
+func (q *Queries) OrderItems(ctx context.Context, arg OrderItemsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, orderItems, arg.RestaurantID, arg.CategoryID, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const pauseZone = `-- name: PauseZone :execrows
@@ -1033,6 +1495,24 @@ func (q *Queries) SetApplicationDocuments(ctx context.Context, arg SetApplicatio
 	return result.RowsAffected(), nil
 }
 
+const setItemImage = `-- name: SetItemImage :execrows
+UPDATE catalog.menu_items SET image_url = $1 WHERE id = $2 AND restaurant_id = $3
+`
+
+type SetItemImageParams struct {
+	ImageUrl     string    `json:"image_url"`
+	ID           uuid.UUID `json:"id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+func (q *Queries) SetItemImage(ctx context.Context, arg SetItemImageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setItemImage, arg.ImageUrl, arg.ID, arg.RestaurantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setMenuItemAvailable = `-- name: SetMenuItemAvailable :execrows
 UPDATE catalog.menu_items SET is_available = $1
 WHERE id = $2 AND restaurant_id = $3
@@ -1111,6 +1591,78 @@ func (q *Queries) SubmitApplication(ctx context.Context, arg SubmitApplicationPa
 	return result.RowsAffected(), nil
 }
 
+const updateCategory = `-- name: UpdateCategory :execrows
+UPDATE catalog.menu_categories
+SET name = $1, available_from = $2, available_until = $3
+WHERE id = $4 AND restaurant_id = $5
+`
+
+type UpdateCategoryParams struct {
+	Name           string      `json:"name"`
+	AvailableFrom  pgtype.Time `json:"available_from"`
+	AvailableUntil pgtype.Time `json:"available_until"`
+	ID             uuid.UUID   `json:"id"`
+	RestaurantID   uuid.UUID   `json:"restaurant_id"`
+}
+
+func (q *Queries) UpdateCategory(ctx context.Context, arg UpdateCategoryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateCategory,
+		arg.Name,
+		arg.AvailableFrom,
+		arg.AvailableUntil,
+		arg.ID,
+		arg.RestaurantID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateItem = `-- name: UpdateItem :execrows
+UPDATE catalog.menu_items SET
+    category_id = $1, name = $2, description = $3, price_paise = $4,
+    is_veg = $5, contains_egg = $6, spice_level = $7, allergens = $8,
+    available_from = $9, available_until = $10
+WHERE id = $11 AND restaurant_id = $12
+`
+
+type UpdateItemParams struct {
+	CategoryID     uuid.UUID   `json:"category_id"`
+	Name           string      `json:"name"`
+	Description    string      `json:"description"`
+	PricePaise     int64       `json:"price_paise"`
+	IsVeg          bool        `json:"is_veg"`
+	ContainsEgg    bool        `json:"contains_egg"`
+	SpiceLevel     int16       `json:"spice_level"`
+	Allergens      []string    `json:"allergens"`
+	AvailableFrom  pgtype.Time `json:"available_from"`
+	AvailableUntil pgtype.Time `json:"available_until"`
+	ID             uuid.UUID   `json:"id"`
+	RestaurantID   uuid.UUID   `json:"restaurant_id"`
+}
+
+func (q *Queries) UpdateItem(ctx context.Context, arg UpdateItemParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateItem,
+		arg.CategoryID,
+		arg.Name,
+		arg.Description,
+		arg.PricePaise,
+		arg.IsVeg,
+		arg.ContainsEgg,
+		arg.SpiceLevel,
+		arg.Allergens,
+		arg.AvailableFrom,
+		arg.AvailableUntil,
+		arg.ID,
+		arg.RestaurantID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateZone = `-- name: UpdateZone :execrows
 UPDATE catalog.zones SET name = $1, area = ST_GeomFromGeoJSON($2::text)::geography, updated_at = now()
 WHERE id = $3
@@ -1124,6 +1676,72 @@ type UpdateZoneParams struct {
 
 func (q *Queries) UpdateZone(ctx context.Context, arg UpdateZoneParams) (int64, error) {
 	result, err := q.db.Exec(ctx, updateZone, arg.Name, arg.Geojson, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const upsertAddon = `-- name: UpsertAddon :execrows
+INSERT INTO catalog.addons (id, group_id, name, price_paise, is_veg, is_available, sort_order)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, price_paise = EXCLUDED.price_paise,
+    is_veg = EXCLUDED.is_veg, is_available = EXCLUDED.is_available, sort_order = EXCLUDED.sort_order
+WHERE catalog.addons.group_id = EXCLUDED.group_id
+`
+
+type UpsertAddonParams struct {
+	ID          uuid.UUID `json:"id"`
+	GroupID     uuid.UUID `json:"group_id"`
+	Name        string    `json:"name"`
+	PricePaise  int64     `json:"price_paise"`
+	IsVeg       bool      `json:"is_veg"`
+	IsAvailable bool      `json:"is_available"`
+	SortOrder   int32     `json:"sort_order"`
+}
+
+func (q *Queries) UpsertAddon(ctx context.Context, arg UpsertAddonParams) (int64, error) {
+	result, err := q.db.Exec(ctx, upsertAddon,
+		arg.ID,
+		arg.GroupID,
+		arg.Name,
+		arg.PricePaise,
+		arg.IsVeg,
+		arg.IsAvailable,
+		arg.SortOrder,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const upsertAddonGroup = `-- name: UpsertAddonGroup :execrows
+INSERT INTO catalog.addon_groups (id, item_id, name, min_select, max_select, sort_order)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, min_select = EXCLUDED.min_select,
+    max_select = EXCLUDED.max_select, sort_order = EXCLUDED.sort_order
+WHERE catalog.addon_groups.item_id = EXCLUDED.item_id
+`
+
+type UpsertAddonGroupParams struct {
+	ID        uuid.UUID `json:"id"`
+	ItemID    uuid.UUID `json:"item_id"`
+	Name      string    `json:"name"`
+	MinSelect int32     `json:"min_select"`
+	MaxSelect int32     `json:"max_select"`
+	SortOrder int32     `json:"sort_order"`
+}
+
+func (q *Queries) UpsertAddonGroup(ctx context.Context, arg UpsertAddonGroupParams) (int64, error) {
+	result, err := q.db.Exec(ctx, upsertAddonGroup,
+		arg.ID,
+		arg.ItemID,
+		arg.Name,
+		arg.MinSelect,
+		arg.MaxSelect,
+		arg.SortOrder,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -1193,6 +1811,35 @@ func (q *Queries) UpsertRestaurant(ctx context.Context, arg UpsertRestaurantPara
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const upsertVariant = `-- name: UpsertVariant :execrows
+INSERT INTO catalog.menu_variants (id, item_id, name, price_paise, sort_order)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, price_paise = EXCLUDED.price_paise, sort_order = EXCLUDED.sort_order
+WHERE catalog.menu_variants.item_id = EXCLUDED.item_id
+`
+
+type UpsertVariantParams struct {
+	ID         uuid.UUID `json:"id"`
+	ItemID     uuid.UUID `json:"item_id"`
+	Name       string    `json:"name"`
+	PricePaise int64     `json:"price_paise"`
+	SortOrder  int32     `json:"sort_order"`
+}
+
+func (q *Queries) UpsertVariant(ctx context.Context, arg UpsertVariantParams) (int64, error) {
+	result, err := q.db.Exec(ctx, upsertVariant,
+		arg.ID,
+		arg.ItemID,
+		arg.Name,
+		arg.PricePaise,
+		arg.SortOrder,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const validShape = `-- name: ValidShape :one

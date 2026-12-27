@@ -102,6 +102,29 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   If identity is down the restaurant still exists and approving again retries only the grant.
   "Ask for changes" and "Reject" need a reason the partner sees.
 
+### Menu depth and the menu editor (#19)
+
+- A dish can have **sizes** (`catalog.menu_variants`, 2 to 8, the customer picks one) and **add-on
+  groups** (`catalog.addon_groups` with min/max, `catalog.addons`). It also carries food marks
+  (egg, spice 0–3, allergens from a fixed list) and an optional serving window; a whole section can
+  have one too (breakfast). The menu page loads all of it in 7 queries per restaurant (no N+1) and
+  is cached; "open now" and "served now" are worked out per request on top of the cache.
+- Prices stay on the server. The cart sends `item_id`, `variant_id`, `addon_ids` per line; the
+  internal price check returns each line's unit price (size + add-ons), the choices as text
+  (`options`, e.g. "Full · Raita") and a problem when a size or add-on was removed or a group rule
+  is broken. Orders turns that into `409 options_changed` and stores `options`, `variant_id` and
+  `addon_ids` on `orders.order_items`, so the kitchen, rider, admin and receipt all show the
+  choices. The same dish with different choices is a separate cart line.
+- Owners (and admins) edit through `/v1/restaurants/{id}/categories…` and `/items…`
+  (`internal/catalog/menu_editor.go`). A dish is saved whole, in one transaction; sizes and add-ons
+  sent with their `id` keep it, so carts made before an edit still price. Staff can still only
+  switch stock. Every edit drops the cached page.
+- Photos: `PUT /v1/restaurants/{id}/items/{itemID}/photo` takes JPEG/PNG/WebP up to 10 MB,
+  re-encodes it to an 800 px JPEG (drops camera/location data, refuses decompression bombs) and
+  stores it under a new name each time. Production: a public S3 bucket behind CloudFront
+  (`MEDIA_S3_BUCKET`, `MEDIA_BASE_URL`, objects marked `immutable`). Dev: `MEDIA_DIR`, served by
+  catalog at `/media/`. Customer and dashboard lists load photos lazily.
+
 ### Running it all (#14)
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`

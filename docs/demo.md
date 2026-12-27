@@ -98,6 +98,14 @@ the rider app on another. Admin on a second browser tab.
     "Heavy rain": the customer app shows the reason and won't take orders until you resume. On the
     dashboard **Hours** tab, set today's hours to a time that has passed and save: the customer
     app shows Thakurbari as closed with when it opens. Set it back to **Open 24 hours** after.
+11. **Sizes and add-ons.** In the customer app tap **Add** on Kosha Mangsho: a sheet asks for the
+    size and offers sides, and the price changes as you pick. Tap **+** again and it asks whether to
+    repeat the last choice. The cart, the kitchen card and the rider's list show "Full (4 pcs) ·
+    Luchi". Nawabi Handi's biryanis and Gariahat's Egg Roll (a required choice) have them too.
+12. **Menu editor.** On the dashboard **Menu** tab tap **+ Add section** ("Breakfast"), then
+    **+ Add dish**: name, veg or non-veg, spice, allergens, "only at certain times", two sizes and
+    an "Extras" group. Save, open **Edit** and add a photo. The customer app shows it straight away
+    (pull to refresh).
 
 ## When something goes wrong
 

@@ -92,6 +92,15 @@ func TestSeedAndNearbyQueries(t *testing.T) {
 		t.Fatalf("want %d items after reseed, got %d", want, len(items))
 	}
 
+	// Sizes and add-ons survive a reseed exactly once.
+	vs, err := q.ListVariantsForRestaurant(ctx, r.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(vs) != 2 {
+		t.Fatalf("want Kosha Mangsho's 2 sizes after reseed, got %d", len(vs))
+	}
+
 	var n int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM catalog.restaurants`).Scan(&n); err != nil && err != pgx.ErrNoRows {
 		t.Fatal(err)

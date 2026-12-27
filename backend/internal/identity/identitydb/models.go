@@ -9,6 +9,25 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type CatalogAddon struct {
+	ID          uuid.UUID `json:"id"`
+	GroupID     uuid.UUID `json:"group_id"`
+	Name        string    `json:"name"`
+	PricePaise  int64     `json:"price_paise"`
+	IsVeg       bool      `json:"is_veg"`
+	IsAvailable bool      `json:"is_available"`
+	SortOrder   int32     `json:"sort_order"`
+}
+
+type CatalogAddonGroup struct {
+	ID        uuid.UUID `json:"id"`
+	ItemID    uuid.UUID `json:"item_id"`
+	Name      string    `json:"name"`
+	MinSelect int32     `json:"min_select"`
+	MaxSelect int32     `json:"max_select"`
+	SortOrder int32     `json:"sort_order"`
+}
+
 type CatalogApplication struct {
 	ID                 uuid.UUID          `json:"id"`
 	UserID             uuid.UUID          `json:"user_id"`
@@ -46,23 +65,39 @@ type CatalogApplication struct {
 }
 
 type CatalogMenuCategory struct {
-	ID           uuid.UUID `json:"id"`
-	RestaurantID uuid.UUID `json:"restaurant_id"`
-	Name         string    `json:"name"`
-	SortOrder    int32     `json:"sort_order"`
+	ID             uuid.UUID   `json:"id"`
+	RestaurantID   uuid.UUID   `json:"restaurant_id"`
+	Name           string      `json:"name"`
+	SortOrder      int32       `json:"sort_order"`
+	AvailableFrom  pgtype.Time `json:"available_from"`
+	AvailableUntil pgtype.Time `json:"available_until"`
 }
 
 type CatalogMenuItem struct {
-	ID           uuid.UUID `json:"id"`
-	RestaurantID uuid.UUID `json:"restaurant_id"`
-	CategoryID   uuid.UUID `json:"category_id"`
-	Name         string    `json:"name"`
-	Description  string    `json:"description"`
-	PricePaise   int64     `json:"price_paise"`
-	IsVeg        bool      `json:"is_veg"`
-	IsAvailable  bool      `json:"is_available"`
-	ImageUrl     string    `json:"image_url"`
-	SortOrder    int32     `json:"sort_order"`
+	ID             uuid.UUID          `json:"id"`
+	RestaurantID   uuid.UUID          `json:"restaurant_id"`
+	CategoryID     uuid.UUID          `json:"category_id"`
+	Name           string             `json:"name"`
+	Description    string             `json:"description"`
+	PricePaise     int64              `json:"price_paise"`
+	IsVeg          bool               `json:"is_veg"`
+	IsAvailable    bool               `json:"is_available"`
+	ImageUrl       string             `json:"image_url"`
+	SortOrder      int32              `json:"sort_order"`
+	ContainsEgg    bool               `json:"contains_egg"`
+	SpiceLevel     int16              `json:"spice_level"`
+	Allergens      []string           `json:"allergens"`
+	AvailableFrom  pgtype.Time        `json:"available_from"`
+	AvailableUntil pgtype.Time        `json:"available_until"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type CatalogMenuVariant struct {
+	ID         uuid.UUID `json:"id"`
+	ItemID     uuid.UUID `json:"item_id"`
+	Name       string    `json:"name"`
+	PricePaise int64     `json:"price_paise"`
+	SortOrder  int32     `json:"sort_order"`
 }
 
 type CatalogRestaurant struct {
@@ -261,13 +296,16 @@ type OrdersOrder struct {
 }
 
 type OrdersOrderItem struct {
-	OrderID        uuid.UUID `json:"order_id"`
-	LineNo         int32     `json:"line_no"`
-	ItemID         uuid.UUID `json:"item_id"`
-	Name           string    `json:"name"`
-	UnitPricePaise int64     `json:"unit_price_paise"`
-	Quantity       int32     `json:"quantity"`
-	IsVeg          bool      `json:"is_veg"`
+	OrderID        uuid.UUID     `json:"order_id"`
+	LineNo         int32         `json:"line_no"`
+	ItemID         uuid.UUID     `json:"item_id"`
+	Name           string        `json:"name"`
+	UnitPricePaise int64         `json:"unit_price_paise"`
+	Quantity       int32         `json:"quantity"`
+	IsVeg          bool          `json:"is_veg"`
+	Options        string        `json:"options"`
+	VariantID      uuid.NullUUID `json:"variant_id"`
+	AddonIds       []uuid.UUID   `json:"addon_ids"`
 }
 
 type OrdersOutbox struct {

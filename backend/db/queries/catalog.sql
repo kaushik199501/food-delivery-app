@@ -29,14 +29,15 @@ FROM catalog.restaurants r
 WHERE r.id = @id;
 
 -- name: ListMenuCategories :many
-SELECT id, name, sort_order
+SELECT id, name, sort_order, available_from, available_until
 FROM catalog.menu_categories
 WHERE restaurant_id = @restaurant_id
 ORDER BY sort_order, name;
 
 -- name: ListMenuItems :many
 -- All items of a restaurant in one query (no per-category queries).
-SELECT id, category_id, name, description, price_paise, is_veg, is_available, image_url, sort_order
+SELECT id, category_id, name, description, price_paise, is_veg, is_available, image_url, sort_order,
+       contains_egg, spice_level, allergens, available_from, available_until
 FROM catalog.menu_items
 WHERE restaurant_id = @restaurant_id
 ORDER BY category_id, sort_order, name;
@@ -83,9 +84,12 @@ INSERT INTO catalog.menu_items (
 
 -- name: ListMenuItemsByIDs :many
 -- Price check for an order: only items of this restaurant, in one query.
-SELECT id, name, price_paise, is_veg, is_available
-FROM catalog.menu_items
-WHERE restaurant_id = @restaurant_id AND id = ANY(@ids::uuid[]);
+SELECT i.id, i.name, i.price_paise, i.is_veg, i.is_available,
+       i.available_from, i.available_until,
+       c.available_from AS category_from, c.available_until AS category_until
+FROM catalog.menu_items i
+JOIN catalog.menu_categories c ON c.id = i.category_id
+WHERE i.restaurant_id = @restaurant_id AND i.id = ANY(@ids::uuid[]);
 
 -- name: SetRestaurantAccepting :execrows
 UPDATE catalog.restaurants SET is_accepting_orders = @accepting, updated_at = now() WHERE id = @id;
@@ -262,3 +266,133 @@ INSERT INTO catalog.restaurants (slug, name, cuisines, address, area, location,
 SELECT @slug::text, a.outlet_name, a.cuisines, a.address, a.area, a.location, a.avg_cost_for_two_paise, a.is_pure_veg, false
 FROM catalog.applications a WHERE a.id = @application_id AND a.location IS NOT NULL
 RETURNING catalog.restaurants.id;
+
+-- ---------- Menu depth (#19) ----------
+-- Sizes and add-ons for a whole restaurant (menu page) or a few items (price
+-- check): three queries however many items there are.
+
+-- name: ListVariantsForRestaurant :many
+SELECT v.id, v.item_id, v.name, v.price_paise, v.sort_order
+FROM catalog.menu_variants v JOIN catalog.menu_items i ON i.id = v.item_id
+WHERE i.restaurant_id = @restaurant_id
+ORDER BY v.item_id, v.sort_order, v.price_paise;
+
+-- name: ListAddonGroupsForRestaurant :many
+SELECT g.id, g.item_id, g.name, g.min_select, g.max_select, g.sort_order
+FROM catalog.addon_groups g JOIN catalog.menu_items i ON i.id = g.item_id
+WHERE i.restaurant_id = @restaurant_id
+ORDER BY g.item_id, g.sort_order;
+
+-- name: ListAddonsForRestaurant :many
+SELECT a.id, a.group_id, a.name, a.price_paise, a.is_veg, a.is_available, a.sort_order
+FROM catalog.addons a
+JOIN catalog.addon_groups g ON g.id = a.group_id
+JOIN catalog.menu_items i ON i.id = g.item_id
+WHERE i.restaurant_id = @restaurant_id
+ORDER BY a.group_id, a.sort_order;
+
+-- name: ListVariantsByItems :many
+SELECT id, item_id, name, price_paise, sort_order
+FROM catalog.menu_variants WHERE item_id = ANY(@ids::uuid[])
+ORDER BY item_id, sort_order, price_paise;
+
+-- name: ListAddonGroupsByItems :many
+SELECT id, item_id, name, min_select, max_select, sort_order
+FROM catalog.addon_groups WHERE item_id = ANY(@ids::uuid[])
+ORDER BY item_id, sort_order;
+
+-- name: ListAddonsByItems :many
+SELECT a.id, a.group_id, a.name, a.price_paise, a.is_veg, a.is_available, a.sort_order
+FROM catalog.addons a JOIN catalog.addon_groups g ON g.id = a.group_id
+WHERE g.item_id = ANY(@ids::uuid[])
+ORDER BY a.group_id, a.sort_order;
+
+-- Menu editor. Every statement is scoped by restaurant so one restaurant's
+-- staff can't touch another's menu.
+
+-- name: CreateCategory :one
+INSERT INTO catalog.menu_categories (restaurant_id, name, sort_order, available_from, available_until)
+VALUES (@restaurant_id, @name,
+        (SELECT coalesce(max(sort_order), 0) + 1 FROM catalog.menu_categories WHERE restaurant_id = @restaurant_id),
+        sqlc.narg('available_from'), sqlc.narg('available_until'))
+RETURNING id;
+
+-- name: UpdateCategory :execrows
+UPDATE catalog.menu_categories
+SET name = @name, available_from = sqlc.narg('available_from'), available_until = sqlc.narg('available_until')
+WHERE id = @id AND restaurant_id = @restaurant_id;
+
+-- name: DeleteEmptyCategory :execrows
+DELETE FROM catalog.menu_categories c
+WHERE c.id = @id AND c.restaurant_id = @restaurant_id
+  AND NOT EXISTS (SELECT 1 FROM catalog.menu_items i WHERE i.category_id = c.id);
+
+-- name: CategoryExists :one
+SELECT EXISTS (SELECT 1 FROM catalog.menu_categories WHERE id = @id AND restaurant_id = @restaurant_id)::boolean AS ok;
+
+-- name: OrderCategories :execrows
+UPDATE catalog.menu_categories c SET sort_order = o.n
+FROM unnest(@ids::uuid[]) WITH ORDINALITY AS o(id, n)
+WHERE c.id = o.id AND c.restaurant_id = @restaurant_id;
+
+-- name: OrderItems :execrows
+UPDATE catalog.menu_items i SET sort_order = o.n
+FROM unnest(@ids::uuid[]) WITH ORDINALITY AS o(id, n)
+WHERE i.id = o.id AND i.restaurant_id = @restaurant_id AND i.category_id = @category_id;
+
+-- name: CreateItem :one
+INSERT INTO catalog.menu_items (restaurant_id, category_id, name, description, price_paise, is_veg,
+                                contains_egg, spice_level, allergens, available_from, available_until, sort_order)
+VALUES (@restaurant_id, @category_id, @name, @description, @price_paise, @is_veg,
+        @contains_egg, @spice_level, @allergens, sqlc.narg('available_from'), sqlc.narg('available_until'),
+        (SELECT coalesce(max(sort_order), 0) + 1 FROM catalog.menu_items WHERE category_id = @category_id))
+RETURNING id;
+
+-- name: UpdateItem :execrows
+UPDATE catalog.menu_items SET
+    category_id = @category_id, name = @name, description = @description, price_paise = @price_paise,
+    is_veg = @is_veg, contains_egg = @contains_egg, spice_level = @spice_level, allergens = @allergens,
+    available_from = sqlc.narg('available_from'), available_until = sqlc.narg('available_until')
+WHERE id = @id AND restaurant_id = @restaurant_id;
+
+-- name: DeleteItem :one
+DELETE FROM catalog.menu_items WHERE id = @id AND restaurant_id = @restaurant_id
+RETURNING image_url;
+
+-- name: GetItemImage :one
+SELECT image_url FROM catalog.menu_items WHERE id = @id AND restaurant_id = @restaurant_id;
+
+-- name: SetItemImage :execrows
+UPDATE catalog.menu_items SET image_url = @image_url WHERE id = @id AND restaurant_id = @restaurant_id;
+
+-- Children are kept by ID, so a cart holding a size or add-on still finds it
+-- after the owner edits the dish. Anything not sent is removed.
+
+-- name: DeleteVariantsExcept :exec
+DELETE FROM catalog.menu_variants WHERE item_id = @item_id AND NOT (id = ANY(@keep::uuid[]));
+
+-- name: UpsertVariant :execrows
+INSERT INTO catalog.menu_variants (id, item_id, name, price_paise, sort_order)
+VALUES (@id, @item_id, @name, @price_paise, @sort_order)
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, price_paise = EXCLUDED.price_paise, sort_order = EXCLUDED.sort_order
+WHERE catalog.menu_variants.item_id = EXCLUDED.item_id;
+
+-- name: DeleteAddonGroupsExcept :exec
+DELETE FROM catalog.addon_groups WHERE item_id = @item_id AND NOT (id = ANY(@keep::uuid[]));
+
+-- name: UpsertAddonGroup :execrows
+INSERT INTO catalog.addon_groups (id, item_id, name, min_select, max_select, sort_order)
+VALUES (@id, @item_id, @name, @min_select, @max_select, @sort_order)
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, min_select = EXCLUDED.min_select,
+    max_select = EXCLUDED.max_select, sort_order = EXCLUDED.sort_order
+WHERE catalog.addon_groups.item_id = EXCLUDED.item_id;
+
+-- name: DeleteAddonsExcept :exec
+DELETE FROM catalog.addons WHERE group_id = @group_id AND NOT (id = ANY(@keep::uuid[]));
+
+-- name: UpsertAddon :execrows
+INSERT INTO catalog.addons (id, group_id, name, price_paise, is_veg, is_available, sort_order)
+VALUES (@id, @group_id, @name, @price_paise, @is_veg, @is_available, @sort_order)
+ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, price_paise = EXCLUDED.price_paise,
+    is_veg = EXCLUDED.is_veg, is_available = EXCLUDED.is_available, sort_order = EXCLUDED.sort_order
+WHERE catalog.addons.group_id = EXCLUDED.group_id;

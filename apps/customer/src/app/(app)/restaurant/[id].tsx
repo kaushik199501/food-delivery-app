@@ -2,11 +2,14 @@ import type { MenuItem } from "@fd/api-client";
 import { formatMoney, formatOpensAt } from "@fd/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { ActivityIndicator, Alert, SectionList, StyleSheet, View } from "react-native";
+import { useState } from "react";
+import { ActivityIndicator, Alert, Image, SectionList, StyleSheet, View } from "react-native";
 
-import { CartBar, QtyStepper, VegMark } from "@/components/food";
+import { CustomiseSheet } from "@/components/CustomiseSheet";
+import { CartBar, DishMarks, QtyStepper, VegMark } from "@/components/food";
 import { Button, Screen, T } from "@/components/ui";
-import { cartRules, useCart } from "@/lib/cart";
+import { cartRules, type NewLine, useCart } from "@/lib/cart";
+import { needsSheet } from "@/lib/customise";
 import { useI18n } from "@/lib/i18n";
 import { api } from "@/lib/session";
 import { colors, fontFamily, fontSize, space } from "@/lib/theme";
@@ -16,6 +19,7 @@ export default function RestaurantScreen() {
   const { id = "" } = useLocalSearchParams<{ id: string }>();
   const { t, locale } = useI18n();
   const cart = useCart();
+  const [customising, setCustomising] = useState<MenuItem | null>(null);
 
   const page = useQuery({
     queryKey: ["restaurant", id],
@@ -49,9 +53,8 @@ export default function RestaurantScreen() {
   const closedByHours = !open.open_now;
   const closed = !r.is_accepting_orders || closedByHours;
 
-  function add(item: MenuItem) {
-    const doAdd = () =>
-      cart.add({ id: r.id, name: r.name }, { itemId: item.id, name: item.name, pricePaise: item.price_paise, isVeg: item.is_veg });
+  function addLine(line: NewLine) {
+    const doAdd = () => cart.add({ id: r.id, name: r.name }, line);
     if (cartRules.needsReplace(cart, r.id)) {
       Alert.alert(t("cart.replaceTitle"), t("cart.replaceBody", { restaurant: cart.restaurant?.name ?? "" }), [
         { text: t("common.cancel"), style: "cancel" },
@@ -62,10 +65,35 @@ export default function RestaurantScreen() {
     }
   }
 
+  // Dishes with sizes or add-ons open the sheet; "+" on one already in the
+  // cart offers to repeat the last choice, like a waiter would ask.
+  function add(item: MenuItem) {
+    if (!needsSheet(item)) {
+      addLine({ itemId: item.id, name: item.name, pricePaise: item.price_paise, isVeg: item.is_veg });
+      return;
+    }
+    const lines = cartRules.linesOf(cart, item.id);
+    const last = lines[lines.length - 1];
+    if (!last) {
+      setCustomising(item);
+      return;
+    }
+    Alert.alert(t("pick.repeatTitle"), last.options, [
+      { text: t("pick.newChoice"), onPress: () => setCustomising(item) },
+      { text: t("pick.repeat"), onPress: () => cart.increment(last.key) },
+    ]);
+  }
+
+  function remove(item: MenuItem) {
+    const lines = cartRules.linesOf(cart, item.id);
+    if (lines.length === 1) cart.remove(lines[0]!.key);
+    else router.push("/cart"); // several choices: pick which one in the cart
+  }
+
   return (
     <Screen>
       <SectionList
-        sections={menu.map((c) => ({ title: c.name, data: c.items }))}
+        sections={menu.filter((c) => c.items.length > 0).map((c) => ({ title: c.name, serves: c.serves, servedNow: c.served_now, data: c.items }))}
         keyExtractor={(i) => i.id}
         stickySectionHeadersEnabled
         ListHeaderComponent={
@@ -97,28 +125,53 @@ export default function RestaurantScreen() {
         renderSectionHeader={({ section }) => (
           <View style={styles.section}>
             <T style={{ fontFamily: fontFamily(locale, "semibold"), fontSize: fontSize.lg }}>{section.title}</T>
+            {section.serves && !section.servedNow ? (
+              <T variant="muted">{t("dish.servedBetween", { from: section.serves.from, until: section.serves.until })}</T>
+            ) : null}
           </View>
         )}
-        renderItem={({ item }) => (
-          <View style={styles.item}>
-            <View style={styles.itemText}>
-              <VegMark veg={item.is_veg} />
-              <T style={{ fontFamily: fontFamily(locale, "semibold") }}>{item.name}</T>
-              <T>{formatMoney(locale, item.price_paise)}</T>
-              {item.description ? <T variant="muted">{item.description}</T> : null}
+        renderItem={({ item }) => {
+          const later = !item.served_now;
+          return (
+            <View style={styles.item}>
+              <View style={styles.itemText}>
+                <VegMark veg={item.is_veg} />
+                <T style={{ fontFamily: fontFamily(locale, "semibold") }}>{item.name}</T>
+                <T>
+                  {item.variants.length ? `${t("dish.from")} ` : ""}
+                  {formatMoney(locale, item.price_paise)}
+                </T>
+                <DishMarks item={item} />
+                {item.description ? <T variant="muted">{item.description}</T> : null}
+                {later && item.serves ? <T variant="muted">{t("dish.servedBetween", { from: item.serves.from, until: item.serves.until })}</T> : null}
+              </View>
+              <View style={styles.side}>
+                {/* Rows are virtualised, so photos below the fold load only when scrolled to. */}
+                {item.image_url ? <Image source={{ uri: item.image_url }} style={styles.photo} accessibilityIgnoresInvertColors /> : null}
+                <QtyStepper
+                  qty={cartRules.quantityOf(cart, item.id)}
+                  onAdd={() => add(item)}
+                  onRemove={() => remove(item)}
+                  disabled={closed || !item.is_available || later}
+                />
+                {needsSheet(item) ? <T variant="muted" style={styles.small}>{t("pick.customisable")}</T> : null}
+              </View>
             </View>
-            <QtyStepper
-              qty={cartRules.quantityOf(cart, item.id)}
-              onAdd={() => add(item)}
-              onRemove={() => cart.remove(item.id)}
-              disabled={closed || !item.is_available}
-            />
-          </View>
-        )}
+          );
+        }}
         contentContainerStyle={styles.pad}
         initialNumToRender={12}
       />
       <CartBar />
+      <CustomiseSheet
+        item={customising}
+        onClose={() => setCustomising(null)}
+        onAdd={(sum) => {
+          const item = customising!;
+          setCustomising(null);
+          addLine({ itemId: item.id, name: item.name, pricePaise: sum.pricePaise, isVeg: sum.isVeg, variantId: sum.variantId, addonIds: sum.addonIds, options: sum.options });
+        }}
+      />
     </Screen>
   );
 }
@@ -138,5 +191,8 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   itemText: { flex: 1, gap: 2 },
+  side: { alignItems: "center", gap: space.xs },
+  photo: { width: 96, height: 80, borderRadius: 10, backgroundColor: colors.surface },
+  small: { fontSize: 12 },
   pad: { paddingBottom: 96 },
 });

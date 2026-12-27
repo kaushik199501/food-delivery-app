@@ -15,15 +15,52 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 )
 
-type fakeCatalog struct {
-	pc *PriceCheck
+type fakeItem struct {
+	Name       string
+	PricePaise int64
+	Available  bool
+	// Sizes by ID with their prices; a dish with sizes needs one.
+	Sizes map[uuid.UUID]int64
 }
 
-func (f *fakeCatalog) PriceCheck(_ context.Context, rid uuid.UUID, _ []uuid.UUID, _ geo.Point) (*PriceCheck, error) {
+// fakeCatalog prices lines like the catalog does, from a small menu.
+type fakeCatalog struct {
+	pc   *PriceCheck
+	menu map[uuid.UUID]fakeItem
+}
+
+func (f *fakeCatalog) PriceCheck(_ context.Context, rid uuid.UUID, lines []CartLine, _ geo.Point) (*PriceCheck, error) {
 	if rid != f.pc.Restaurant.ID {
 		return nil, ErrRestaurantNotFound
 	}
-	return f.pc, nil
+	out := *f.pc
+	out.Lines = nil
+	for _, l := range lines {
+		it, ok := f.menu[l.ItemID]
+		pl := CatalogLine{ItemID: l.ItemID, Name: it.Name, UnitPricePaise: it.PricePaise, AddonIDs: []uuid.UUID{}}
+		switch {
+		case !ok || !it.Available:
+			pl.Problem = "unavailable"
+		case len(it.Sizes) > 0:
+			price, ok := it.Sizes[uuidOr(l.VariantID)]
+			if !ok {
+				pl.Problem = "options"
+			} else {
+				pl.UnitPricePaise, pl.VariantID, pl.Options = price, l.VariantID, "Full"
+			}
+		case l.VariantID != nil:
+			pl.Problem = "options"
+		}
+		out.Lines = append(out.Lines, pl)
+	}
+	return &out, nil
+}
+
+func uuidOr(id *uuid.UUID) uuid.UUID {
+	if id == nil {
+		return uuid.Nil
+	}
+	return *id
 }
 
 type fixture struct {
@@ -61,13 +98,15 @@ func setup(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f := &fixture{restaurant: uuid.New(), biryani: uuid.New(), kebab: uuid.New()}
-	f.cat = &fakeCatalog{pc: &PriceCheck{
-		Restaurant: CatalogRestaurant{ID: f.restaurant, Name: "Nawabi Handi", Lat: 22.5646, Lng: 88.3510, IsAcceptingOrders: true, PrepTimeMinutes: 20},
-		Items: []CatalogItem{
-			{ID: f.biryani, Name: "Mutton Biryani", PricePaise: 34000, IsAvailable: true},
-			{ID: f.kebab, Name: "Reshmi Kebab", PricePaise: 26000, IsAvailable: true},
+	f.cat = &fakeCatalog{
+		pc: &PriceCheck{
+			Restaurant: CatalogRestaurant{ID: f.restaurant, Name: "Nawabi Handi", Lat: 22.5646, Lng: 88.3510, IsAcceptingOrders: true, PrepTimeMinutes: 20},
 		},
-	}}
+		menu: map[uuid.UUID]fakeItem{
+			f.biryani: {Name: "Mutton Biryani", PricePaise: 34000, Available: true},
+			f.kebab:   {Name: "Reshmi Kebab", PricePaise: 26000, Available: true},
+		},
+	}
 	f.svc = NewService(pool, f.cat, DefaultPricing(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	f.customer = claims("customer", auth.Role{Name: auth.RoleCustomer})
 	f.other = claims("customer", auth.Role{Name: auth.RoleCustomer})
@@ -249,4 +288,39 @@ func TestPlaceValidation(t *testing.T) {
 	f.cat.pc.Restaurant.IsAcceptingOrders = false
 	_, err = f.svc.Place(ctx, cid, base())
 	wantErr(t, err, "restaurant_closed")
+}
+
+func TestSizesAndChoices(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	thali, full, half := uuid.New(), uuid.New(), uuid.New()
+	f.cat.menu[thali] = fakeItem{Name: "Fish Thali", PricePaise: 22000, Available: true, Sizes: map[uuid.UUID]int64{full: 32000, half: 22000}}
+
+	c := f.cart()
+	c.Lines = []CartLine{{ItemID: thali, Quantity: 1}}
+	_, err := f.svc.Quote(ctx, c)
+	wantErr(t, err, "options_changed")
+
+	// The same dish in two sizes is two lines; the same size twice is refused.
+	c.Lines = []CartLine{{ItemID: thali, Quantity: 1, VariantID: &full}, {ItemID: thali, Quantity: 2, VariantID: &half}}
+	q, err := f.svc.Quote(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.Bill.ItemsTotalPaise != 32000+2*22000 || q.Lines[0].Options != "Full" || *q.Lines[0].VariantID != full {
+		t.Fatalf("quote: %+v", q)
+	}
+	c.Lines = append(c.Lines, CartLine{ItemID: thali, Quantity: 1, VariantID: &full})
+	_, err = f.svc.Quote(ctx, c)
+	wantErr(t, err, "invalid_request")
+
+	// The order keeps the choice.
+	c.Lines = c.Lines[:1]
+	o, err := f.svc.Place(ctx, uuid.MustParse(f.customer.Subject), PlaceRequest{Cart: c, PaymentMethod: "cod", IdempotencyKey: uuid.NewString()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.Items[0].Options != "Full" || o.Items[0].VariantID == nil || *o.Items[0].VariantID != full {
+		t.Fatalf("order items: %+v", o.Items)
+	}
 }

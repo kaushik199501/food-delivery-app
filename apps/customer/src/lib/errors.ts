@@ -26,6 +26,10 @@ export function errorKey(body: unknown): MessageKey {
       return "cart.restaurantClosed";
     case "zone_paused":
       return "cart.zonePaused";
+    case "options_changed":
+      return "cart.optionsChanged";
+    case "item_unavailable":
+      return "cart.itemUnavailable";
     default:
       return "common.error";
   }

@@ -63,7 +63,7 @@ export default function OrdersScreen() {
             >
               <T style={{ fontFamily: fontFamily(locale, "semibold") }}>{o.restaurant_name}</T>
               <T variant="muted" numberOfLines={1}>
-                {o.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}
+                {o.items.map((i) => `${i.quantity} × ${i.name}${i.options ? ` (${i.options})` : ""}`).join(", ")}
               </T>
               <T variant="muted">
                 {t(LABEL[o.status] ?? "order.placed")} · {formatMoney(locale, o.bill.total_paise)} · {date.format(new Date(o.placed_at))}

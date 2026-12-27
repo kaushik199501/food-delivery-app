@@ -72,6 +72,128 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/restaurants/{id}/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a menu section at the end (the restaurant's owner, or an admin) */
+        post: operations["createMenuCategory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{id}/categories/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the order menu sections appear in */
+        put: operations["orderMenuCategories"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{id}/categories/{categoryID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Rename a section or change when it is served */
+        put: operations["updateMenuCategory"];
+        post?: never;
+        /** Delete an empty section (409 while it still has dishes) */
+        delete: operations["deleteMenuCategory"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{id}/categories/{categoryID}/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the order of dishes in one section */
+        put: operations["orderMenuItems"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a dish with its sizes and add-ons */
+        post: operations["createMenuItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{id}/items/{itemID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace a dish; sizes and add-ons sent with their id keep it, so carts stay valid */
+        put: operations["updateMenuItem"];
+        post?: never;
+        /** Delete a dish and its photo (past orders keep their own copy) */
+        delete: operations["deleteMenuItem"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{id}/items/{itemID}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload a dish photo (JPEG, PNG or WebP up to 10 MB); stored as an 800 px JPEG */
+        put: operations["setMenuItemPhoto"];
+        post?: never;
+        /** Take a dish's photo off */
+        delete: operations["removeMenuItemPhoto"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/serviceability": {
         parameters: {
             query?: never;
@@ -354,7 +476,7 @@ export interface components {
             error: {
                 code: string;
                 message: string;
-                /** @description Form field -> problem code (required, format, length, range, too_many, pan_mismatch, outside_india, outside_area, not_verified, size, type) */
+                /** @description Form field -> problem code (required, format, length, range, too_many, pan_mismatch, outside_india, outside_area, not_verified, size, type, duplicate, need_two, addon_count, min_max). Nested keys look like variants.0 or addon_groups.1.addons.2 */
                 fields?: {
                     [key: string]: string;
                 };
@@ -513,21 +635,102 @@ export interface components {
             lat: number;
             lng: number;
         };
+        /** @description Served only between these Kolkata times (may run past midnight); null = whenever open */
+        Window: {
+            /** @example 07:00 */
+            from: string;
+            /** @example 11:30 */
+            until: string;
+        } | null;
+        /** @enum {string} */
+        Allergen: "gluten" | "dairy" | "nuts" | "peanuts" | "soy" | "fish" | "shellfish" | "sesame" | "mustard" | "celery" | "sulphites";
+        Variant: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            price_paise: number;
+        };
+        Addon: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            price_paise: number;
+            is_veg: boolean;
+            is_available: boolean;
+        };
+        AddonGroup: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description 0 = optional */
+            min: number;
+            max: number;
+            addons: components["schemas"]["Addon"][];
+        };
         MenuItem: {
             /** Format: uuid */
             id: string;
             name: string;
             description: string;
+            /** @description With sizes: the cheapest size */
             price_paise: number;
             is_veg: boolean;
             is_available: boolean;
             image_url: string;
+            contains_egg: boolean;
+            spice_level: number;
+            allergens: components["schemas"]["Allergen"][];
+            serves: components["schemas"]["Window"];
+            variants: components["schemas"]["Variant"][];
+            addon_groups: components["schemas"]["AddonGroup"][];
+            served_now: boolean;
         };
         MenuCategory: {
             /** Format: uuid */
             id: string;
             name: string;
+            serves: components["schemas"]["Window"];
+            served_now: boolean;
             items: components["schemas"]["MenuItem"][];
+        };
+        CategoryInput: {
+            name: string;
+            serves?: components["schemas"]["Window"];
+        };
+        ItemInput: {
+            /** Format: uuid */
+            category_id: string;
+            name: string;
+            description?: string;
+            /** @description Ignored when sizes are given */
+            price_paise: number;
+            is_veg: boolean;
+            contains_egg?: boolean;
+            spice_level?: number;
+            allergens?: components["schemas"]["Allergen"][];
+            serves?: components["schemas"]["Window"];
+            /** @description None, or 2 to 8 sizes */
+            variants?: {
+                /** Format: uuid */
+                id?: string;
+                name: string;
+                price_paise: number;
+            }[];
+            addon_groups?: {
+                /** Format: uuid */
+                id?: string;
+                name: string;
+                min: number;
+                max: number;
+                addons: {
+                    /** Format: uuid */
+                    id?: string;
+                    name: string;
+                    price_paise: number;
+                    is_veg: boolean;
+                    is_available: boolean;
+                }[];
+            }[];
         };
         RestaurantPage: {
             restaurant: components["schemas"]["Restaurant"];
@@ -577,6 +780,18 @@ export interface components {
         };
     };
     responses: {
+        /** @description Saved */
+        Created: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    id: string;
+                };
+            };
+        };
         /** @description The application */
         Application: {
             headers: {
@@ -598,9 +813,29 @@ export interface components {
     };
     parameters: {
         ApplicationID: string;
+        RestaurantID: string;
+        CategoryID: string;
+        ItemID: string;
         DocumentKind: "fssai_licence" | "pan_card" | "cancelled_cheque" | "gst_certificate" | "shop_photo";
     };
     requestBodies: {
+        Category: {
+            content: {
+                "application/json": components["schemas"]["CategoryInput"];
+            };
+        };
+        Item: {
+            content: {
+                "application/json": components["schemas"]["ItemInput"];
+            };
+        };
+        IDs: {
+            content: {
+                "application/json": {
+                    ids: string[];
+                };
+            };
+        };
         Reason: {
             content: {
                 "application/json": {
@@ -733,6 +968,228 @@ export interface operations {
                         is_available: boolean;
                     };
                 };
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    createMenuCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["RestaurantID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Category"];
+        responses: {
+            201: components["responses"]["Created"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    orderMenuCategories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["RestaurantID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["IDs"];
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    updateMenuCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["RestaurantID"];
+                categoryID: components["parameters"]["CategoryID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Category"];
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    deleteMenuCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["RestaurantID"];
+                categoryID: components["parameters"]["CategoryID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    orderMenuItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["RestaurantID"];
+                categoryID: components["parameters"]["CategoryID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["IDs"];
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    createMenuItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["RestaurantID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Item"];
+        responses: {
+            201: components["responses"]["Created"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    updateMenuItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["RestaurantID"];
+                itemID: components["parameters"]["ItemID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Item"];
+        responses: {
+            200: components["responses"]["Created"];
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    deleteMenuItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["RestaurantID"];
+                itemID: components["parameters"]["ItemID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    setMenuItemPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["RestaurantID"];
+                itemID: components["parameters"]["ItemID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/*": string;
+            };
+        };
+        responses: {
+            /** @description Stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        image_url: string;
+                    };
+                };
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    removeMenuItemPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["RestaurantID"];
+                itemID: components["parameters"]["ItemID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
