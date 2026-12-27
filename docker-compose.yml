@@ -16,11 +16,12 @@ x-backend: &backend
   restart: unless-stopped
   env_file: [.env]
   # Same settings as .env, but with compose's host names.
-  environment:
+  environment: &backendenv
     DATABASE_URL: postgres://delivery:delivery@postgres:5432/delivery?sslmode=disable
     REDIS_URL: redis://redis:6379/0
     KAFKA_BROKERS: kafka:19092
     CATALOG_INTERNAL_URL: http://catalog:8081
+    IDENTITY_INTERNAL_URL: http://identity:8082
     ORDERS_INTERNAL_URL: http://orders:8083
     DISPATCH_INTERNAL_URL: http://dispatch:8084
     ORDERS_URL: http://orders:8083
@@ -105,6 +106,11 @@ services:
     <<: *backend
     command: ["catalog"]
     ports: ["8081:8081"]
+    # Partner KYC documents (S3 in production via KYC_S3_BUCKET).
+    environment:
+      <<: *backendenv
+      BLOB_DIR: /data/blobs
+    volumes: [blobs:/data/blobs]
     healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/readyz"] }
 
   identity:
@@ -166,3 +172,4 @@ services:
 
 volumes:
   pgdata:
+  blobs:

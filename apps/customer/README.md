@@ -20,8 +20,17 @@ For a standalone APK: `npx eas-cli@latest build -p android --profile preview` (n
   cost for two; pull to refresh.
 - `src/app/(app)/restaurant/[id].tsx`: menu by category with veg marks and Add / − n + steppers.
   Adding from a second restaurant asks before clearing the cart (one restaurant per cart).
+- `src/app/(app)/addresses`: saved addresses (#16). `index` lists them (default first; edit,
+  make default, delete with confirm, all optimistic) and, opened with `?pick=1`, chooses where the
+  order goes. `edit` has a map with a fixed centre pin (drag the map to your door, +/- zoom,
+  "Use my current location"), flat/floor, area (prefilled from the pin until you type), landmark,
+  Home/Work/Other with your own name, and "use as default". Before saving, a quality check warns
+  (never blocks) about a missing flat number or a pin that isn't in the area you typed.
+  The map is our own small tile viewer in a WebView (`src/lib/mapHtml.ts`, `src/lib/mapMath.ts`);
+  tiles come from `EXPO_PUBLIC_MAP_TILE_URL` (OpenStreetMap for development only).
+- The home header shows where you're delivering (a saved address, else your location); tap it to change.
 - `src/app/(app)/cart.tsx`: cart and checkout on one screen. Live bill from the server,
-  address, note, tip chips, cash or online (test mode), one "Place order · ₹total" button.
+  the chosen saved address (with any quality warnings, Change and Edit), note, tip chips, cash or online (test mode), one "Place order · ₹total" button.
   Each checkout uses one idempotency key, so a retry can't create a second order.
 - `src/app/(app)/order/[id].tsx`: live status over Socket.IO (`order:watch`, then
   `order:updated` and `rider:location`; polling every 5 s only while the socket is down),

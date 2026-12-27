@@ -16,7 +16,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags=
 FROM migrate/migrate:v4.18.3 AS migrate
 
 FROM alpine:3.22
-RUN adduser -D -u 10001 app
+RUN adduser -D -u 10001 app && mkdir -p /data/blobs && chown app /data/blobs
 COPY --from=migrate /usr/local/bin/migrate /usr/local/bin/migrate
 COPY --from=build /out/ /usr/local/bin/
 COPY backend/db/migrations /migrations

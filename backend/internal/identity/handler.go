@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -29,6 +30,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/otp/request", h.otpRequest)
 		r.Post("/otp/verify", h.otpVerify)
 		r.Post("/signup", h.signup)
+		r.Post("/partner/signup", h.partnerSignup)
 		r.Post("/login", h.staffLogin)
 		r.Post("/totp/setup", h.totpSetup)
 		r.Post("/totp/confirm", h.totpConfirm)
@@ -38,13 +40,63 @@ func (h *Handler) Routes(r chi.Router) {
 	})
 	r.With(h.svc.verify.Middleware()).Get("/v1/me", h.me)
 	r.Group(func(r chi.Router) {
+		r.Use(h.svc.verify.Middleware(auth.RoleCustomer))
+		r.Get("/v1/me/addresses", h.listAddresses)
+		r.Post("/v1/me/addresses", h.createAddress)
+		r.Post("/v1/me/addresses/check", h.checkAddress)
+		r.Put("/v1/me/addresses/{id}", h.updateAddress)
+		r.Delete("/v1/me/addresses/{id}", h.deleteAddress)
+		r.Put("/v1/me/addresses/{id}/default", h.defaultAddress)
+		r.Get("/v1/places/reverse", h.reversePlace)
+	})
+	r.Group(func(r chi.Router) {
 		r.Use(h.svc.verify.Middleware(auth.RoleAdmin))
 		r.Get("/v1/admin/users", h.adminUsers)
 		r.Put("/v1/admin/users/{id}/status", h.setStatus)
 	})
 }
 
-var knownRoles = map[string]bool{auth.RoleCustomer: true, auth.RoleRider: true, auth.RoleRestaurantOwner: true, auth.RoleRestaurantStaff: true, auth.RoleAdmin: true}
+var knownRoles = map[string]bool{auth.RoleCustomer: true, auth.RoleRider: true, auth.RoleRestaurantOwner: true, auth.RoleRestaurantStaff: true, auth.RoleApplicant: true, auth.RoleAdmin: true}
+
+// InternalRoutes are for other services only (shared key, never public).
+func (h *Handler) InternalRoutes(r chi.Router, key string) {
+	r.With(auth.InternalOnly(key)).Post("/internal/v1/users/{id}/grant-owner", h.grantOwner)
+}
+
+func (h *Handler) partnerSignup(w http.ResponseWriter, r *http.Request) {
+	var b PartnerSignup
+	if !decode(w, r, &b) {
+		return
+	}
+	if err := h.svc.SignupPartner(r.Context(), b, clientIP(r)); err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, map[string]string{"status": "created"})
+}
+
+func (h *Handler) grantOwner(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "bad user id")
+		return
+	}
+	var b struct {
+		RestaurantID uuid.UUID `json:"restaurant_id"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	if b.RestaurantID == uuid.Nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "restaurant_id is required")
+		return
+	}
+	if err := h.svc.GrantOwner(r.Context(), id, b.RestaurantID); err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
 
 func (h *Handler) adminUsers(w http.ResponseWriter, r *http.Request) {
 	p, ok := httpx.ReadPage(w, r)
@@ -270,4 +322,130 @@ func clientIP(r *http.Request) string {
 		return host
 	}
 	return r.RemoteAddr
+}
+
+// ---------- Saved addresses ----------
+
+func (h *Handler) userID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	c, _ := auth.FromContext(r.Context())
+	id, err := c.UserID()
+	if err != nil {
+		h.fail(w, errInvalidToken)
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func (h *Handler) addressID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		h.fail(w, errAddressNotFound)
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func (h *Handler) listAddresses(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+	out, err := h.svc.Addresses(r.Context(), uid)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"addresses": out})
+}
+
+func (h *Handler) createAddress(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.userID(w, r)
+	var in AddressInput
+	if !ok || !decode(w, r, &in) {
+		return
+	}
+	a, err := h.svc.CreateAddress(r.Context(), uid, in)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, a)
+}
+
+func (h *Handler) checkAddress(w http.ResponseWriter, r *http.Request) {
+	var in AddressInput
+	if !decode(w, r, &in) {
+		return
+	}
+	res, err := h.svc.CheckAddress(r.Context(), in)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, res)
+}
+
+func (h *Handler) updateAddress(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+	id, ok := h.addressID(w, r)
+	var in AddressInput
+	if !ok || !decode(w, r, &in) {
+		return
+	}
+	a, err := h.svc.UpdateAddress(r.Context(), uid, id, in)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, a)
+}
+
+func (h *Handler) deleteAddress(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+	id, ok := h.addressID(w, r)
+	if !ok {
+		return
+	}
+	if err := h.svc.DeleteAddress(r.Context(), uid, id); err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) defaultAddress(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+	id, ok := h.addressID(w, r)
+	if !ok {
+		return
+	}
+	if err := h.svc.SetDefaultAddress(r.Context(), uid, id); err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) reversePlace(w http.ResponseWriter, r *http.Request) {
+	lat, err1 := strconv.ParseFloat(r.URL.Query().Get("lat"), 64)
+	lng, err2 := strconv.ParseFloat(r.URL.Query().Get("lng"), 64)
+	if err1 != nil || err2 != nil {
+		h.fail(w, invalid("lat and lng are required"))
+		return
+	}
+	p, err := h.svc.ReversePlace(r.Context(), lat, lng)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"place": p})
 }

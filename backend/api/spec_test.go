@@ -74,6 +74,7 @@ func TestCatalogSpecMatchesRoutes(t *testing.T) {
 	r := chi.NewRouter()
 	signer, _ := auth.NewSigner(base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	catalog.NewHandler(catalog.NewService(nil, cache.NewMemory(), time.Minute, discard), signer.Verifier(), discard).Routes(r)
+	catalog.NewOnboardingHandler(nil, signer.Verifier(), discard).Routes(r)
 	assertSame(t, specRoutes(t, "catalog.yaml"), routerRoutes(t, r))
 }
 

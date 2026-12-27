@@ -1,12 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 
 import { LanguagePicker } from "@/components/LanguagePicker";
 import { useI18n } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
+
+const noSubscribe = () => () => {};
 
 type Step = { kind: "password" } | { kind: "code"; mfa: string } | { kind: "setup"; mfa: string; secret: string; qr: string };
 
@@ -15,7 +18,12 @@ export default function LoginPage() {
   const { t } = useI18n();
   const router = useRouter();
   const [step, setStep] = useState<Step>({ kind: "password" });
-  const [email, setEmail] = useState("");
+  // Coming from sign-up: ?joined=1&email=…
+  const search = useSyncExternalStore(noSubscribe, () => window.location.search, () => "");
+  const params = new URLSearchParams(search);
+  const joined = params.get("joined") === "1";
+  const [typedEmail, setEmail] = useState<string | null>(null);
+  const email = typedEmail ?? params.get("email") ?? "";
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
@@ -73,7 +81,7 @@ export default function LoginPage() {
 
       {step.kind === "password" && (
         <form onSubmit={submitPassword} noValidate>
-          <p className="muted">{t("staff.login.hint")}</p>
+          {joined ? <p className="ok" role="status">{t("join.created")}</p> : <p className="muted">{t("staff.login.hint")}</p>}
           <div className="field">
             <label htmlFor="email">{t("staff.login.email")}</label>
             <input id="email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
@@ -86,6 +94,9 @@ export default function LoginPage() {
           <button className="btn btn-primary" style={{ width: "100%" }} disabled={busy || !email || !password}>
             {busy ? t("common.wait") : t("common.continue")}
           </button>
+          <p className="muted" style={{ textAlign: "center", marginTop: 16 }}>
+            {t("join.new")} <Link href="/join">{t("join.cta")}</Link>
+          </p>
         </form>
       )}
 

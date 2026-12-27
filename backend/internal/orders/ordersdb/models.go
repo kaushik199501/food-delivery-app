@@ -11,6 +11,42 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type CatalogApplication struct {
+	ID                 uuid.UUID     `json:"id"`
+	UserID             uuid.UUID     `json:"user_id"`
+	Status             string        `json:"status"`
+	OutletName         string        `json:"outlet_name"`
+	ContactPhone       string        `json:"contact_phone"`
+	Address            string        `json:"address"`
+	Area               string        `json:"area"`
+	Location           interface{}   `json:"location"`
+	Cuisines           []string      `json:"cuisines"`
+	AvgCostForTwoPaise int64         `json:"avg_cost_for_two_paise"`
+	IsPureVeg          bool          `json:"is_pure_veg"`
+	FssaiNumber        string        `json:"fssai_number"`
+	Gstin              string        `json:"gstin"`
+	Pan                string        `json:"pan"`
+	LegalName          string        `json:"legal_name"`
+	BankHolderName     string        `json:"bank_holder_name"`
+	BankAccountEnc     []byte        `json:"bank_account_enc"`
+	BankAccountLast4   string        `json:"bank_account_last4"`
+	BankIfsc           string        `json:"bank_ifsc"`
+	Documents          []byte        `json:"documents"`
+	Checks             []byte        `json:"checks"`
+	ContractVersion    string        `json:"contract_version"`
+	CommissionBps      pgtype.Int4   `json:"commission_bps"`
+	AcceptedAt         *time.Time    `json:"accepted_at"`
+	AcceptedIp         string        `json:"accepted_ip"`
+	SubmittedAt        *time.Time    `json:"submitted_at"`
+	ReviewedBy         uuid.NullUUID `json:"reviewed_by"`
+	ReviewedAt         *time.Time    `json:"reviewed_at"`
+	DecisionReason     string        `json:"decision_reason"`
+	RestaurantID       uuid.NullUUID `json:"restaurant_id"`
+	RoleGranted        bool          `json:"role_granted"`
+	CreatedAt          time.Time     `json:"created_at"`
+	UpdatedAt          time.Time     `json:"updated_at"`
+}
+
 type CatalogMenuCategory struct {
 	ID           uuid.UUID `json:"id"`
 	RestaurantID uuid.UUID `json:"restaurant_id"`
@@ -51,6 +87,23 @@ type CatalogRestaurant struct {
 	UpdatedAt          time.Time   `json:"updated_at"`
 }
 
+type CatalogRestaurantHour struct {
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
+	DayOfWeek    int16       `json:"day_of_week"`
+	Opens        pgtype.Time `json:"opens"`
+	Closes       pgtype.Time `json:"closes"`
+}
+
+type CatalogZone struct {
+	ID          uuid.UUID   `json:"id"`
+	Name        string      `json:"name"`
+	Area        interface{} `json:"area"`
+	IsPaused    bool        `json:"is_paused"`
+	PauseReason string      `json:"pause_reason"`
+	CreatedAt   time.Time   `json:"created_at"`
+	UpdatedAt   time.Time   `json:"updated_at"`
+}
+
 type DispatchJob struct {
 	OrderID      uuid.UUID     `json:"order_id"`
 	OrderCode    string        `json:"order_code"`
@@ -87,6 +140,21 @@ type DispatchSetting struct {
 	Value     []byte        `json:"value"`
 	UpdatedBy uuid.NullUUID `json:"updated_by"`
 	UpdatedAt time.Time     `json:"updated_at"`
+}
+
+type IdentityAddress struct {
+	ID        uuid.UUID `json:"id"`
+	UserID    uuid.UUID `json:"user_id"`
+	Label     string    `json:"label"`
+	LabelNote string    `json:"label_note"`
+	House     string    `json:"house"`
+	Area      string    `json:"area"`
+	Landmark  string    `json:"landmark"`
+	Lat       float64   `json:"lat"`
+	Lng       float64   `json:"lng"`
+	IsDefault bool      `json:"is_default"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 type IdentityRefreshToken struct {

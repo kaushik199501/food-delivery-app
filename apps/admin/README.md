@@ -33,6 +33,12 @@ Only accounts with the admin role get in.
   see its menu and switch dishes in or out of stock.
 - **Riders** and **All users**: search by name, phone or email, filter by role, disable or re-enable an
   account (a disabled account can't log in; the confirm step stops accidents).
+- **Sign-ups**: restaurants that signed up, oldest waiting first. Open one to see the details, the
+  ID and bank check results, warnings and documents, then approve (creates the restaurant), ask for
+  changes or reject, with a reason the partner sees.
+- **Delivery zones**: a map of where we deliver. Draw a zone by clicking its corners, drag a corner
+  to reshape it, pause one with a reason (heavy rain, a strike) that customers see, resume or delete
+  it. Customers can only order from restaurants in the same zone as their address.
 - **Settings**: customer fees (base delivery fee and distance, per-km fee, cap, platform fee, farthest
   delivery) and rider offers and pay (time to accept, riders per round, base and per-km pay, min/max).
   Values are typed in rupees and saved in paise. Services pick up a change within 30 seconds.

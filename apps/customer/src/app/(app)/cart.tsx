@@ -8,10 +8,11 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 import { QtyStepper, VegMark } from "@/components/food";
 import { Button, Field, Screen, T } from "@/components/ui";
+import type { MessageKey } from "@fd/i18n";
 import { useCart } from "@/lib/cart";
 import { errorKey } from "@/lib/errors";
 import { useI18n } from "@/lib/i18n";
-import { useDeliverySpot } from "@/lib/location";
+import { checkAddress, labelOf, useDeliveryPlace } from "@/lib/addresses";
 import { api } from "@/lib/session";
 import { colors, fontFamily, radius, space } from "@/lib/theme";
 
@@ -21,8 +22,8 @@ const TIPS = [0, 2000, 3000, 5000];
 export default function CartScreen() {
   const { t, locale } = useI18n();
   const cart = useCart();
-  const { spot } = useDeliverySpot();
-  const [address, setAddress] = useState("");
+  const { place } = useDeliveryPlace();
+  const saved = place.kind === "saved" ? place.address : undefined;
   const [note, setNote] = useState("");
   const [tip, setTip] = useState(0);
   const [payment, setPayment] = useState<"cod" | "online">("cod");
@@ -35,12 +36,12 @@ export default function CartScreen() {
   const body = {
     restaurant_id: cart.restaurant?.id ?? "",
     lines,
-    address: { text: address.trim() || spot.label || "-", lat: spot.lat, lng: spot.lng },
+    address: { text: saved?.text ?? place.label ?? "-", lat: place.lat, lng: place.lng },
     tip_paise: tip,
   };
 
   const quote = useQuery({
-    queryKey: ["quote", body.restaurant_id, JSON.stringify(lines), spot.lat, spot.lng, tip],
+    queryKey: ["quote", body.restaurant_id, JSON.stringify(lines), place.lat, place.lng, tip],
     queryFn: async (): Promise<Quote> => {
       const { data, error: e } = await api.orders.POST("/v1/orders/quote", { body });
       if (e) throw Object.assign(new Error(e.error.message), { body: e });
@@ -48,6 +49,15 @@ export default function CartScreen() {
     },
     enabled: lines.length > 0,
     placeholderData: (prev) => prev, // keep the old bill on screen while quantities change
+  });
+
+  // Gentle reminders about the chosen address (never blocks the order).
+  const check = useQuery({
+    queryKey: ["address-check", saved?.id, saved?.house, saved?.area, saved?.lat, saved?.lng],
+    queryFn: () =>
+      checkAddress({ label: saved!.label, label_note: saved!.label_note, house: saved!.house, area: saved!.area, landmark: saved!.landmark, lat: saved!.lat, lng: saved!.lng }),
+    enabled: !!saved,
+    staleTime: Infinity,
   });
 
   if (!cart.restaurant || cart.items.length === 0) {
@@ -61,10 +71,8 @@ export default function CartScreen() {
     );
   }
 
-  const addressOk = address.trim().length >= 8;
-
-  async function place() {
-    if (!addressOk) {
+  async function placeOrder() {
+    if (!saved) {
       setError(t("cart.addressNeeded"));
       return;
     }
@@ -78,7 +86,7 @@ export default function CartScreen() {
         cart.clear();
         router.replace({ pathname: "/order/[id]", params: { id: data.id } });
       } else {
-        setError(e?.error.code === "not_serviceable" ? t("restaurant.notServiceable") : t(errorKey(e)));
+        setError(t(errorKey(e)));
       }
     } catch {
       setError(t("common.offline"));
@@ -118,19 +126,29 @@ export default function CartScreen() {
           ))}
         </View>
 
-        <Field
-          label={t("cart.address")}
-          placeholder={t("cart.addressPlaceholder")}
-          value={address}
-          onChangeText={(v) => {
-            setAddress(v);
-            setError(null);
-          }}
-          autoComplete="street-address"
-          textContentType="fullStreetAddress"
-          maxLength={300}
-          multiline
-        />
+        <View style={styles.box}>
+          <T style={{ fontFamily: fontFamily(locale, "semibold") }}>{t("cart.address")}</T>
+          {saved ? (
+            <>
+              <T>{labelOf(t, saved)}</T>
+              <T variant="muted">{saved.text}</T>
+              {check.data?.warnings.map((w) => (
+                <T key={w.code} style={styles.warn}>
+                  {t(`address.warn.${w.code}` as MessageKey, { place: check.data?.place?.area ?? "" })}
+                </T>
+              ))}
+              <View style={styles.row}>
+                <Button kind="link" title={t("address.change")} onPress={() => router.push({ pathname: "/addresses", params: { pick: "1" } })} />
+                <Button kind="link" title={t("address.edit")} onPress={() => router.push({ pathname: "/addresses/edit", params: { id: saved.id } })} />
+              </View>
+            </>
+          ) : (
+            <>
+              <T variant="muted">{t("cart.addressNeeded")}</T>
+              <Button title={t("address.add")} onPress={() => router.push({ pathname: "/addresses/edit", params: { pick: "1" } })} />
+            </>
+          )}
+        </View>
         <Field label={t("cart.note")} placeholder={t("cart.notePlaceholder")} value={note} onChangeText={setNote} maxLength={200} />
 
         <T style={{ fontFamily: fontFamily(locale, "semibold") }}>{t("cart.tip")}</T>
@@ -160,7 +178,7 @@ export default function CartScreen() {
             </>
           ) : quoteErr ? (
             <T variant="error">
-              {quoteErr.body?.error?.code === "not_serviceable" ? t("restaurant.notServiceable") : t(errorKey(quoteErr.body))}
+              {t(errorKey(quoteErr.body))}
             </T>
           ) : (
             <T variant="muted">…</T>
@@ -175,7 +193,7 @@ export default function CartScreen() {
       <View style={styles.footer}>
         <Button
           title={bill ? `${t("cart.placeOrder")} · ${formatMoney(locale, bill.total_paise)}` : t("cart.placeOrder")}
-          onPress={place}
+          onPress={placeOrder}
           loading={placing}
           disabled={!bill}
         />
@@ -229,4 +247,5 @@ const styles = StyleSheet.create({
   billRow: { flexDirection: "row", justifyContent: "space-between" },
   divider: { height: 1, backgroundColor: colors.border },
   footer: { paddingVertical: space.sm },
+  warn: { color: "#8A5A00" },
 });

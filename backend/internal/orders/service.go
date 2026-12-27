@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/orders/ordersdb"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/settings"
 )
@@ -52,6 +54,7 @@ var (
 	errRestaurantShut  = newErr(http.StatusConflict, "restaurant_closed", "the restaurant isn't taking orders right now")
 	errItemUnavailable = newErr(http.StatusConflict, "item_unavailable", "some items are no longer available")
 	errTooFar          = newErr(http.StatusUnprocessableEntity, "not_serviceable", "this restaurant doesn't deliver to that address")
+	errNoZone          = newErr(http.StatusUnprocessableEntity, "not_serviceable", "we don't deliver to this address yet")
 	errWrongOTP        = newErr(http.StatusUnprocessableEntity, "wrong_otp", "that code doesn't match")
 	errNoRider         = newErr(http.StatusConflict, "no_rider", "no delivery partner is assigned yet")
 )
@@ -138,8 +141,9 @@ func (s *Service) validateCart(c Cart, p Pricing) error {
 	if c.Address.Lat < -90 || c.Address.Lat > 90 || c.Address.Lng < -180 || c.Address.Lng > 180 || (c.Address.Lat == 0 && c.Address.Lng == 0) {
 		return invalid("address location is missing")
 	}
-	if strings.TrimSpace(c.Address.Text) == "" || len(c.Address.Text) > 300 {
-		return invalid("address text is required (up to 300 characters)")
+	// Saved addresses join flat, area and landmark: up to about 420 characters.
+	if strings.TrimSpace(c.Address.Text) == "" || utf8.RuneCountInString(c.Address.Text) > 450 {
+		return invalid("address text is required (up to 450 characters)")
 	}
 	if c.TipPaise < 0 || c.TipPaise > p.MaxTipPaise {
 		return invalid("tip is out of range")
@@ -157,7 +161,7 @@ func (s *Service) Quote(ctx context.Context, c Cart) (*Quote, error) {
 	for i, l := range c.Lines {
 		ids[i] = l.ItemID
 	}
-	pc, err := s.catalog.PriceCheck(ctx, c.RestaurantID, ids)
+	pc, err := s.catalog.PriceCheck(ctx, c.RestaurantID, ids, geo.Point{Lat: c.Address.Lat, Lng: c.Address.Lng})
 	if errors.Is(err, ErrRestaurantNotFound) {
 		return nil, errRestaurantGone
 	}
@@ -166,6 +170,9 @@ func (s *Service) Quote(ctx context.Context, c Cart) (*Quote, error) {
 	}
 	if !pc.Restaurant.IsAcceptingOrders {
 		return nil, errRestaurantShut
+	}
+	if err := serviceable(pc.Serviceability); err != nil {
+		return nil, err
 	}
 	byID := make(map[uuid.UUID]CatalogItem, len(pc.Items))
 	for _, it := range pc.Items {
@@ -190,10 +197,37 @@ func (s *Service) Quote(ctx context.Context, c Cart) (*Quote, error) {
 		return nil, err
 	}
 	q.Bill = bill
-	// Prep time + about 4 minutes per km in city traffic + 5 minutes for pickup and handover.
-	q.EtaMinutes = int(pc.Restaurant.PrepTimeMinutes) + dist*4/1000 + 5
+	q.EtaMinutes = geo.ETAMinutes(int(pc.Restaurant.PrepTimeMinutes), dist)
 	return q, nil
 }
+
+// serviceable turns the catalog's answer into the message the customer sees.
+func serviceable(sv *Serviceability) error {
+	if sv == nil {
+		return nil // an older catalog: hours and zones not checked
+	}
+	switch {
+	case sv.Zone.Status == "outside":
+		return errNoZone
+	case sv.Zone.Status == "paused":
+		msg := "we've paused deliveries in this area for a while"
+		if sv.Zone.Reason != "" {
+			msg += ": " + sv.Zone.Reason
+		}
+		return newErr(http.StatusConflict, "zone_paused", msg)
+	case !sv.SameZone:
+		return errTooFar
+	case !sv.OpenNow:
+		msg := "the restaurant is closed now"
+		if sv.OpensAt != nil {
+			msg += "; it opens at " + sv.OpensAt.In(kolkata).Format("3:04 PM Mon")
+		}
+		return newErr(http.StatusConflict, "restaurant_closed", msg)
+	}
+	return nil
+}
+
+var kolkata = time.FixedZone("IST", 5*3600+1800)
 
 // PlaceRequest is a cart plus payment choice.
 type PlaceRequest struct {

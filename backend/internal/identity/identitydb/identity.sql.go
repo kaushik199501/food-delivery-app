@@ -91,6 +91,99 @@ func (q *Queries) AdminListUsers(ctx context.Context, arg AdminListUsersParams) 
 	return items, nil
 }
 
+const clearDefaultAddress = `-- name: ClearDefaultAddress :exec
+UPDATE identity.addresses SET is_default = false WHERE user_id = $1 AND is_default
+`
+
+func (q *Queries) ClearDefaultAddress(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearDefaultAddress, userID)
+	return err
+}
+
+const countAddresses = `-- name: CountAddresses :one
+SELECT count(*) FROM identity.addresses WHERE user_id = $1
+`
+
+func (q *Queries) CountAddresses(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countAddresses, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createAddress = `-- name: CreateAddress :one
+INSERT INTO identity.addresses (user_id, label, label_note, house, area, landmark, lat, lng, is_default)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, user_id, label, label_note, house, area, landmark, lat, lng, is_default, created_at, updated_at
+`
+
+type CreateAddressParams struct {
+	UserID    uuid.UUID `json:"user_id"`
+	Label     string    `json:"label"`
+	LabelNote string    `json:"label_note"`
+	House     string    `json:"house"`
+	Area      string    `json:"area"`
+	Landmark  string    `json:"landmark"`
+	Lat       float64   `json:"lat"`
+	Lng       float64   `json:"lng"`
+	IsDefault bool      `json:"is_default"`
+}
+
+func (q *Queries) CreateAddress(ctx context.Context, arg CreateAddressParams) (IdentityAddress, error) {
+	row := q.db.QueryRow(ctx, createAddress,
+		arg.UserID,
+		arg.Label,
+		arg.LabelNote,
+		arg.House,
+		arg.Area,
+		arg.Landmark,
+		arg.Lat,
+		arg.Lng,
+		arg.IsDefault,
+	)
+	var i IdentityAddress
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Label,
+		&i.LabelNote,
+		&i.House,
+		&i.Area,
+		&i.Landmark,
+		&i.Lat,
+		&i.Lng,
+		&i.IsDefault,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const createPartnerUser = `-- name: CreatePartnerUser :one
+INSERT INTO identity.users (email, password_hash, full_name, date_of_birth)
+VALUES ($1, $2, $3, $4)
+RETURNING id
+`
+
+type CreatePartnerUserParams struct {
+	Email        pgtype.Text `json:"email"`
+	PasswordHash pgtype.Text `json:"password_hash"`
+	FullName     string      `json:"full_name"`
+	DateOfBirth  pgtype.Date `json:"date_of_birth"`
+}
+
+func (q *Queries) CreatePartnerUser(ctx context.Context, arg CreatePartnerUserParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createPartnerUser,
+		arg.Email,
+		arg.PasswordHash,
+		arg.FullName,
+		arg.DateOfBirth,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createPhoneUser = `-- name: CreatePhoneUser :one
 INSERT INTO identity.users (phone, full_name, date_of_birth)
 VALUES ($1, $2, $3)
@@ -127,6 +220,22 @@ func (q *Queries) CreateStaffUser(ctx context.Context, arg CreateStaffUserParams
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const deleteAddress = `-- name: DeleteAddress :one
+DELETE FROM identity.addresses WHERE id = $1 AND user_id = $2 RETURNING is_default
+`
+
+type DeleteAddressParams struct {
+	ID     uuid.UUID `json:"id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) DeleteAddress(ctx context.Context, arg DeleteAddressParams) (bool, error) {
+	row := q.db.QueryRow(ctx, deleteAddress, arg.ID, arg.UserID)
+	var is_default bool
+	err := row.Scan(&is_default)
+	return is_default, err
 }
 
 const enableTOTP = `-- name: EnableTOTP :exec
@@ -285,6 +394,43 @@ func (q *Queries) InsertRefreshToken(ctx context.Context, arg InsertRefreshToken
 	return err
 }
 
+const listAddresses = `-- name: ListAddresses :many
+SELECT id, user_id, label, label_note, house, area, landmark, lat, lng, is_default, created_at, updated_at FROM identity.addresses WHERE user_id = $1 ORDER BY is_default DESC, created_at DESC
+`
+
+func (q *Queries) ListAddresses(ctx context.Context, userID uuid.UUID) ([]IdentityAddress, error) {
+	rows, err := q.db.Query(ctx, listAddresses, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IdentityAddress{}
+	for rows.Next() {
+		var i IdentityAddress
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Label,
+			&i.LabelNote,
+			&i.House,
+			&i.Area,
+			&i.Landmark,
+			&i.Lat,
+			&i.Lng,
+			&i.IsDefault,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRoles = `-- name: ListRoles :many
 SELECT role, scope_id FROM identity.user_roles WHERE user_id = $1 ORDER BY role
 `
@@ -347,6 +493,30 @@ func (q *Queries) ListRolesForUsers(ctx context.Context, userIds []uuid.UUID) ([
 	return items, nil
 }
 
+const promoteNewestAddress = `-- name: PromoteNewestAddress :exec
+UPDATE identity.addresses SET is_default = true
+WHERE id = (SELECT a.id FROM identity.addresses a WHERE a.user_id = $1 ORDER BY a.created_at DESC LIMIT 1)
+`
+
+func (q *Queries) PromoteNewestAddress(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, promoteNewestAddress, userID)
+	return err
+}
+
+const removeRole = `-- name: RemoveRole :exec
+DELETE FROM identity.user_roles WHERE user_id = $1 AND role = $2
+`
+
+type RemoveRoleParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	Role   string    `json:"role"`
+}
+
+func (q *Queries) RemoveRole(ctx context.Context, arg RemoveRoleParams) error {
+	_, err := q.db.Exec(ctx, removeRole, arg.UserID, arg.Role)
+	return err
+}
+
 const revokeRefreshFamily = `-- name: RevokeRefreshFamily :exec
 UPDATE identity.refresh_tokens SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL
 `
@@ -363,6 +533,23 @@ UPDATE identity.refresh_tokens SET revoked_at = now() WHERE id = $1 AND revoked_
 func (q *Queries) RevokeRefreshToken(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, revokeRefreshToken, id)
 	return err
+}
+
+const setDefaultAddress = `-- name: SetDefaultAddress :execrows
+UPDATE identity.addresses SET is_default = true, updated_at = now() WHERE id = $1 AND user_id = $2
+`
+
+type SetDefaultAddressParams struct {
+	ID     uuid.UUID `json:"id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) SetDefaultAddress(ctx context.Context, arg SetDefaultAddressParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setDefaultAddress, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setTOTPSecret = `-- name: SetTOTPSecret :exec
@@ -396,4 +583,54 @@ func (q *Queries) SetUserStatus(ctx context.Context, arg SetUserStatusParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const updateAddress = `-- name: UpdateAddress :one
+UPDATE identity.addresses
+SET label = $1, label_note = $2, house = $3, area = $4, landmark = $5,
+    lat = $6, lng = $7, updated_at = now()
+WHERE id = $8 AND user_id = $9
+RETURNING id, user_id, label, label_note, house, area, landmark, lat, lng, is_default, created_at, updated_at
+`
+
+type UpdateAddressParams struct {
+	Label     string    `json:"label"`
+	LabelNote string    `json:"label_note"`
+	House     string    `json:"house"`
+	Area      string    `json:"area"`
+	Landmark  string    `json:"landmark"`
+	Lat       float64   `json:"lat"`
+	Lng       float64   `json:"lng"`
+	ID        uuid.UUID `json:"id"`
+	UserID    uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) UpdateAddress(ctx context.Context, arg UpdateAddressParams) (IdentityAddress, error) {
+	row := q.db.QueryRow(ctx, updateAddress,
+		arg.Label,
+		arg.LabelNote,
+		arg.House,
+		arg.Area,
+		arg.Landmark,
+		arg.Lat,
+		arg.Lng,
+		arg.ID,
+		arg.UserID,
+	)
+	var i IdentityAddress
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Label,
+		&i.LabelNote,
+		&i.House,
+		&i.Area,
+		&i.Landmark,
+		&i.Lat,
+		&i.Lng,
+		&i.IsDefault,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }

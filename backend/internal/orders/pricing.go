@@ -16,7 +16,7 @@ type Pricing struct {
 	PerKmPaise         int64   `json:"per_km_paise"`            // after the base distance
 	MaxDeliveryPaise   int64   `json:"max_delivery_paise"`      // cap on the delivery fee
 	PlatformFeePaise   int64   `json:"platform_fee_paise"`      // flat, per order
-	MaxDistanceM       int     `json:"max_delivery_distance_m"` // beyond this we don't deliver (zones replace this in #17)
+	MaxDistanceM       int     `json:"max_delivery_distance_m"` // beyond this we don't deliver, even inside a zone
 	FoodGSTBasisPoints int64   `json:"-"`                       // 5% on food, collected by the platform under GST section 9(5)
 	FeesGSTBasisPoints int64   `json:"-"`                       // 18% on delivery and platform fees
 	MaxTipPaise        int64   `json:"-"`

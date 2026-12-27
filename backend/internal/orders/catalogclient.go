@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 )
 
 // CatalogItem is a menu item as the catalog prices it right now.
@@ -35,13 +36,26 @@ type CatalogRestaurant struct {
 
 // PriceCheck is the catalog's answer for one cart.
 type PriceCheck struct {
-	Restaurant CatalogRestaurant `json:"restaurant"`
-	Items      []CatalogItem     `json:"items"`
+	Restaurant     CatalogRestaurant `json:"restaurant"`
+	Items          []CatalogItem     `json:"items"`
+	Serviceability *Serviceability   `json:"serviceability"`
+}
+
+// Serviceability is whether the restaurant can deliver to the address now.
+type Serviceability struct {
+	OpenNow bool       `json:"open_now"`
+	OpensAt *time.Time `json:"opens_at"`
+	Zone    struct {
+		Status string `json:"status"` // ok, outside, paused
+		Name   string `json:"name"`
+		Reason string `json:"reason"`
+	} `json:"zone"`
+	SameZone bool `json:"same_zone"`
 }
 
 // Catalog prices carts. Orders never trust prices sent by the app.
 type Catalog interface {
-	PriceCheck(ctx context.Context, restaurantID uuid.UUID, itemIDs []uuid.UUID) (*PriceCheck, error)
+	PriceCheck(ctx context.Context, restaurantID uuid.UUID, itemIDs []uuid.UUID, to geo.Point) (*PriceCheck, error)
 }
 
 // ErrRestaurantNotFound means the catalog has no such restaurant.
@@ -54,8 +68,8 @@ type HTTPCatalog struct {
 	Client      *http.Client
 }
 
-func (c *HTTPCatalog) PriceCheck(ctx context.Context, restaurantID uuid.UUID, itemIDs []uuid.UUID) (*PriceCheck, error) {
-	body, _ := json.Marshal(map[string]any{"restaurant_id": restaurantID, "item_ids": itemIDs})
+func (c *HTTPCatalog) PriceCheck(ctx context.Context, restaurantID uuid.UUID, itemIDs []uuid.UUID, to geo.Point) (*PriceCheck, error) {
+	body, _ := json.Marshal(map[string]any{"restaurant_id": restaurantID, "item_ids": itemIDs, "deliver_to": to})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/internal/v1/price-check", bytes.NewReader(body))
 	if err != nil {
 		return nil, err

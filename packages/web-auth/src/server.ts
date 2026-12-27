@@ -25,6 +25,8 @@ export interface SessionOptions {
   /** Set false only for http://localhost in dev. */
   secure?: boolean;
   fetch?: typeof globalThis.fetch;
+  /** Restaurant app only: lets new partners create an account. */
+  partnerSignup?: boolean;
 }
 
 /** What the page gets back: tokens without the refresh token. */
@@ -33,7 +35,7 @@ export type PublicLoginResult = Omit<LoginResult, "tokens"> & { tokens?: PublicT
 
 export const SESSION_HEADER = "X-FD-Session";
 
-const ACTIONS = ["login", "totp-setup", "totp-confirm", "totp-verify", "refresh", "logout"] as const;
+const ACTIONS = ["login", "totp-setup", "totp-confirm", "totp-verify", "refresh", "logout", "partner-signup"] as const;
 export type SessionAction = (typeof ACTIONS)[number];
 
 const TOTP_PATHS = {
@@ -78,12 +80,11 @@ export function createSessionRoutes(opts: SessionOptions) {
 
   const fail = (status: number, code: string, message: string) => json(status, { error: { code, message } });
 
-  async function call(path: string, body: unknown): Promise<Response> {
-    return doFetch(`${opts.identityUrl}${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
+  async function call(path: string, body: unknown, forwardedFor?: string | null): Promise<Response> {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    // Identity rate-limits sign-ups per visitor, so pass on who is asking.
+    if (forwardedFor) headers["X-Forwarded-For"] = forwardedFor;
+    return doFetch(`${opts.identityUrl}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
   }
 
   /** Passes identity's answer through, moving any refresh token into the cookie. */
@@ -144,6 +145,13 @@ export function createSessionRoutes(opts: SessionOptions) {
           return new Response(out, { status: res.status, headers });
         }
         return relay(res);
+      }
+      case "partner-signup": {
+        if (!opts.partnerSignup) return fail(404, "not_found", "no such session action");
+        const b = await readBody(req);
+        if (!b) return fail(400, "invalid_request", "body must be JSON");
+        const payload = { email: str(b.email), full_name: str(b.full_name), password: str(b.password), date_of_birth: str(b.date_of_birth) };
+        return relay(await call("/v1/auth/partner/signup", payload, req.headers.get("x-forwarded-for")));
       }
       case "logout": {
         const rt = readCookie(req);

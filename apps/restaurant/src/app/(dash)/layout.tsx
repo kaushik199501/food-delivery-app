@@ -1,5 +1,6 @@
 "use client";
 
+import { formatOpensAt } from "@fd/i18n";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -17,7 +18,7 @@ const PICK_KEY = "fd.restaurant";
 
 export default function DashLayout({ children }: { children: ReactNode }) {
   const { api, session, tokens, ready } = useSession();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const path = usePathname();
   const qc = useQueryClient();
@@ -28,6 +29,11 @@ export default function DashLayout({ children }: { children: ReactNode }) {
 
   const roles = tokens?.user.roles ?? [];
   const ids = restaurantIds(roles);
+  // New partners still signing up go to their application.
+  const applicant = ids.length === 0 && roles.some((r) => r.name === "restaurant_applicant");
+  useEffect(() => {
+    if (applicant) router.replace("/onboarding");
+  }, [applicant, router]);
   const picked = useStored(PICK_KEY);
   const current = ids.includes(picked ?? "") ? (picked as string) : ids[0];
 
@@ -60,7 +66,7 @@ export default function DashLayout({ children }: { children: ReactNode }) {
     onSettled: () => qc.invalidateQueries({ queryKey: ["restaurant", current] }),
   });
 
-  if (!ready || !tokens) return <p className="page muted">{t("common.wait")}</p>;
+  if (!ready || !tokens || applicant) return <p className="page muted">{t("common.wait")}</p>;
   if (!current) {
     return (
       <main className="login">
@@ -100,6 +106,9 @@ export default function DashLayout({ children }: { children: ReactNode }) {
           <Link href="/menu" aria-current={path === "/menu" ? "page" : undefined}>
             {t("rest.tab.menu")}
           </Link>
+          <Link href="/hours" aria-current={path === "/hours" ? "page" : undefined}>
+            {t("rest.tab.hours")}
+          </Link>
         </nav>
         <button
           className="switch"
@@ -118,6 +127,13 @@ export default function DashLayout({ children }: { children: ReactNode }) {
         </button>
       </header>
       {!accepting && <div className="banner banner-off">{t("rest.pausedBanner")}</div>}
+      {accepting && page && !page.open.open_now && (
+        <div className="banner banner-off">
+          {t("rest.outsideHours")}
+          {page.open.opens_at ? ` ${formatOpensAt(locale, page.open.opens_at)}.` : ""}{" "}
+          <Link href="/hours">{t("rest.hours.title")}</Link>
+        </div>
+      )}
       {toggle.isError && <div className="banner banner-warn">{t("common.error")}</div>}
       {children}
     </RestaurantProvider>

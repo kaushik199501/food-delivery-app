@@ -3,21 +3,25 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog/catalogdb"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/blob"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/cache"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/config"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/observability"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/seal"
 )
 
 const service = "catalog"
@@ -81,10 +85,54 @@ func run(ctx context.Context, log *slog.Logger) error {
 	}
 	h := catalog.NewHandler(svc, verifier, log)
 	h.Routes(r)
+
+	onboarding, err := newOnboarding(ctx, pool, svc, log)
+	if err != nil {
+		return err
+	}
+	catalog.NewOnboardingHandler(onboarding, verifier, log).Routes(r)
 	r.Group(func(r chi.Router) {
 		r.Use(auth.InternalOnly(config.Env("INTERNAL_API_KEY", "")))
 		h.InternalRoutes(r)
 	})
 
 	return httpx.Serve(ctx, log, config.Env("CATALOG_HTTP_ADDR", ":8081"), r)
+}
+
+// devKYCKey is used only outside production when KYC_ENCRYPTION_KEY is unset,
+// so old .env files keep working. Never use it for real data.
+const devKYCKey = "ZGV2LW9ubHkta3ljLWtleS1kby1ub3QtdXNlLTMyYnk="
+
+func newOnboarding(ctx context.Context, pool *pgxpool.Pool, svc *catalog.Service, log *slog.Logger) (*catalog.Onboarding, error) {
+	prod := config.Env("APP_ENV", "dev") == "production"
+	key := config.Env("KYC_ENCRYPTION_KEY", "")
+	if key == "" {
+		if prod {
+			return nil, errors.New("KYC_ENCRYPTION_KEY is required in production")
+		}
+		log.Warn("KYC_ENCRYPTION_KEY not set; using the development key")
+		key = devKYCKey
+	}
+	box, err := seal.New(key)
+	if err != nil {
+		return nil, err
+	}
+	var store blob.Store
+	if bucket := config.Env("KYC_S3_BUCKET", ""); bucket != "" {
+		s3, err := blob.NewS3(ctx, bucket)
+		if err != nil {
+			return nil, err
+		}
+		store = s3
+	} else {
+		if prod {
+			return nil, errors.New("KYC_S3_BUCKET is required in production")
+		}
+		store = blob.Disk{Dir: config.Env("BLOB_DIR", "./data/blobs")}
+	}
+	// No verification provider is chosen yet (issue #18): numbers are format
+	// checked and the provider calls are simulated.
+	log.Warn("KYC verification is simulated")
+	id := &catalog.HTTPIdentity{BaseURL: config.Env("IDENTITY_INTERNAL_URL", "http://localhost:8082"), InternalKey: config.Env("INTERNAL_API_KEY", "")}
+	return catalog.NewOnboarding(pool, svc, store, box, catalog.SimulatedVerifier{}, id, log), nil
 }

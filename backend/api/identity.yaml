@@ -69,6 +69,29 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+  /v1/auth/partner/signup:
+    post:
+      operationId: signupPartner
+      summary: A restaurant partner creates an account, then logs in and fills in the onboarding form
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, full_name, password, date_of_birth]
+              additionalProperties: false
+              properties:
+                email: { type: string, format: email }
+                full_name: { type: string, minLength: 1, maxLength: 80 }
+                password: { type: string, minLength: 12, maxLength: 128 }
+                date_of_birth: { type: string, format: date, description: "Must be 18 or older" }
+      responses:
+        "201": { description: Account created; log in next }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
   /v1/auth/login:
     post:
       operationId: staffLogin
@@ -147,13 +170,102 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
         "401": { $ref: "#/components/responses/Error" }
+  /v1/me/addresses:
+    get:
+      operationId: listAddresses
+      summary: Saved addresses, default first (customer)
+      security: [{ bearer: [] }]
+      responses:
+        "200":
+          description: Addresses
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [addresses]
+                properties: { addresses: { type: array, items: { $ref: "#/components/schemas/Address" } } }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createAddress
+      summary: Save an address; the first one becomes the default (customer, up to 20)
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AddressInput" } } }
+      responses:
+        "201":
+          description: Saved
+          content: { application/json: { schema: { $ref: "#/components/schemas/Address" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/me/addresses/check:
+    post:
+      operationId: checkAddress
+      summary: Quality check before saving or ordering; warnings never block (customer)
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AddressInput" } } }
+      responses:
+        "200":
+          description: Warnings, and what the map knows about the pin
+          content: { application/json: { schema: { $ref: "#/components/schemas/AddressCheck" } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/me/addresses/{id}:
+    put:
+      operationId: updateAddress
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AddressInput" } } }
+      responses:
+        "200":
+          description: Updated
+          content: { application/json: { schema: { $ref: "#/components/schemas/Address" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAddress
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      summary: Delete; if it was the default, the newest other address becomes the default
+      security: [{ bearer: [] }]
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/me/addresses/{id}/default:
+    put:
+      operationId: setDefaultAddress
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      security: [{ bearer: [] }]
+      responses:
+        "204": { description: Now the default }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/places/reverse:
+    get:
+      operationId: reversePlace
+      summary: The area a map pin is in, to prefill the address form; place is null when unknown (customer)
+      security: [{ bearer: [] }]
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number } }
+        - { name: lng, in: query, required: true, schema: { type: number } }
+      responses:
+        "200":
+          description: Place
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [place]
+                properties: { place: { allOf: [{ $ref: "#/components/schemas/Place" }], nullable: true } }
+        "400": { $ref: "#/components/responses/Error" }
   /v1/admin/users:
     get:
       operationId: adminListUsers
       summary: Users newest first, by role or search (admin)
       security: [{ bearer: [] }]
       parameters:
-        - { name: role, in: query, schema: { type: string, enum: [customer, rider, restaurant_owner, restaurant_staff, admin] } }
+        - { name: role, in: query, schema: { type: string, enum: [customer, rider, restaurant_owner, restaurant_staff, restaurant_applicant, admin] } }
         - { name: q, in: query, description: "Matches name, phone or email", schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
@@ -240,7 +352,7 @@ components:
       type: object
       required: [name]
       properties:
-        name: { type: string, enum: [customer, rider, restaurant_owner, restaurant_staff, admin] }
+        name: { type: string, enum: [customer, rider, restaurant_owner, restaurant_staff, restaurant_applicant, admin] }
         scope: { type: string, format: uuid, description: "e.g. the restaurant ID for restaurant roles" }
     User:
       type: object
@@ -268,6 +380,56 @@ components:
         tokens: { $ref: "#/components/schemas/Tokens" }
         signup_token: { type: string }
         mfa_token: { type: string }
+    AddressLabel: { type: string, enum: [home, work, other] }
+    AddressInput:
+      type: object
+      required: [label, house, area, lat, lng]
+      additionalProperties: false
+      properties:
+        label: { $ref: "#/components/schemas/AddressLabel" }
+        label_note: { type: string, maxLength: 30, description: "Own name for an 'other' address, e.g. Mum's place" }
+        house: { type: string, maxLength: 100, description: Flat, house number and floor }
+        area: { type: string, minLength: 3, maxLength: 200, description: Building, street, area }
+        landmark: { type: string, maxLength: 100 }
+        lat: { type: number }
+        lng: { type: number }
+        make_default: { type: boolean }
+    Address:
+      type: object
+      required: [id, label, label_note, house, area, landmark, lat, lng, is_default, text]
+      properties:
+        id: { type: string, format: uuid }
+        label: { $ref: "#/components/schemas/AddressLabel" }
+        label_note: { type: string }
+        house: { type: string }
+        area: { type: string }
+        landmark: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+        is_default: { type: boolean }
+        text: { type: string, description: "One line for the rider: house, area, near landmark" }
+    Place:
+      type: object
+      required: [area]
+      properties:
+        area: { type: string }
+        sub_locality: { type: string }
+        locality: { type: string }
+        city: { type: string }
+        pincode: { type: string }
+    AddressCheck:
+      type: object
+      required: [warnings]
+      properties:
+        warnings:
+          type: array
+          items:
+            type: object
+            required: [code, message]
+            properties:
+              code: { type: string, enum: [no_flat_number, pin_far_from_area] }
+              message: { type: string }
+        place: { $ref: "#/components/schemas/Place" }
     AdminUser:
       type: object
       required: [id, full_name, status, roles, created_at]

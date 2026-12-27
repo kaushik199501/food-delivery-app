@@ -23,6 +23,7 @@ import (
 
 // fakeQuerier counts calls so tests can assert query counts (no N+1).
 type fakeQuerier struct {
+	noZones
 	restaurants map[uuid.UUID]catalogdb.GetRestaurantRow
 	cats        []catalogdb.ListMenuCategoriesRow
 	items       []catalogdb.ListMenuItemsRow
@@ -280,3 +281,26 @@ func TestRestaurantPageHTTP(t *testing.T) {
 		}
 	}
 }
+
+// noZones: no zones and no hours set, so everything is deliverable and open.
+type noZones struct{}
+
+func (noZones) CountZones(context.Context) (int64, error) { return 0, nil }
+func (noZones) ZoneAt(context.Context, catalogdb.ZoneAtParams) (catalogdb.ZoneAtRow, error) {
+	return catalogdb.ZoneAtRow{}, pgx.ErrNoRows
+}
+func (noZones) RestaurantInZone(context.Context, catalogdb.RestaurantInZoneParams) (bool, error) {
+	return true, nil
+}
+func (noZones) ListZones(context.Context) ([]catalogdb.ListZonesRow, error) { return nil, nil }
+func (noZones) CreateZone(context.Context, catalogdb.CreateZoneParams) (uuid.UUID, error) {
+	return uuid.New(), nil
+}
+func (noZones) UpdateZone(context.Context, catalogdb.UpdateZoneParams) (int64, error) { return 1, nil }
+func (noZones) PauseZone(context.Context, catalogdb.PauseZoneParams) (int64, error)   { return 1, nil }
+func (noZones) DeleteZone(context.Context, uuid.UUID) (int64, error)                  { return 1, nil }
+func (noZones) ListHours(context.Context, []uuid.UUID) ([]catalogdb.CatalogRestaurantHour, error) {
+	return nil, nil
+}
+func (noZones) ReplaceHours(context.Context, catalogdb.ReplaceHoursParams) error { return nil }
+func (noZones) ValidShape(context.Context, string) (bool, error)                 { return true, nil }

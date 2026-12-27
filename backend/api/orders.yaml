@@ -16,6 +16,10 @@ paths:
     post:
       operationId: quoteOrder
       summary: Price a cart with live menu prices (customer)
+      description: >-
+        Refused with 422 not_serviceable (address outside our zones, another zone, or too far),
+        409 zone_paused (message carries the reason) or 409 restaurant_closed (message says when it opens).
+        Placing an order applies the same checks.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/Cart" } } }
@@ -208,7 +212,7 @@ components:
     Address:
       type: object
       required: [text, lat, lng]
-      properties: { text: { type: string, maxLength: 300 }, lat: { type: number }, lng: { type: number } }
+      properties: { text: { type: string, maxLength: 450 }, lat: { type: number }, lng: { type: number } }
     CartLine:
       type: object
       required: [item_id, quantity]

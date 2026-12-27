@@ -12,3 +12,7 @@ backend/bin/
 .DS_Store
 deploy/*.env
 *.tsbuildinfo
+
+# Local KYC documents (BLOB_DIR)
+data/
+backend/data/

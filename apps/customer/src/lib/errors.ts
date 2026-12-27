@@ -20,6 +20,12 @@ export function errorKey(body: unknown): MessageKey {
       return "auth.notRegistered";
     case "account_disabled":
       return "auth.disabled";
+    case "not_serviceable":
+      return "restaurant.notServiceable";
+    case "restaurant_closed":
+      return "cart.restaurantClosed";
+    case "zone_paused":
+      return "cart.zonePaused";
     default:
       return "common.error";
   }

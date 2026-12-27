@@ -12,13 +12,14 @@ import (
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 )
 
 type fakeCatalog struct {
 	pc *PriceCheck
 }
 
-func (f *fakeCatalog) PriceCheck(_ context.Context, rid uuid.UUID, _ []uuid.UUID) (*PriceCheck, error) {
+func (f *fakeCatalog) PriceCheck(_ context.Context, rid uuid.UUID, _ []uuid.UUID, _ geo.Point) (*PriceCheck, error) {
 	if rid != f.pc.Restaurant.ID {
 		return nil, ErrRestaurantNotFound
 	}

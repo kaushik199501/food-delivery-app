@@ -55,6 +55,23 @@ describe("session routes", () => {
     expect(cookie).toContain("Path=/api/session");
   });
 
+  it("relays partner sign-up only where it is switched on", async () => {
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      expect(url).toBe("http://id/v1/auth/partner/signup");
+      expect(JSON.parse(init.body as string)).toEqual({ email: "m@k.in", full_name: "Mita", password: "long password!", date_of_birth: "1990-01-01" });
+      expect((init.headers as Record<string, string>)["X-Forwarded-For"]).toBe("1.2.3.4");
+      return json(201, { status: "created" });
+    });
+    const body = { email: "m@k.in", full_name: "Mita", password: "long password!", date_of_birth: "1990-01-01", app: "admin" };
+    const admin = createSessionRoutes({ identityUrl: "http://id", app: "admin", fetch: fetch as never });
+    expect((await admin.handle(req("partner-signup", body), "partner-signup")).status).toBe(404);
+    const rest = createSessionRoutes({ identityUrl: "http://id", app: "restaurant", partnerSignup: true, fetch: fetch as never });
+    const res = await rest.handle(req("partner-signup", body, { "X-FD-Session": "1", "X-Forwarded-For": "1.2.3.4" }), "partner-signup");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "created" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("answers a refresh without a cookie as signed out, without calling identity", async () => {
     const s = createSessionRoutes({ identityUrl: "http://id", app: "restaurant", fetch: () => Promise.reject(new Error("called identity")) });
     const res = await s.handle(new Request("http://app/api/session/refresh", { method: "POST", headers: { "X-FD-Session": "1" } }), "refresh");

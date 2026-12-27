@@ -35,7 +35,10 @@ const (
 	RoleRider           = "rider"
 	RoleRestaurantOwner = "restaurant_owner"
 	RoleRestaurantStaff = "restaurant_staff"
-	RoleAdmin           = "admin"
+	// RoleApplicant signed up to list a restaurant and waits for approval.
+	// It grants no access to any restaurant.
+	RoleApplicant = "restaurant_applicant"
+	RoleAdmin     = "admin"
 )
 
 // Role is one role a user holds, optionally scoped to one object

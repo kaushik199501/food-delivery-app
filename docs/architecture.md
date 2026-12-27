@@ -50,6 +50,58 @@ the 15-minute access token (kept in memory). The page calls the Go APIs directly
 that bearer token, so the services allow the web origins listed in `CORS_ORIGINS`
 (exact matches, no credentials). Fonts are self-hosted with `@fontsource`.
 
+### Saved addresses (#16)
+
+- Identity owns them (`identity.addresses`, at most 20 per customer, one default enforced by a
+  partial unique index). `/v1/me/addresses` CRUD plus `/default`; deleting the default promotes the
+  newest remaining one. Orders still receive a plain `{text, lat, lng}` copy, so an order keeps the
+  address it was placed with even if the customer edits it later.
+- Quality check (`POST /v1/me/addresses/check`) returns warnings, never errors: no digit in the
+  flat/house field, or the pin's locality/pincode (reverse-geocoded) missing from the typed text.
+- Reverse geocoding goes through `geo.Places`: Mappls `rev-geocode` when `MAPPLS_REST_KEY` is set
+  (Mappls doesn't return coordinates for forward geocoding without a premium plan, so we check the
+  pin against the text, not the other way), cached in Redis 30 days per ~11 m. Without a key the app
+  falls back to the phone's own geocoder to prefill the area.
+
+### Delivery zones and opening hours (#17)
+
+- Catalog owns both. `catalog.zones` holds PostGIS polygons (GIST index); a delivery point belongs to
+  the smallest zone that covers it. With no zones at all, everything within the farthest-delivery
+  distance is allowed (the zone count is cached 30 s, so this costs nothing per request).
+- An order is serviceable only when the address and the restaurant are in the same zone, that zone
+  isn't paused, and the restaurant is open. Orders asks catalog's price check (`deliver_to`), which
+  answers with `serviceability`; orders turns it into `not_serviceable`, `zone_paused` (with the
+  admin's reason) or `restaurant_closed` ("it opens at 7:00 AM Mon").
+- `catalog.restaurant_hours`: up to 3 periods a day, Kolkata time, a period may run past midnight.
+  No rows means open all day. The restaurant page stays cached; its open/closed state is worked out
+  on every request. Nearby lists open restaurants first with an ETA (`geo.ETAMinutes`: prep time +
+  4 min/km + 5 min).
+- Admin draws zones on a Leaflet map (`/zones`), pauses one with a reason customers see, or deletes
+  it; the restaurant dashboard has an **Hours** tab. The seed adds one "Kolkata launch area" zone and
+  hours for most restaurants; Thakurbari Kitchen has none so the demo works at any hour.
+
+### Restaurant onboarding and KYC (#18)
+
+- A partner signs up on the restaurant dashboard (`/join`): identity creates an email + password
+  account (18+ only) holding just the `restaurant_applicant` role, which opens the sign-up form and
+  no restaurant. They log in with the usual mandatory TOTP.
+- Catalog owns the form (`catalog.applications`, one per account): outlet, map pin, cuisines, FSSAI,
+  PAN, optional GSTIN, bank account, documents, agreement. Formats are checked on every save (GSTIN
+  check digit, PAN inside the GSTIN, IFSC, 14-digit FSSAI); problems come back per field
+  (`error.fields`). The bank account number is sealed with AES-GCM (`KYC_ENCRYPTION_KEY`, tied to
+  the row); people only ever see its last 4 digits.
+- Documents (PDF/JPEG/PNG/WebP, 5 MB) go to `platform/blob`: a private S3 bucket with SSE in
+  production (`KYC_S3_BUCKET`), a folder in dev (`BLOB_DIR`). They are served only to the
+  applicant and admins, `no-store` and sandboxed.
+- Submitting runs the checks through `catalog.Verifier`. Providers aren't chosen, so
+  `SimulatedVerifier` passes every well-formed number except ones whose digits end in `0000`. A
+  failed check goes straight back to the partner. The admin **Sign-ups** queue shows the details,
+  check results, warnings (bank name differs from PAN name, no GSTIN) and documents.
+- Approve creates the restaurant (closed to orders until it has a menu), then calls identity's
+  internal `grant-owner` (swaps the applicant role for `restaurant_owner` of that restaurant).
+  If identity is down the restaurant still exists and approving again retries only the grant.
+  "Ask for changes" and "Reject" need a reason the partner sees.
+
 ### Running it all (#14)
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`
@@ -111,6 +163,8 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   `auth.Verifier.Middleware(roles...)`; they never call identity per request.
 - Refresh token: opaque, 30 days, stored hashed, rotated on every use. Reusing an old one
   revokes every token from that login.
+- Restaurant partners sign themselves up (`POST /v1/auth/partner/signup`, 18+, 10 per hour per
+  IP) and get only `restaurant_applicant` until an admin approves them (see onboarding above).
 - SMS provider is not chosen yet: OTPs go to the service log in dev, and the service
   refuses to start with `APP_ENV=production` until a provider is wired in.
 

@@ -13,7 +13,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Price a cart with live menu prices (customer) */
+        /**
+         * Price a cart with live menu prices (customer)
+         * @description Refused with 422 not_serviceable (address outside our zones, another zone, or too far), 409 zone_paused (message carries the reason) or 409 restaurant_closed (message says when it opens). Placing an order applies the same checks.
+         */
         post: operations["quoteOrder"];
         delete?: never;
         options?: never;

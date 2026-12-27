@@ -33,11 +33,19 @@ page reloads for 30 days through an httpOnly cookie.
 
 ## Screens
 
+- **List your restaurant** (`/join`) and the sign-up form (`/onboarding`): a new partner creates a
+  login, then fills in 5 steps (restaurant and map pin, FSSAI and PAN, bank, documents, agreement),
+  saved as they go. They see when it's being checked, what to fix if our team asks, and an
+  **Open my dashboard** button once approved.
+
 - **Orders**: New, Preparing and Ready columns. Pick a prep time and tap Accept, or
   "Can't take it" with a reason. Tap "Food is ready" when it's packed. When the rider
   arrives, type the 4-digit code from their phone and tap Hand over. Turn on sound once
   per visit (browsers block audio until you tap).
 - **Menu**: search dishes, switch any dish to Out of stock and back.
+- **Hours**: your opening times for each day, up to 3 periods a day (a period can run past
+  midnight). Copy Monday to every day, or set open 24 hours. Outside these hours customers see
+  "Closed now · Opens at …" and can't order; the top bar shows a banner.
 - **Taking orders** switch in the top bar pauses the restaurant for customers.
 
 ## Code
