@@ -114,6 +114,41 @@ type IdentityUserRole struct {
 	CreatedAt time.Time     `json:"created_at"`
 }
 
+type LedgerAccount struct {
+	ID        int64         `json:"id"`
+	Code      string        `json:"code"`
+	Kind      string        `json:"kind"`
+	OwnerType string        `json:"owner_type"`
+	OwnerID   uuid.NullUUID `json:"owner_id"`
+	Name      string        `json:"name"`
+	CreatedAt time.Time     `json:"created_at"`
+}
+
+type LedgerEntry struct {
+	ID        int64         `json:"id"`
+	Kind      string        `json:"kind"`
+	OrderID   uuid.NullUUID `json:"order_id"`
+	Memo      string        `json:"memo"`
+	CreatedAt time.Time     `json:"created_at"`
+}
+
+type LedgerPosting struct {
+	ID          int64     `json:"id"`
+	EntryID     int64     `json:"entry_id"`
+	AccountID   int64     `json:"account_id"`
+	AmountPaise int64     `json:"amount_paise"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type LedgerRejectedEvent struct {
+	ID        int64         `json:"id"`
+	Topic     string        `json:"topic"`
+	OrderID   uuid.NullUUID `json:"order_id"`
+	Reason    string        `json:"reason"`
+	Payload   []byte        `json:"payload"`
+	CreatedAt time.Time     `json:"created_at"`
+}
+
 type OrdersOrder struct {
 	ID               uuid.UUID     `json:"id"`
 	Code             string        `json:"code"`

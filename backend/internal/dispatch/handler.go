@@ -44,6 +44,20 @@ func (h *Handler) Routes(r chi.Router) {
 	})
 }
 
+// InternalRoutes mounts service-to-service endpoints (guarded by the caller).
+func (h *Handler) InternalRoutes(r chi.Router) {
+	r.Get("/internal/v1/trips/{orderID}", h.trip)
+}
+
+func (h *Handler) trip(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "orderID")
+	if !ok {
+		return
+	}
+	out, err := h.svc.TripFor(r.Context(), id)
+	h.reply(w, out, err)
+}
+
 func rider(r *http.Request) uuid.UUID {
 	c, _ := auth.FromContext(r.Context())
 	id, _ := c.UserID()

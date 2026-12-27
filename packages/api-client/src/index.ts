@@ -4,13 +4,15 @@ import type { components as CatalogComponents, paths as CatalogPaths } from "./g
 import type { components as IdentityComponents, paths as IdentityPaths } from "./gen/identity";
 import type { components as OrdersComponents, paths as OrdersPaths } from "./gen/orders";
 import type { components as DispatchComponents, paths as DispatchPaths } from "./gen/dispatch";
+import type { components as LedgerComponents, paths as LedgerPaths } from "./gen/ledger";
 
-export type { CatalogPaths, DispatchPaths, IdentityPaths, OrdersPaths };
+export type { CatalogPaths, DispatchPaths, IdentityPaths, LedgerPaths, OrdersPaths };
 
 type CatalogSchemas = CatalogComponents["schemas"];
 type IdentitySchemas = IdentityComponents["schemas"];
 type OrdersSchemas = OrdersComponents["schemas"];
 type DispatchSchemas = DispatchComponents["schemas"];
+type LedgerSchemas = LedgerComponents["schemas"];
 
 export type RestaurantSummary = CatalogSchemas["RestaurantSummary"];
 export type Restaurant = CatalogSchemas["Restaurant"];
@@ -31,6 +33,10 @@ export type RiderHome = DispatchSchemas["RiderHome"];
 export type Offer = DispatchSchemas["Offer"];
 export type Trip = DispatchSchemas["Trip"];
 export type RiderPosition = DispatchSchemas["RiderPosition"];
+export type RiderMoney = LedgerSchemas["RiderSummary"];
+export type RestaurantMoney = LedgerSchemas["RestaurantSummary"];
+export type LedgerBalance = LedgerSchemas["Balance"];
+export type LedgerEntryLine = LedgerSchemas["EntryLine"];
 export type ApiError = CatalogSchemas["ErrorBody"]["error"];
 
 /** Where the app keeps its tokens: SecureStore on mobile, memory + httpOnly cookie on web. */
@@ -44,6 +50,7 @@ export interface ApiConfig {
   identityUrl: string;
   ordersUrl: string;
   dispatchUrl: string;
+  ledgerUrl: string;
   tokens: TokenStore;
   /** Called when the refresh token is rejected; the app should show its login screen. */
   onLoggedOut?: () => void;
@@ -103,6 +110,7 @@ export function createApi(config: ApiConfig) {
     identity: createClient<IdentityPaths>({ baseUrl: config.identityUrl, fetch: authFetch }),
     orders: createClient<OrdersPaths>({ baseUrl: config.ordersUrl, fetch: authFetch }),
     dispatch: createClient<DispatchPaths>({ baseUrl: config.dispatchUrl, fetch: authFetch }),
+    ledger: createClient<LedgerPaths>({ baseUrl: config.ledgerUrl, fetch: authFetch }),
   };
 }
 

@@ -417,6 +417,27 @@ func (s *Service) Decline(ctx context.Context, riderID, orderID uuid.UUID) error
 	return s.q.ExpediteJob(ctx, orderID)
 }
 
+// AssignedTrip is what another service needs to know about an order's trip.
+type AssignedTrip struct {
+	Trip
+	RiderID uuid.UUID `json:"rider_id"`
+}
+
+// TripFor returns the trip for an order once a rider has it (for the ledger).
+func (s *Service) TripFor(ctx context.Context, orderID uuid.UUID) (*AssignedTrip, error) {
+	job, err := s.q.GetJob(ctx, orderID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !job.RiderID.Valid {
+		return nil, errNotFound
+	}
+	return &AssignedTrip{Trip: tripOf(job), RiderID: job.RiderID.UUID}, nil
+}
+
 // Trips lists the rider's recent deliveries with what each paid.
 func (s *Service) Trips(ctx context.Context, riderID uuid.UUID) ([]Trip, error) {
 	jobs, err := s.q.ListRiderTrips(ctx, dispatchdb.ListRiderTripsParams{RiderID: nullID(riderID), MaxTrips: 50})

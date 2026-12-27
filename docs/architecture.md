@@ -8,7 +8,7 @@
 | identity   | `identity`: users, roles, refresh tokens (OTPs and rate limits in Redis) | done |
 | orders     | `orders`: orders, items, status history, outbox | done (#6) |
 | dispatch   | `dispatch`: jobs, offers, trip payouts (live rider positions in Redis) | done (#10) |
-| ledger     | `ledger`: double-entry accounts and postings, paise | planned |
+| ledger     | `ledger`: double-entry accounts, entries, postings in paise | done (#8) |
 | realtime   | none: Socket.IO gateway, rooms shared between instances through Redis | done (#7) |
 
 Rules:
@@ -125,3 +125,27 @@ data goes through React Query (cache + optimistic updates); small client state
   static mode: 2 channels per namespace, each instance filters locally. The classic Go Redis
   adapter was not used because it drops multi-room broadcasts on the other instances.
 - Dispatch publishes `dispatch.rider_location` on each ping from a rider who is on a trip.
+
+## Ledger
+
+- Double-entry journal in integer paise (`ledger.accounts`, `entries`, `postings`; positive
+  amount = debit). A deferred constraint trigger refuses any entry whose postings don't sum to
+  zero, and another trigger makes postings append-only. Fixes are reversing entries.
+- Booked only from order events (consumer group `ledger`), never from a public endpoint. Each
+  entry kind is unique per order, so replayed events can't double-post:
+
+  | Event | Entry | Postings |
+  |---|---|---|
+  | `placed`, online and paid | `payment_captured` | Dr gateway, Cr customer prepaid (total) |
+  | `delivered` | `order_delivered` | Dr customer prepaid (online) or rider cash (COD) for the total, Dr discounts; Cr restaurant payable (items minus commission and its GST), commission, GST collected (order GST + GST on commission), delivery fees, platform fees, rider payable (tip) |
+  | `delivered` | `rider_payout` | Dr rider payouts, Cr rider payable (trip pay from dispatch's internal `GET /internal/v1/trips/{id}`) |
+  | `cancelled`/`rejected`, refunded | `refund` | Dr customer prepaid, Cr gateway |
+
+- Commission: 20% of items plus 18% GST on it (`ledger.Rules`; per-restaurant contracts in #18).
+  The order event carries the full bill so the ledger never calls orders.
+- Money events must not be skipped: if booking fails (e.g. dispatch is down), the consumer stops
+  and the service exits; it retries from the same offset after restart.
+- Order GST is one account for now; the food (5%, section 9(5)) and fees (18%) split for GST
+  returns comes with settlements (#24), as do payouts and rider cash deposits.
+- Reads: rider earnings and cash in hand, restaurant payable (owner only), and for admins every
+  account, statements, an order's postings and the trial balance (always 0).

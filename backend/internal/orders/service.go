@@ -595,16 +595,25 @@ type Event struct {
 	DeliveryLat   float64    `json:"delivery_lat"`
 	DeliveryLng   float64    `json:"delivery_lng"`
 	PrepMinutes   *int32     `json:"prep_time_minutes,omitempty"`
-	TotalPaise    int64      `json:"total_paise"`
-	PaymentMethod string     `json:"payment_method"`
-	PaymentStatus string     `json:"payment_status"`
-	At            time.Time  `json:"at"`
+	// The bill, so the ledger can book an order without calling back.
+	ItemsTotalPaise  int64     `json:"items_total_paise"`
+	DeliveryFeePaise int64     `json:"delivery_fee_paise"`
+	PlatformFeePaise int64     `json:"platform_fee_paise"`
+	TaxPaise         int64     `json:"tax_paise"`
+	TipPaise         int64     `json:"tip_paise"`
+	DiscountPaise    int64     `json:"discount_paise"`
+	TotalPaise       int64     `json:"total_paise"`
+	PaymentMethod    string    `json:"payment_method"`
+	PaymentStatus    string    `json:"payment_status"`
+	At               time.Time `json:"at"`
 }
 
 func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.OrdersOrder) error {
 	e := Event{
 		OrderID: o.ID, Code: o.Code, Status: o.Status, CustomerID: o.CustomerID, RestaurantID: o.RestaurantID,
 		RestaurantLat: o.RestaurantLat, RestaurantLng: o.RestaurantLng, DeliveryLat: o.DeliveryLat, DeliveryLng: o.DeliveryLng,
+		ItemsTotalPaise: o.ItemsTotalPaise, DeliveryFeePaise: o.DeliveryFeePaise, PlatformFeePaise: o.PlatformFeePaise,
+		TaxPaise: o.TaxPaise, TipPaise: o.TipPaise, DiscountPaise: o.DiscountPaise,
 		TotalPaise: o.TotalPaise, PaymentMethod: o.PaymentMethod, PaymentStatus: o.PaymentStatus, At: o.UpdatedAt,
 	}
 	if o.RiderID.Valid {

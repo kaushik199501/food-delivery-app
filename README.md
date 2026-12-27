@@ -14,6 +14,7 @@ backend/            Go services (one module, one binary per service)
   cmd/orders/       quotes, orders, order lifecycle  (:8083)
   cmd/dispatch/     rider presence, offers, assignment (:8084)
   cmd/realtime/     Socket.IO gateway for live updates (:8085)
+  cmd/ledger/       double-entry money records       (:8086)
   cmd/idctl/        create staff/admin/rider accounts, generate dev keys
   cmd/seed/         loads fake Kolkata restaurants
   db/migrations/    golang-migrate SQL migrations
@@ -42,6 +43,7 @@ make run-identity   # :8082, prints OTPs to its log in dev
 make run-orders     # :8083
 make run-dispatch   # :8084
 make run-realtime   # :8085, Socket.IO at /socket.io/
+make run-ledger     # :8086
 ```
 
 Try it:
@@ -89,6 +91,16 @@ curl -XPOST localhost:8084/v1/dispatch/rider/online -H "Authorization: Bearer $R
 # When the restaurant accepts an order, it shows up here for 30 s
 curl localhost:8084/v1/dispatch/rider/offers -H "Authorization: Bearer $RT"
 curl -XPOST localhost:8084/v1/dispatch/rider/offers/<order_id>/accept -H "Authorization: Bearer $RT"
+```
+
+### Money (ledger)
+
+```sh
+# After a delivery: what the rider earned and the COD cash they hold
+curl localhost:8086/v1/ledger/rider -H "Authorization: Bearer $RT"
+# Admin: every posting for one order, and the whole ledger's sum (always 0)
+curl localhost:8086/v1/ledger/orders/<order_id> -H "Authorization: Bearer $ADMIN"
+curl localhost:8086/v1/ledger/trial-balance -H "Authorization: Bearer $ADMIN"
 ```
 
 ### Live updates (realtime)

@@ -5,7 +5,7 @@ DATABASE_URL ?= postgres://delivery:delivery@localhost:5432/delivery?sslmode=dis
 REDIS_URL ?= redis://localhost:6379/0
 MIGRATE := migrate -path backend/db/migrations -database "$(DATABASE_URL)"
 
-.PHONY: up down tools keys migrate migrate-down seed sqlc test vet run-catalog run-identity run-orders run-dispatch run-realtime
+.PHONY: up down tools keys migrate migrate-down seed sqlc test vet run-catalog run-identity run-orders run-dispatch run-realtime run-ledger
 
 up:            ## Start Postgres/PostGIS, Redis and Kafka
 	docker compose up -d --wait
@@ -52,3 +52,6 @@ run-dispatch:  ## Run the dispatch service on :8084 (needs orders running, Redis
 
 run-realtime:  ## Run the Socket.IO gateway on :8085 (needs orders running, Redis and Kafka up)
 	cd backend && go run ./cmd/realtime
+
+run-ledger:    ## Run the ledger service on :8086 (needs dispatch running and Kafka up)
+	cd backend && go run ./cmd/ledger

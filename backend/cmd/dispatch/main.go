@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/dispatch"
@@ -111,6 +112,11 @@ func run(log *slog.Logger) error {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
-	dispatch.NewHandler(svc, verifier, log).Routes(r)
+	h := dispatch.NewHandler(svc, verifier, log)
+	h.Routes(r)
+	r.Group(func(r chi.Router) {
+		r.Use(auth.InternalOnly(config.Env("INTERNAL_API_KEY", "")))
+		h.InternalRoutes(r)
+	})
 	return httpx.Serve(ctx, log, config.Env("DISPATCH_HTTP_ADDR", ":8084"), r)
 }
