@@ -30,6 +30,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/otp/request", h.otpRequest)
 		r.Post("/otp/verify", h.otpVerify)
 		r.Post("/signup", h.signup)
+		r.Post("/partner/signup", h.partnerSignup)
 		r.Post("/login", h.staffLogin)
 		r.Post("/totp/setup", h.totpSetup)
 		r.Post("/totp/confirm", h.totpConfirm)
@@ -55,7 +56,47 @@ func (h *Handler) Routes(r chi.Router) {
 	})
 }
 
-var knownRoles = map[string]bool{auth.RoleCustomer: true, auth.RoleRider: true, auth.RoleRestaurantOwner: true, auth.RoleRestaurantStaff: true, auth.RoleAdmin: true}
+var knownRoles = map[string]bool{auth.RoleCustomer: true, auth.RoleRider: true, auth.RoleRestaurantOwner: true, auth.RoleRestaurantStaff: true, auth.RoleApplicant: true, auth.RoleAdmin: true}
+
+// InternalRoutes are for other services only (shared key, never public).
+func (h *Handler) InternalRoutes(r chi.Router, key string) {
+	r.With(auth.InternalOnly(key)).Post("/internal/v1/users/{id}/grant-owner", h.grantOwner)
+}
+
+func (h *Handler) partnerSignup(w http.ResponseWriter, r *http.Request) {
+	var b PartnerSignup
+	if !decode(w, r, &b) {
+		return
+	}
+	if err := h.svc.SignupPartner(r.Context(), b, clientIP(r)); err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, map[string]string{"status": "created"})
+}
+
+func (h *Handler) grantOwner(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "bad user id")
+		return
+	}
+	var b struct {
+		RestaurantID uuid.UUID `json:"restaurant_id"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	if b.RestaurantID == uuid.Nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "restaurant_id is required")
+		return
+	}
+	if err := h.svc.GrantOwner(r.Context(), id, b.RestaurantID); err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
 
 func (h *Handler) adminUsers(w http.ResponseWriter, r *http.Request) {
 	p, ok := httpx.ReadPage(w, r)

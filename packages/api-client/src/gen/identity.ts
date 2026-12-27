@@ -52,6 +52,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/partner/signup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A restaurant partner creates an account, then logs in and fills in the onboarding form */
+        post: operations["signupPartner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/login": {
         parameters: {
             query?: never;
@@ -299,7 +316,7 @@ export interface components {
         };
         Role: {
             /** @enum {string} */
-            name: "customer" | "rider" | "restaurant_owner" | "restaurant_staff" | "admin";
+            name: "customer" | "rider" | "restaurant_owner" | "restaurant_staff" | "restaurant_applicant" | "admin";
             /**
              * Format: uuid
              * @description e.g. the restaurant ID for restaurant roles
@@ -517,6 +534,42 @@ export interface operations {
             401: components["responses"]["Error"];
             409: components["responses"]["Error"];
             422: components["responses"]["Error"];
+        };
+    };
+    signupPartner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email: string;
+                    full_name: string;
+                    password: string;
+                    /**
+                     * Format: date
+                     * @description Must be 18 or older
+                     */
+                    date_of_birth: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Account created; log in next */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["Error"];
         };
     };
     staffLogin: {
@@ -822,7 +875,7 @@ export interface operations {
     adminListUsers: {
         parameters: {
             query?: {
-                role?: "customer" | "rider" | "restaurant_owner" | "restaurant_staff" | "admin";
+                role?: "customer" | "rider" | "restaurant_owner" | "restaurant_staff" | "restaurant_applicant" | "admin";
                 /** @description Matches name, phone or email */
                 q?: string;
                 limit?: number;

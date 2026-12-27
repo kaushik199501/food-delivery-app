@@ -88,6 +88,56 @@ func (q *Queries) AdminListRestaurants(ctx context.Context, arg AdminListRestaur
 	return items, nil
 }
 
+const approveApplication = `-- name: ApproveApplication :execrows
+UPDATE catalog.applications SET
+    status = 'approved', restaurant_id = $1, reviewed_by = $2,
+    reviewed_at = now(), decision_reason = '', updated_at = now()
+WHERE id = $3 AND status = 'submitted'
+`
+
+type ApproveApplicationParams struct {
+	RestaurantID pgtype.UUID `json:"restaurant_id"`
+	ReviewedBy   pgtype.UUID `json:"reviewed_by"`
+	ID           uuid.UUID   `json:"id"`
+}
+
+func (q *Queries) ApproveApplication(ctx context.Context, arg ApproveApplicationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, approveApplication, arg.RestaurantID, arg.ReviewedBy, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const countApplications = `-- name: CountApplications :many
+SELECT status, count(*)::bigint AS n FROM catalog.applications GROUP BY status
+`
+
+type CountApplicationsRow struct {
+	Status string `json:"status"`
+	N      int64  `json:"n"`
+}
+
+func (q *Queries) CountApplications(ctx context.Context) ([]CountApplicationsRow, error) {
+	rows, err := q.db.Query(ctx, countApplications)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountApplicationsRow{}
+	for rows.Next() {
+		var i CountApplicationsRow
+		if err := rows.Scan(&i.Status, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countZones = `-- name: CountZones :one
 SELECT count(*) FROM catalog.zones
 `
@@ -97,6 +147,40 @@ func (q *Queries) CountZones(ctx context.Context) (int64, error) {
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const createApplication = `-- name: CreateApplication :one
+INSERT INTO catalog.applications (user_id) VALUES ($1)
+ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
+RETURNING id
+`
+
+func (q *Queries) CreateApplication(ctx context.Context, userID uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createApplication, userID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const createRestaurantFromApplication = `-- name: CreateRestaurantFromApplication :one
+INSERT INTO catalog.restaurants (slug, name, cuisines, address, area, location,
+                                 avg_cost_for_two_paise, is_pure_veg, is_accepting_orders)
+SELECT $1::text, a.outlet_name, a.cuisines, a.address, a.area, a.location, a.avg_cost_for_two_paise, a.is_pure_veg, false
+FROM catalog.applications a WHERE a.id = $2 AND a.location IS NOT NULL
+RETURNING catalog.restaurants.id
+`
+
+type CreateRestaurantFromApplicationParams struct {
+	Slug          string    `json:"slug"`
+	ApplicationID uuid.UUID `json:"application_id"`
+}
+
+// New restaurants start closed to orders: the owner adds a menu first.
+func (q *Queries) CreateRestaurantFromApplication(ctx context.Context, arg CreateRestaurantFromApplicationParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createRestaurantFromApplication, arg.Slug, arg.ApplicationID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const createZone = `-- name: CreateZone :one
@@ -115,6 +199,32 @@ func (q *Queries) CreateZone(ctx context.Context, arg CreateZoneParams) (uuid.UU
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const decideApplication = `-- name: DecideApplication :execrows
+UPDATE catalog.applications SET
+    status = $1, reviewed_by = $2, reviewed_at = now(), decision_reason = $3, updated_at = now()
+WHERE id = $4 AND status = 'submitted'
+`
+
+type DecideApplicationParams struct {
+	Status     string      `json:"status"`
+	ReviewedBy pgtype.UUID `json:"reviewed_by"`
+	Reason     string      `json:"reason"`
+	ID         uuid.UUID   `json:"id"`
+}
+
+func (q *Queries) DecideApplication(ctx context.Context, arg DecideApplicationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, decideApplication,
+		arg.Status,
+		arg.ReviewedBy,
+		arg.Reason,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteMenuForRestaurant = `-- name: DeleteMenuForRestaurant :exec
@@ -136,6 +246,188 @@ func (q *Queries) DeleteZone(ctx context.Context, id uuid.UUID) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const getApplication = `-- name: GetApplication :one
+SELECT id, user_id, status, outlet_name, contact_phone, address, area,
+       (location IS NOT NULL)::boolean AS has_location,
+       coalesce(ST_Y(location::geometry), 0)::float8 AS lat,
+       coalesce(ST_X(location::geometry), 0)::float8 AS lng,
+       cuisines, avg_cost_for_two_paise, is_pure_veg,
+       fssai_number, gstin, pan, legal_name,
+       bank_holder_name, bank_account_enc, bank_account_last4, bank_ifsc,
+       documents, checks, contract_version, commission_bps, accepted_at,
+       submitted_at, reviewed_at, decision_reason, restaurant_id, role_granted, created_at, updated_at
+FROM catalog.applications WHERE id = $1
+`
+
+type GetApplicationRow struct {
+	ID                 uuid.UUID          `json:"id"`
+	UserID             uuid.UUID          `json:"user_id"`
+	Status             string             `json:"status"`
+	OutletName         string             `json:"outlet_name"`
+	ContactPhone       string             `json:"contact_phone"`
+	Address            string             `json:"address"`
+	Area               string             `json:"area"`
+	HasLocation        bool               `json:"has_location"`
+	Lat                float64            `json:"lat"`
+	Lng                float64            `json:"lng"`
+	Cuisines           []string           `json:"cuisines"`
+	AvgCostForTwoPaise int64              `json:"avg_cost_for_two_paise"`
+	IsPureVeg          bool               `json:"is_pure_veg"`
+	FssaiNumber        string             `json:"fssai_number"`
+	Gstin              string             `json:"gstin"`
+	Pan                string             `json:"pan"`
+	LegalName          string             `json:"legal_name"`
+	BankHolderName     string             `json:"bank_holder_name"`
+	BankAccountEnc     []byte             `json:"bank_account_enc"`
+	BankAccountLast4   string             `json:"bank_account_last4"`
+	BankIfsc           string             `json:"bank_ifsc"`
+	Documents          []byte             `json:"documents"`
+	Checks             []byte             `json:"checks"`
+	ContractVersion    string             `json:"contract_version"`
+	CommissionBps      pgtype.Int4        `json:"commission_bps"`
+	AcceptedAt         pgtype.Timestamptz `json:"accepted_at"`
+	SubmittedAt        pgtype.Timestamptz `json:"submitted_at"`
+	ReviewedAt         pgtype.Timestamptz `json:"reviewed_at"`
+	DecisionReason     string             `json:"decision_reason"`
+	RestaurantID       pgtype.UUID        `json:"restaurant_id"`
+	RoleGranted        bool               `json:"role_granted"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) GetApplication(ctx context.Context, id uuid.UUID) (GetApplicationRow, error) {
+	row := q.db.QueryRow(ctx, getApplication, id)
+	var i GetApplicationRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Status,
+		&i.OutletName,
+		&i.ContactPhone,
+		&i.Address,
+		&i.Area,
+		&i.HasLocation,
+		&i.Lat,
+		&i.Lng,
+		&i.Cuisines,
+		&i.AvgCostForTwoPaise,
+		&i.IsPureVeg,
+		&i.FssaiNumber,
+		&i.Gstin,
+		&i.Pan,
+		&i.LegalName,
+		&i.BankHolderName,
+		&i.BankAccountEnc,
+		&i.BankAccountLast4,
+		&i.BankIfsc,
+		&i.Documents,
+		&i.Checks,
+		&i.ContractVersion,
+		&i.CommissionBps,
+		&i.AcceptedAt,
+		&i.SubmittedAt,
+		&i.ReviewedAt,
+		&i.DecisionReason,
+		&i.RestaurantID,
+		&i.RoleGranted,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getApplicationByUser = `-- name: GetApplicationByUser :one
+
+SELECT id, user_id, status, outlet_name, contact_phone, address, area,
+       (location IS NOT NULL)::boolean AS has_location,
+       coalesce(ST_Y(location::geometry), 0)::float8 AS lat,
+       coalesce(ST_X(location::geometry), 0)::float8 AS lng,
+       cuisines, avg_cost_for_two_paise, is_pure_veg,
+       fssai_number, gstin, pan, legal_name,
+       bank_holder_name, bank_account_enc, bank_account_last4, bank_ifsc,
+       documents, checks, contract_version, commission_bps, accepted_at,
+       submitted_at, reviewed_at, decision_reason, restaurant_id, role_granted, created_at, updated_at
+FROM catalog.applications WHERE user_id = $1
+`
+
+type GetApplicationByUserRow struct {
+	ID                 uuid.UUID          `json:"id"`
+	UserID             uuid.UUID          `json:"user_id"`
+	Status             string             `json:"status"`
+	OutletName         string             `json:"outlet_name"`
+	ContactPhone       string             `json:"contact_phone"`
+	Address            string             `json:"address"`
+	Area               string             `json:"area"`
+	HasLocation        bool               `json:"has_location"`
+	Lat                float64            `json:"lat"`
+	Lng                float64            `json:"lng"`
+	Cuisines           []string           `json:"cuisines"`
+	AvgCostForTwoPaise int64              `json:"avg_cost_for_two_paise"`
+	IsPureVeg          bool               `json:"is_pure_veg"`
+	FssaiNumber        string             `json:"fssai_number"`
+	Gstin              string             `json:"gstin"`
+	Pan                string             `json:"pan"`
+	LegalName          string             `json:"legal_name"`
+	BankHolderName     string             `json:"bank_holder_name"`
+	BankAccountEnc     []byte             `json:"bank_account_enc"`
+	BankAccountLast4   string             `json:"bank_account_last4"`
+	BankIfsc           string             `json:"bank_ifsc"`
+	Documents          []byte             `json:"documents"`
+	Checks             []byte             `json:"checks"`
+	ContractVersion    string             `json:"contract_version"`
+	CommissionBps      pgtype.Int4        `json:"commission_bps"`
+	AcceptedAt         pgtype.Timestamptz `json:"accepted_at"`
+	SubmittedAt        pgtype.Timestamptz `json:"submitted_at"`
+	ReviewedAt         pgtype.Timestamptz `json:"reviewed_at"`
+	DecisionReason     string             `json:"decision_reason"`
+	RestaurantID       pgtype.UUID        `json:"restaurant_id"`
+	RoleGranted        bool               `json:"role_granted"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+// ---------- Restaurant onboarding (#18) ----------
+func (q *Queries) GetApplicationByUser(ctx context.Context, userID uuid.UUID) (GetApplicationByUserRow, error) {
+	row := q.db.QueryRow(ctx, getApplicationByUser, userID)
+	var i GetApplicationByUserRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Status,
+		&i.OutletName,
+		&i.ContactPhone,
+		&i.Address,
+		&i.Area,
+		&i.HasLocation,
+		&i.Lat,
+		&i.Lng,
+		&i.Cuisines,
+		&i.AvgCostForTwoPaise,
+		&i.IsPureVeg,
+		&i.FssaiNumber,
+		&i.Gstin,
+		&i.Pan,
+		&i.LegalName,
+		&i.BankHolderName,
+		&i.BankAccountEnc,
+		&i.BankAccountLast4,
+		&i.BankIfsc,
+		&i.Documents,
+		&i.Checks,
+		&i.ContractVersion,
+		&i.CommissionBps,
+		&i.AcceptedAt,
+		&i.SubmittedAt,
+		&i.ReviewedAt,
+		&i.DecisionReason,
+		&i.RestaurantID,
+		&i.RoleGranted,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const getRestaurant = `-- name: GetRestaurant :one
@@ -231,6 +523,60 @@ type InsertMenuItemsParams struct {
 	IsVeg        bool      `json:"is_veg"`
 	ImageUrl     string    `json:"image_url"`
 	SortOrder    int32     `json:"sort_order"`
+}
+
+const listApplications = `-- name: ListApplications :many
+SELECT id, status, outlet_name, area, legal_name, submitted_at, reviewed_at, updated_at
+FROM catalog.applications
+WHERE status = $1
+ORDER BY submitted_at NULLS LAST, id
+LIMIT $3 OFFSET $2
+`
+
+type ListApplicationsParams struct {
+	Status     string `json:"status"`
+	Skip       int32  `json:"skip"`
+	MaxResults int32  `json:"max_results"`
+}
+
+type ListApplicationsRow struct {
+	ID          uuid.UUID          `json:"id"`
+	Status      string             `json:"status"`
+	OutletName  string             `json:"outlet_name"`
+	Area        string             `json:"area"`
+	LegalName   string             `json:"legal_name"`
+	SubmittedAt pgtype.Timestamptz `json:"submitted_at"`
+	ReviewedAt  pgtype.Timestamptz `json:"reviewed_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) ListApplications(ctx context.Context, arg ListApplicationsParams) ([]ListApplicationsRow, error) {
+	rows, err := q.db.Query(ctx, listApplications, arg.Status, arg.Skip, arg.MaxResults)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListApplicationsRow{}
+	for rows.Next() {
+		var i ListApplicationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Status,
+			&i.OutletName,
+			&i.Area,
+			&i.LegalName,
+			&i.SubmittedAt,
+			&i.ReviewedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listHours = `-- name: ListHours :many
@@ -526,6 +872,15 @@ func (q *Queries) ListZones(ctx context.Context) ([]ListZonesRow, error) {
 	return items, nil
 }
 
+const markRoleGranted = `-- name: MarkRoleGranted :exec
+UPDATE catalog.applications SET role_granted = true, updated_at = now() WHERE id = $1
+`
+
+func (q *Queries) MarkRoleGranted(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markRoleGranted, id)
+	return err
+}
+
 const pauseZone = `-- name: PauseZone :execrows
 UPDATE catalog.zones SET is_paused = $1, pause_reason = $2, updated_at = now()
 WHERE id = $3
@@ -596,6 +951,88 @@ func (q *Queries) RestaurantInZone(ctx context.Context, arg RestaurantInZonePara
 	return exists, err
 }
 
+const saveApplication = `-- name: SaveApplication :execrows
+UPDATE catalog.applications SET
+    outlet_name = $1, contact_phone = $2, address = $3, area = $4,
+    location = CASE WHEN $5::float8 IS NULL THEN NULL
+                    ELSE ST_SetSRID(ST_MakePoint($6::float8, $5::float8), 4326)::geography END,
+    cuisines = $7, avg_cost_for_two_paise = $8, is_pure_veg = $9,
+    fssai_number = $10, gstin = $11, pan = $12, legal_name = $13,
+    bank_holder_name = $14,
+    bank_account_enc = coalesce($15, bank_account_enc),
+    bank_account_last4 = coalesce($16, bank_account_last4),
+    bank_ifsc = $17,
+    updated_at = now()
+WHERE id = $18 AND status IN ('draft', 'changes_requested')
+`
+
+type SaveApplicationParams struct {
+	OutletName         string        `json:"outlet_name"`
+	ContactPhone       string        `json:"contact_phone"`
+	Address            string        `json:"address"`
+	Area               string        `json:"area"`
+	Lat                pgtype.Float8 `json:"lat"`
+	Lng                pgtype.Float8 `json:"lng"`
+	Cuisines           []string      `json:"cuisines"`
+	AvgCostForTwoPaise int64         `json:"avg_cost_for_two_paise"`
+	IsPureVeg          bool          `json:"is_pure_veg"`
+	FssaiNumber        string        `json:"fssai_number"`
+	Gstin              string        `json:"gstin"`
+	Pan                string        `json:"pan"`
+	LegalName          string        `json:"legal_name"`
+	BankHolderName     string        `json:"bank_holder_name"`
+	BankAccountEnc     []byte        `json:"bank_account_enc"`
+	BankAccountLast4   pgtype.Text   `json:"bank_account_last4"`
+	BankIfsc           string        `json:"bank_ifsc"`
+	ID                 uuid.UUID     `json:"id"`
+}
+
+// Saves the form. Only while the applicant may still edit it.
+func (q *Queries) SaveApplication(ctx context.Context, arg SaveApplicationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveApplication,
+		arg.OutletName,
+		arg.ContactPhone,
+		arg.Address,
+		arg.Area,
+		arg.Lat,
+		arg.Lng,
+		arg.Cuisines,
+		arg.AvgCostForTwoPaise,
+		arg.IsPureVeg,
+		arg.FssaiNumber,
+		arg.Gstin,
+		arg.Pan,
+		arg.LegalName,
+		arg.BankHolderName,
+		arg.BankAccountEnc,
+		arg.BankAccountLast4,
+		arg.BankIfsc,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setApplicationDocuments = `-- name: SetApplicationDocuments :execrows
+UPDATE catalog.applications SET documents = $1, updated_at = now()
+WHERE id = $2 AND status IN ('draft', 'changes_requested')
+`
+
+type SetApplicationDocumentsParams struct {
+	Documents []byte    `json:"documents"`
+	ID        uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SetApplicationDocuments(ctx context.Context, arg SetApplicationDocumentsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setApplicationDocuments, arg.Documents, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setMenuItemAvailable = `-- name: SetMenuItemAvailable :execrows
 UPDATE catalog.menu_items SET is_available = $1
 WHERE id = $2 AND restaurant_id = $3
@@ -627,6 +1064,47 @@ type SetRestaurantAcceptingParams struct {
 
 func (q *Queries) SetRestaurantAccepting(ctx context.Context, arg SetRestaurantAcceptingParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setRestaurantAccepting, arg.Accepting, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const slugTaken = `-- name: SlugTaken :one
+SELECT EXISTS (SELECT 1 FROM catalog.restaurants WHERE slug = $1)::boolean AS taken
+`
+
+func (q *Queries) SlugTaken(ctx context.Context, slug string) (bool, error) {
+	row := q.db.QueryRow(ctx, slugTaken, slug)
+	var taken bool
+	err := row.Scan(&taken)
+	return taken, err
+}
+
+const submitApplication = `-- name: SubmitApplication :execrows
+UPDATE catalog.applications SET
+    status = 'submitted', checks = $1, contract_version = $2,
+    commission_bps = $3, accepted_at = now(), accepted_ip = $4,
+    submitted_at = now(), decision_reason = '', updated_at = now()
+WHERE id = $5 AND status IN ('draft', 'changes_requested')
+`
+
+type SubmitApplicationParams struct {
+	Checks          []byte      `json:"checks"`
+	ContractVersion string      `json:"contract_version"`
+	CommissionBps   pgtype.Int4 `json:"commission_bps"`
+	AcceptedIp      string      `json:"accepted_ip"`
+	ID              uuid.UUID   `json:"id"`
+}
+
+func (q *Queries) SubmitApplication(ctx context.Context, arg SubmitApplicationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, submitApplication,
+		arg.Checks,
+		arg.ContractVersion,
+		arg.CommissionBps,
+		arg.AcceptedIp,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}

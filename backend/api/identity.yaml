@@ -69,6 +69,29 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+  /v1/auth/partner/signup:
+    post:
+      operationId: signupPartner
+      summary: A restaurant partner creates an account, then logs in and fills in the onboarding form
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, full_name, password, date_of_birth]
+              additionalProperties: false
+              properties:
+                email: { type: string, format: email }
+                full_name: { type: string, minLength: 1, maxLength: 80 }
+                password: { type: string, minLength: 12, maxLength: 128 }
+                date_of_birth: { type: string, format: date, description: "Must be 18 or older" }
+      responses:
+        "201": { description: Account created; log in next }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
   /v1/auth/login:
     post:
       operationId: staffLogin
@@ -242,7 +265,7 @@ paths:
       summary: Users newest first, by role or search (admin)
       security: [{ bearer: [] }]
       parameters:
-        - { name: role, in: query, schema: { type: string, enum: [customer, rider, restaurant_owner, restaurant_staff, admin] } }
+        - { name: role, in: query, schema: { type: string, enum: [customer, rider, restaurant_owner, restaurant_staff, restaurant_applicant, admin] } }
         - { name: q, in: query, description: "Matches name, phone or email", schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
         - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
@@ -329,7 +352,7 @@ components:
       type: object
       required: [name]
       properties:
-        name: { type: string, enum: [customer, rider, restaurant_owner, restaurant_staff, admin] }
+        name: { type: string, enum: [customer, rider, restaurant_owner, restaurant_staff, restaurant_applicant, admin] }
         scope: { type: string, format: uuid, description: "e.g. the restaurant ID for restaurant roles" }
     User:
       type: object

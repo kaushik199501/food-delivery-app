@@ -29,6 +29,11 @@ export default function DashLayout({ children }: { children: ReactNode }) {
 
   const roles = tokens?.user.roles ?? [];
   const ids = restaurantIds(roles);
+  // New partners still signing up go to their application.
+  const applicant = ids.length === 0 && roles.some((r) => r.name === "restaurant_applicant");
+  useEffect(() => {
+    if (applicant) router.replace("/onboarding");
+  }, [applicant, router]);
   const picked = useStored(PICK_KEY);
   const current = ids.includes(picked ?? "") ? (picked as string) : ids[0];
 
@@ -61,7 +66,7 @@ export default function DashLayout({ children }: { children: ReactNode }) {
     onSettled: () => qc.invalidateQueries({ queryKey: ["restaurant", current] }),
   });
 
-  if (!ready || !tokens) return <p className="page muted">{t("common.wait")}</p>;
+  if (!ready || !tokens || applicant) return <p className="page muted">{t("common.wait")}</p>;
   if (!current) {
     return (
       <main className="login">

@@ -24,6 +24,13 @@ export type OpenState = CatalogSchemas["OpenState"];
 export type ZoneInfo = CatalogSchemas["ZoneInfo"];
 export type Zone = CatalogSchemas["Zone"];
 export type ZoneInput = CatalogSchemas["ZoneInput"];
+export type Application = CatalogSchemas["Application"];
+export type ApplicationInput = CatalogSchemas["ApplicationInput"];
+export type ApplicationSummary = CatalogSchemas["ApplicationSummary"];
+export type ApplicationStatus = CatalogSchemas["ApplicationStatus"];
+export type ApplicationDocument = CatalogSchemas["ApplicationDocument"];
+export type KYCCheck = CatalogSchemas["KYCCheck"];
+export type Contract = CatalogSchemas["Contract"];
 export type Tokens = IdentitySchemas["Tokens"];
 export type User = IdentitySchemas["User"];
 export type Role = IdentitySchemas["Role"];
@@ -128,7 +135,17 @@ export function createApi(config: ApiConfig) {
     return baseFetch(retry);
   };
 
+  /**
+   * Signed-in request for paths the typed clients can't express well, such
+   * as file uploads and downloads. Same token handling and refresh.
+   */
+  const raw = (service: "catalog" | "identity", path: string, init?: RequestInit): Promise<Response> => {
+    const base = service === "catalog" ? config.catalogUrl : config.identityUrl;
+    return authFetch(new Request(base + path, init));
+  };
+
   return {
+    raw,
     catalog: createClient<CatalogPaths>({ baseUrl: config.catalogUrl, fetch: authFetch }),
     identity: createClient<IdentityPaths>({ baseUrl: config.identityUrl, fetch: authFetch }),
     orders: createClient<OrdersPaths>({ baseUrl: config.ordersUrl, fetch: authFetch }),

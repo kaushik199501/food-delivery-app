@@ -159,6 +159,31 @@ func (q *Queries) CreateAddress(ctx context.Context, arg CreateAddressParams) (I
 	return i, err
 }
 
+const createPartnerUser = `-- name: CreatePartnerUser :one
+INSERT INTO identity.users (email, password_hash, full_name, date_of_birth)
+VALUES ($1, $2, $3, $4)
+RETURNING id
+`
+
+type CreatePartnerUserParams struct {
+	Email        pgtype.Text `json:"email"`
+	PasswordHash pgtype.Text `json:"password_hash"`
+	FullName     string      `json:"full_name"`
+	DateOfBirth  pgtype.Date `json:"date_of_birth"`
+}
+
+func (q *Queries) CreatePartnerUser(ctx context.Context, arg CreatePartnerUserParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createPartnerUser,
+		arg.Email,
+		arg.PasswordHash,
+		arg.FullName,
+		arg.DateOfBirth,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createPhoneUser = `-- name: CreatePhoneUser :one
 INSERT INTO identity.users (phone, full_name, date_of_birth)
 VALUES ($1, $2, $3)
@@ -475,6 +500,20 @@ WHERE id = (SELECT a.id FROM identity.addresses a WHERE a.user_id = $1 ORDER BY 
 
 func (q *Queries) PromoteNewestAddress(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, promoteNewestAddress, userID)
+	return err
+}
+
+const removeRole = `-- name: RemoveRole :exec
+DELETE FROM identity.user_roles WHERE user_id = $1 AND role = $2
+`
+
+type RemoveRoleParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	Role   string    `json:"role"`
+}
+
+func (q *Queries) RemoveRole(ctx context.Context, arg RemoveRoleParams) error {
+	_, err := q.db.Exec(ctx, removeRole, arg.UserID, arg.Role)
 	return err
 }
 

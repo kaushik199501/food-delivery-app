@@ -11,3 +11,7 @@ coverage/
 backend/bin/
 .DS_Store
 *.tsbuildinfo
+
+# Local KYC documents (BLOB_DIR)
+data/
+backend/data/

@@ -103,3 +103,11 @@ UPDATE identity.addresses SET is_default = true, updated_at = now() WHERE id = $
 -- name: PromoteNewestAddress :exec
 UPDATE identity.addresses SET is_default = true
 WHERE id = (SELECT a.id FROM identity.addresses a WHERE a.user_id = $1 ORDER BY a.created_at DESC LIMIT 1);
+
+-- name: CreatePartnerUser :one
+INSERT INTO identity.users (email, password_hash, full_name, date_of_birth)
+VALUES (@email, @password_hash, @full_name, @date_of_birth)
+RETURNING id;
+
+-- name: RemoveRole :exec
+DELETE FROM identity.user_roles WHERE user_id = @user_id AND role = @role;

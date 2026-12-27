@@ -153,3 +153,12 @@ a { color: inherit; }
 .row input { min-height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 15px; flex: 1; min-width: 160px; }
 .zone-corner { background: #E23744; color: #fff; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 1px 4px #0006;
   display: flex !important; align-items: center; justify-content: center; font: 600 12px system-ui, sans-serif; }
+
+/* Restaurant sign-ups */
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.mono { font-family: ui-monospace, monospace; }
+.plain { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+.field textarea { padding: 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }

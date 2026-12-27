@@ -174,6 +174,178 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/partner/contract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The agreement partners accept, with the commission */
+        get: operations["partnerContract"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/partner/application": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The signed-in partner's application (created empty the first time) */
+        get: operations["myApplication"];
+        /** Save the form as filled in so far (formats checked, blanks allowed) */
+        put: operations["saveApplication"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/partner/application/documents/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download one of my documents */
+        get: operations["myApplicationDocument"];
+        /** Upload a document (PDF, JPEG, PNG or WebP, at most 5 MB) as the raw body; replaces the earlier one */
+        put: operations["uploadApplicationDocument"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/partner/application/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept the agreement and send the application for review. Runs the ID and bank checks first. */
+        post: operations["submitApplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Restaurant applications in one status, oldest first, with counts for every status (admin) */
+        get: operations["adminListApplications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/applications/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One application with check results and warnings (admin) */
+        get: operations["adminGetApplication"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/applications/{id}/documents/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download an applicant's document (admin) */
+        get: operations["adminApplicationDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/applications/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve; creates the restaurant (closed to orders until it has a menu) and makes the applicant its owner */
+        post: operations["adminApproveApplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/applications/{id}/request-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send the application back to the partner with what to fix */
+        post: operations["adminRequestChanges"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/applications/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject the application for good, with a reason the partner sees */
+        post: operations["adminRejectApplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -182,7 +354,118 @@ export interface components {
             error: {
                 code: string;
                 message: string;
+                /** @description Form field -> problem code (required, format, length, range, too_many, pan_mismatch, outside_india, outside_area, not_verified, size, type) */
+                fields?: {
+                    [key: string]: string;
+                };
             };
+        };
+        Contract: {
+            version: string;
+            /** @description Commission in basis points (2000 = 20%), plus 18% GST on it */
+            commission_bps: number;
+            text: string;
+        };
+        /** @enum {string} */
+        ApplicationStatus: "draft" | "submitted" | "changes_requested" | "approved" | "rejected";
+        GeoPoint: {
+            lat: number;
+            lng: number;
+        };
+        ApplicationDocument: {
+            type: string;
+            size: number;
+            name: string;
+            /** Format: date-time */
+            uploaded_at: string;
+        };
+        KYCCheck: {
+            /** @enum {string} */
+            status: "verified" | "failed";
+            note: string;
+            /** Format: date-time */
+            checked_at: string;
+            /** @description True until real verification providers are connected */
+            simulated: boolean;
+        };
+        ApplicationInput: {
+            outlet_name?: string;
+            /** @description Indian mobile number */
+            contact_phone?: string;
+            address?: string;
+            area?: string;
+            location?: components["schemas"]["GeoPoint"] | null;
+            cuisines?: string[];
+            avg_cost_for_two_paise?: number;
+            is_pure_veg?: boolean;
+            /** @description 14 digits */
+            fssai_number?: string;
+            /** @description Optional; must contain the PAN */
+            gstin?: string;
+            pan?: string;
+            /** @description Name as on the PAN */
+            legal_name?: string;
+            bank_holder_name?: string;
+            /** @description Write-only; leave empty to keep the saved number */
+            bank_account_number?: string;
+            bank_ifsc?: string;
+        };
+        Application: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["ApplicationStatus"];
+            outlet_name: string;
+            contact_phone: string;
+            address: string;
+            area: string;
+            location: components["schemas"]["GeoPoint"] | null;
+            cuisines: string[];
+            avg_cost_for_two_paise: number;
+            is_pure_veg: boolean;
+            fssai_number: string;
+            gstin: string;
+            pan: string;
+            legal_name: string;
+            bank_holder_name: string;
+            bank_account_last4: string;
+            bank_ifsc: string;
+            documents: {
+                [key: string]: components["schemas"]["ApplicationDocument"];
+            };
+            checks: {
+                [key: string]: components["schemas"]["KYCCheck"];
+            };
+            contract_version: string;
+            commission_bps: number | null;
+            /** Format: date-time */
+            accepted_at: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: date-time */
+            reviewed_at: string | null;
+            /** @description The admin's reason when changes were asked for or it was rejected */
+            decision_reason: string;
+            /** Format: uuid */
+            restaurant_id: string | null;
+            /** @description Fields and documents (doc_<kind>) still needed before submitting */
+            missing: string[];
+            /** @description For the reviewer: bank_name_differs, no_gstin, check_failed_<check> */
+            warnings: string[];
+            editable: boolean;
+            /** @description After approval */
+            owner_access: boolean;
+        };
+        ApplicationSummary: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["ApplicationStatus"];
+            outlet_name: string;
+            area: string;
+            legal_name: string;
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: date-time */
+            reviewed_at: string | null;
         };
         RestaurantSummary: {
             /** Format: uuid */
@@ -294,6 +577,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description The application */
+        Application: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Application"];
+            };
+        };
         /** @description Error */
         Error: {
             headers: {
@@ -304,8 +596,19 @@ export interface components {
             };
         };
     };
-    parameters: never;
-    requestBodies: never;
+    parameters: {
+        ApplicationID: string;
+        DocumentKind: "fssai_licence" | "pan_card" | "cancelled_cheque" | "gst_certificate" | "shop_photo";
+    };
+    requestBodies: {
+        Reason: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+    };
     headers: never;
     pathItems: never;
 }
@@ -668,6 +971,251 @@ export interface operations {
             };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
+        };
+    };
+    partnerContract: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current agreement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Contract"];
+                };
+            };
+        };
+    };
+    myApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Application"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    saveApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplicationInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Application"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    myApplicationDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["parameters"]["DocumentKind"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    uploadApplicationDocument: {
+        parameters: {
+            query?: {
+                /** @description The file's name */
+                name?: string;
+            };
+            header?: never;
+            path: {
+                kind: components["parameters"]["DocumentKind"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            200: components["responses"]["Application"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    submitApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Version of the agreement the partner accepted */
+                    contract_version: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Application"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    adminListApplications: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["ApplicationStatus"];
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of applications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        applications: components["schemas"]["ApplicationSummary"][];
+                        has_more: boolean;
+                        counts: {
+                            [key: string]: number;
+                        };
+                    };
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    adminGetApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ApplicationID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Application"];
+            404: components["responses"]["Error"];
+        };
+    };
+    adminApplicationDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ApplicationID"];
+                kind: components["parameters"]["DocumentKind"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    adminApproveApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ApplicationID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Application"];
+            409: components["responses"]["Error"];
+            /** @description grant_pending: restaurant created, owner access not set yet; approve again */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    adminRequestChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ApplicationID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Reason"];
+        responses: {
+            200: components["responses"]["Application"];
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    adminRejectApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ApplicationID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Reason"];
+        responses: {
+            200: components["responses"]["Application"];
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
 }

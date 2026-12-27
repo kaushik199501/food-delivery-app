@@ -41,6 +41,16 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
 - Phone logins: tap **Send code**, then run `make otp` on the computer to see the code.
 - These accounts are created only when `APP_ENV` is not `production`.
 
+### A new restaurant signs up
+
+1. Open the dashboard, tap **List your restaurant**, create a login (18+), then log in and set up
+   the authenticator app.
+2. Fill in the 5 steps. Any well-formed numbers work, for example FSSAI `12819019000123`, PAN
+   `ABCPD1234E`, IFSC `SBIN0001234`, account `000123456789`. Checks are simulated: a number whose
+   digits end in `0000` fails on purpose, so you can see that message.
+3. In the admin panel open **Sign-ups**, open it, look at the documents and **Approve**. The
+   partner's screen then offers **Open my dashboard**.
+
 ## 3. Put the apps on Android phones
 
 Both phones must be on the same Wi-Fi as the computer. Find the computer's address

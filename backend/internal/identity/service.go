@@ -650,7 +650,7 @@ func appAllowed(app string, rows []identitydb.ListRolesRow) bool {
 	case AppAdmin:
 		return hasRole(rows, auth.RoleAdmin)
 	case AppRestaurant:
-		return hasRole(rows, auth.RoleRestaurantOwner) || hasRole(rows, auth.RoleRestaurantStaff)
+		return hasRole(rows, auth.RoleRestaurantOwner) || hasRole(rows, auth.RoleRestaurantStaff) || hasRole(rows, auth.RoleApplicant)
 	}
 	return false
 }

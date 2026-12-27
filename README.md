@@ -131,7 +131,8 @@ Events and rooms are listed in [docs/architecture.md](docs/architecture.md#realt
 ## API conventions
 
 - JSON, versioned paths (`/v1/...`).
-- Errors: `{"error": {"code": "invalid_request", "message": "..."}}`.
+- Errors: `{"error": {"code": "invalid_request", "message": "..."}}`. Forms that show problems next
+  to each field also get `"fields": {"pan": "format", ...}` with a 422.
 - Money is always integer paise in fields ending `_paise`.
 - `/healthz` (process up) and `/readyz` (dependencies reachable) on every service.
 

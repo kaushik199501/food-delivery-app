@@ -21,6 +21,9 @@ import (
 type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Fields maps a form field to a problem code, for forms that show the
+	// problem next to the field.
+	Fields map[string]string `json:"fields,omitempty"`
 }
 
 // JSON writes v with the given status.
@@ -30,6 +33,11 @@ func JSON(w http.ResponseWriter, status int, v any) {
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		slog.Error("httpx: encode response", "err", err)
 	}
+}
+
+// FailFields writes an Error body with per-field problem codes.
+func FailFields(w http.ResponseWriter, status int, code, msg string, fields map[string]string) {
+	JSON(w, status, map[string]Error{"error": {Code: code, Message: msg, Fields: fields}})
 }
 
 // Fail writes an Error body.

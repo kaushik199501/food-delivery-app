@@ -98,7 +98,9 @@ func run(ctx context.Context, log *slog.Logger) error {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
-	identity.NewHandler(svc, log).Routes(r)
+	h := identity.NewHandler(svc, log)
+	h.Routes(r)
+	h.InternalRoutes(r, config.Env("INTERNAL_API_KEY", ""))
 
 	return httpx.Serve(ctx, log, config.Env("IDENTITY_HTTP_ADDR", ":8082"), r)
 }

@@ -68,8 +68,8 @@ func keygen() error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("AUTH_JWT_PRIVATE_KEY=%s\nAUTH_JWT_PUBLIC_KEY=%s\nIDENTITY_ENC_KEY=%s\nIDENTITY_OTP_PEPPER=%s\n",
-		jwtSeed, s.PublicKeyB64(), rnd(32), rnd(32))
+	fmt.Printf("AUTH_JWT_PRIVATE_KEY=%s\nAUTH_JWT_PUBLIC_KEY=%s\nIDENTITY_ENC_KEY=%s\nIDENTITY_OTP_PEPPER=%s\nKYC_ENCRYPTION_KEY=%s\n",
+		jwtSeed, s.PublicKeyB64(), rnd(32), rnd(32), rnd(32))
 	return nil
 }
 

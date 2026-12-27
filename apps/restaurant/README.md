@@ -33,6 +33,11 @@ page reloads for 30 days through an httpOnly cookie.
 
 ## Screens
 
+- **List your restaurant** (`/join`) and the sign-up form (`/onboarding`): a new partner creates a
+  login, then fills in 5 steps (restaurant and map pin, FSSAI and PAN, bank, documents, agreement),
+  saved as they go. They see when it's being checked, what to fix if our team asks, and an
+  **Open my dashboard** button once approved.
+
 - **Orders**: New, Preparing and Ready columns. Pick a prep time and tap Accept, or
   "Can't take it" with a reason. Tap "Food is ready" when it's packed. When the rider
   arrives, type the 4-digit code from their phone and tap Hand over. Turn on sound once

@@ -16,7 +16,7 @@ export interface WebSession {
   /** Current tokens, or null when logged out. */
   current: () => Tokens | null;
   /** Calls a session action; on success with tokens, the session is set. */
-  action: (action: "login" | "totp-setup" | "totp-confirm" | "totp-verify", body: Record<string, string>) => Promise<ActionResult>;
+  action: (action: "login" | "totp-setup" | "totp-confirm" | "totp-verify" | "partner-signup", body: Record<string, string>) => Promise<ActionResult>;
   logout: () => Promise<void>;
   /** Called with the new tokens (or null) whenever they change. */
   subscribe: (fn: (t: Tokens | null) => void) => () => void;

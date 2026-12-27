@@ -170,3 +170,95 @@ SELECT ST_IsValid(ST_GeomFromGeoJSON(@geojson::text))::boolean AS ok;
 
 -- name: GetRestaurantIDBySlug :one
 SELECT id FROM catalog.restaurants WHERE slug = $1;
+
+-- ---------- Restaurant onboarding (#18) ----------
+
+-- name: GetApplicationByUser :one
+SELECT id, user_id, status, outlet_name, contact_phone, address, area,
+       (location IS NOT NULL)::boolean AS has_location,
+       coalesce(ST_Y(location::geometry), 0)::float8 AS lat,
+       coalesce(ST_X(location::geometry), 0)::float8 AS lng,
+       cuisines, avg_cost_for_two_paise, is_pure_veg,
+       fssai_number, gstin, pan, legal_name,
+       bank_holder_name, bank_account_enc, bank_account_last4, bank_ifsc,
+       documents, checks, contract_version, commission_bps, accepted_at,
+       submitted_at, reviewed_at, decision_reason, restaurant_id, role_granted, created_at, updated_at
+FROM catalog.applications WHERE user_id = @user_id;
+
+-- name: GetApplication :one
+SELECT id, user_id, status, outlet_name, contact_phone, address, area,
+       (location IS NOT NULL)::boolean AS has_location,
+       coalesce(ST_Y(location::geometry), 0)::float8 AS lat,
+       coalesce(ST_X(location::geometry), 0)::float8 AS lng,
+       cuisines, avg_cost_for_two_paise, is_pure_veg,
+       fssai_number, gstin, pan, legal_name,
+       bank_holder_name, bank_account_enc, bank_account_last4, bank_ifsc,
+       documents, checks, contract_version, commission_bps, accepted_at,
+       submitted_at, reviewed_at, decision_reason, restaurant_id, role_granted, created_at, updated_at
+FROM catalog.applications WHERE id = @id;
+
+-- name: CreateApplication :one
+INSERT INTO catalog.applications (user_id) VALUES (@user_id)
+ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
+RETURNING id;
+
+-- Saves the form. Only while the applicant may still edit it.
+-- name: SaveApplication :execrows
+UPDATE catalog.applications SET
+    outlet_name = @outlet_name, contact_phone = @contact_phone, address = @address, area = @area,
+    location = CASE WHEN sqlc.narg('lat')::float8 IS NULL THEN NULL
+                    ELSE ST_SetSRID(ST_MakePoint(sqlc.narg('lng')::float8, sqlc.narg('lat')::float8), 4326)::geography END,
+    cuisines = @cuisines, avg_cost_for_two_paise = @avg_cost_for_two_paise, is_pure_veg = @is_pure_veg,
+    fssai_number = @fssai_number, gstin = @gstin, pan = @pan, legal_name = @legal_name,
+    bank_holder_name = @bank_holder_name,
+    bank_account_enc = coalesce(sqlc.narg('bank_account_enc'), bank_account_enc),
+    bank_account_last4 = coalesce(sqlc.narg('bank_account_last4'), bank_account_last4),
+    bank_ifsc = @bank_ifsc,
+    updated_at = now()
+WHERE id = @id AND status IN ('draft', 'changes_requested');
+
+-- name: SetApplicationDocuments :execrows
+UPDATE catalog.applications SET documents = @documents, updated_at = now()
+WHERE id = @id AND status IN ('draft', 'changes_requested');
+
+-- name: SubmitApplication :execrows
+UPDATE catalog.applications SET
+    status = 'submitted', checks = @checks, contract_version = @contract_version,
+    commission_bps = @commission_bps, accepted_at = now(), accepted_ip = @accepted_ip,
+    submitted_at = now(), decision_reason = '', updated_at = now()
+WHERE id = @id AND status IN ('draft', 'changes_requested');
+
+-- name: ListApplications :many
+SELECT id, status, outlet_name, area, legal_name, submitted_at, reviewed_at, updated_at
+FROM catalog.applications
+WHERE status = @status
+ORDER BY submitted_at NULLS LAST, id
+LIMIT @max_results OFFSET @skip;
+
+-- name: CountApplications :many
+SELECT status, count(*)::bigint AS n FROM catalog.applications GROUP BY status;
+
+-- name: DecideApplication :execrows
+UPDATE catalog.applications SET
+    status = @status, reviewed_by = @reviewed_by, reviewed_at = now(), decision_reason = @reason, updated_at = now()
+WHERE id = @id AND status = 'submitted';
+
+-- name: ApproveApplication :execrows
+UPDATE catalog.applications SET
+    status = 'approved', restaurant_id = @restaurant_id, reviewed_by = @reviewed_by,
+    reviewed_at = now(), decision_reason = '', updated_at = now()
+WHERE id = @id AND status = 'submitted';
+
+-- name: MarkRoleGranted :exec
+UPDATE catalog.applications SET role_granted = true, updated_at = now() WHERE id = @id;
+
+-- name: SlugTaken :one
+SELECT EXISTS (SELECT 1 FROM catalog.restaurants WHERE slug = @slug)::boolean AS taken;
+
+-- New restaurants start closed to orders: the owner adds a menu first.
+-- name: CreateRestaurantFromApplication :one
+INSERT INTO catalog.restaurants (slug, name, cuisines, address, area, location,
+                                 avg_cost_for_two_paise, is_pure_veg, is_accepting_orders)
+SELECT @slug::text, a.outlet_name, a.cuisines, a.address, a.area, a.location, a.avg_cost_for_two_paise, a.is_pure_veg, false
+FROM catalog.applications a WHERE a.id = @application_id AND a.location IS NOT NULL
+RETURNING catalog.restaurants.id;
