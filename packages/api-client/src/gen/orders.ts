@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * Price a cart with live menu prices (customer)
-         * @description Refused with 422 not_serviceable (address outside our zones, another zone, or too far), 409 zone_paused (message carries the reason) or 409 restaurant_closed (message says when it opens). Placing an order applies the same checks.
+         * @description Refused with 422 not_serviceable (address outside our zones, another zone, or too far), 409 zone_paused (message carries the reason) or 409 restaurant_closed (message says when it opens). Placing an order applies the same checks. A coupon that doesn't apply never fails the quote: the bill is priced without it and `coupon` says why (with `gap_paise` for "add more"). Placing with such a coupon is refused with 409 coupon_invalid.
          */
         post: operations["quoteOrder"];
         delete?: never;
@@ -36,6 +36,23 @@ export interface paths {
         put?: never;
         /** Place an order (customer). Safe to retry with the same idempotency_key. */
         post: operations["placeOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Live public offers for restaurant cards (customer); cached a minute */
+        get: operations["listOfferBadges"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -227,6 +244,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/coupons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every coupon with its uses, newest first (admin) */
+        get: operations["adminListCoupons"];
+        put?: never;
+        /** Add a coupon (admin). 400 carries field errors. */
+        post: operations["adminCreateCoupon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/coupons/{couponID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a coupon; the code itself never changes (admin) */
+        put: operations["adminUpdateCoupon"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -235,6 +287,10 @@ export interface components {
             error: {
                 code: string;
                 message: string;
+                /** @description Field name -> message, for forms */
+                fields?: {
+                    [key: string]: string;
+                };
             };
         };
         /** @enum {string} */
@@ -262,6 +318,8 @@ export interface components {
             lines: components["schemas"]["CartLine"][];
             address: components["schemas"]["Address"];
             tip_paise?: number;
+            /** @description As typed; case and spaces don't matter */
+            coupon_code?: string;
         };
         PlaceRequest: components["schemas"]["Cart"] & {
             /** @enum {string} */
@@ -283,21 +341,136 @@ export interface components {
             variant_id?: string;
             addon_ids: string[];
         };
+        /** @description total = items + delivery + platform + small_cart + surge + tax + tip - discount. tax = food_tax (5% on food after a food discount) + 18% on fees. */
         Bill: {
             items_total_paise: number;
             delivery_fee_paise: number;
             platform_fee_paise: number;
+            small_cart_fee_paise: number;
+            /** @description Food to add to drop the small-cart fee (0 when none) */
+            small_cart_gap_paise: number;
+            surge_fee_paise: number;
+            surge_reason?: components["schemas"]["SurgeReason"];
             tax_paise: number;
+            food_tax_paise: number;
             tip_paise: number;
             discount_paise: number;
+            /** @description Part of the discount the restaurant pays for */
+            restaurant_discount_paise: number;
+            coupon_code?: string;
             total_paise: number;
             distance_m: number;
+        };
+        /** @enum {string} */
+        SurgeReason: "rain" | "demand" | "late_night";
+        /** @enum {string} */
+        CouponKind: "percent" | "flat" | "free_delivery";
+        /** @enum {string} */
+        CouponProblem: "not_found" | "expired" | "other_restaurant" | "min_order" | "used_up" | "sold_out" | "first_order";
+        CouponResult: {
+            code: string;
+            applied: boolean;
+            problem?: components["schemas"]["CouponProblem"];
+            message?: string;
+            gap_paise?: number;
+        };
+        Offer: {
+            code: string;
+            title: string;
+            description: string;
+            kind: components["schemas"]["CouponKind"];
+            /** @description Basis points for percent (1000 = 10%), paise for flat */
+            value: number;
+            /** @description 0 = no cap */
+            max_discount_paise: number;
+            min_order_paise: number;
+            restaurant_only: boolean;
+            /** Format: date-time */
+            ends_at?: string;
+            usable: boolean;
+            /** @description When not usable: food to add */
+            gap_paise?: number;
+            savings_paise: number;
+        };
+        OfferBadge: {
+            code: string;
+            title: string;
+            kind: components["schemas"]["CouponKind"];
+            value: number;
+            max_discount_paise: number;
+            min_order_paise: number;
+        };
+        OfferBadges: {
+            everywhere: components["schemas"]["OfferBadge"][];
+            /** @description Best offer per restaurant id */
+            by_restaurant: {
+                [key: string]: components["schemas"]["OfferBadge"];
+            };
+        };
+        CouponInput: {
+            /** @description 3-20 letters or digits; upper-cased. Ignored on update. */
+            code: string;
+            title: string;
+            description?: string;
+            kind: components["schemas"]["CouponKind"];
+            /** @description percent: 100-10000 basis points; flat: 100-50000 paise; free_delivery: 0 */
+            value?: number;
+            /** @description 0 = no cap */
+            max_discount_paise?: number;
+            min_order_paise?: number;
+            /** @enum {string} */
+            funded_by: "platform" | "restaurant";
+            /**
+             * Format: uuid
+             * @description Required when the restaurant pays; null = every restaurant
+             */
+            restaurant_id?: string | null;
+            per_user_limit?: number;
+            total_limit?: number | null;
+            first_order_only?: boolean;
+            /** @description Listed in the cart; otherwise works only when typed */
+            is_public?: boolean;
+            /** Format: date-time */
+            starts_at?: string | null;
+            /** Format: date-time */
+            ends_at?: string | null;
+            is_active?: boolean;
+        };
+        Coupon: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            title: string;
+            description: string;
+            kind: components["schemas"]["CouponKind"];
+            value: number;
+            max_discount_paise: number;
+            min_order_paise: number;
+            /** @enum {string} */
+            funded_by: "platform" | "restaurant";
+            /** Format: uuid */
+            restaurant_id: string | null;
+            per_user_limit: number;
+            total_limit: number | null;
+            first_order_only: boolean;
+            is_public: boolean;
+            /** Format: date-time */
+            starts_at: string | null;
+            /** Format: date-time */
+            ends_at: string | null;
+            is_active: boolean;
+            /** @description Orders that used it, not counting cancelled or rejected */
+            uses: number;
+            discount_given_paise: number;
+            live_now: boolean;
         };
         Quote: {
             restaurant_name: string;
             lines: components["schemas"]["Line"][];
             bill: components["schemas"]["Bill"];
             eta_minutes: number;
+            coupon?: components["schemas"]["CouponResult"];
+            offers: components["schemas"]["Offer"][];
         };
         StatusEvent: {
             status: components["schemas"]["OrderStatus"];
@@ -375,6 +548,18 @@ export interface components {
             platform_fee_paise: number;
             /** @description Farthest delivery, restaurant to customer */
             max_delivery_distance_m: number;
+            /**
+             * Format: int64
+             * @description Item totals below this pay the small-cart fee
+             */
+            small_cart_below_paise?: number;
+            /** Format: int64 */
+            small_cart_fee_paise?: number;
+            /** @description Rain or rush: add surge_fee_paise to every order */
+            surge_on?: boolean;
+            /** Format: int64 */
+            surge_fee_paise?: number;
+            surge_reason?: components["schemas"]["SurgeReason"];
         };
     };
     responses: {
@@ -412,6 +597,11 @@ export interface components {
         OrderID: string;
     };
     requestBodies: {
+        Coupon: {
+            content: {
+                "application/json": components["schemas"]["CouponInput"];
+            };
+        };
         Reason: {
             content: {
                 "application/json": {
@@ -493,6 +683,26 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             422: components["responses"]["Error"];
+        };
+    };
+    listOfferBadges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Offers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferBadges"];
+                };
+            };
         };
     };
     getOrder: {
@@ -709,6 +919,73 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+        };
+    };
+    adminListCoupons: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Coupons */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        coupons: components["schemas"]["Coupon"][];
+                    };
+                };
+            };
+        };
+    };
+    adminCreateCoupon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Coupon"];
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Coupon"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    adminUpdateCoupon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                couponID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Coupon"];
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Coupon"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
 }

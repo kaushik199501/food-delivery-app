@@ -33,6 +33,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/v1/orders/quote", h.quote)
 		r.Post("/v1/orders", h.place)
 		r.Get("/v1/orders", h.listMine)
+		r.Get("/v1/offers", h.badges)
 		r.Post("/v1/orders/{id}/cancel", h.change(StatusCancelled))
 	})
 	r.Group(func(r chi.Router) {
@@ -52,6 +53,9 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/admin/orders", h.adminList)
 		r.Get("/v1/admin/settings/pricing", h.getPricing)
 		r.Put("/v1/admin/settings/pricing", h.putPricing)
+		r.Get("/v1/admin/coupons", h.listCoupons)
+		r.Post("/v1/admin/coupons", h.createCoupon)
+		r.Put("/v1/admin/coupons/{couponID}", h.updateCoupon)
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware(auth.RoleRider))
@@ -70,7 +74,9 @@ func (h *Handler) quote(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &c) {
 		return
 	}
-	q, err := h.svc.Quote(r.Context(), c)
+	cl, _ := auth.FromContext(r.Context())
+	uid, _ := cl.UserID()
+	q, err := h.svc.Quote(r.Context(), uid, c)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -145,13 +151,66 @@ func (h *Handler) getPricing(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) putPricing(w http.ResponseWriter, r *http.Request) {
-	var p Pricing
+	// Start from what is saved, so a form that sends only some fields
+	// (e.g. just the surge switch) leaves the others as they are.
+	p := h.svc.Pricing(r.Context())
 	if !decode(w, r, &p) {
 		return
 	}
 	c, _ := auth.FromContext(r.Context())
 	uid, _ := c.UserID()
 	out, err := h.svc.SetPricing(r.Context(), p, uid)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) badges(w http.ResponseWriter, r *http.Request) {
+	b, err := h.svc.Badges(r.Context())
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=60")
+	httpx.JSON(w, http.StatusOK, b)
+}
+
+func (h *Handler) listCoupons(w http.ResponseWriter, r *http.Request) {
+	cs, err := h.svc.ListCoupons(r.Context())
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"coupons": cs})
+}
+
+func (h *Handler) createCoupon(w http.ResponseWriter, r *http.Request) {
+	var in CouponInput
+	if !decode(w, r, &in) {
+		return
+	}
+	c, _ := auth.FromContext(r.Context())
+	uid, _ := c.UserID()
+	out, err := h.svc.CreateCoupon(r.Context(), in, uid)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, out)
+}
+
+func (h *Handler) updateCoupon(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "couponID")
+	if !ok {
+		return
+	}
+	var in CouponInput
+	if !decode(w, r, &in) {
+		return
+	}
+	out, err := h.svc.UpdateCoupon(r.Context(), id, in)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -245,6 +304,10 @@ func (h *Handler) assign(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) fail(w http.ResponseWriter, err error) {
 	var e *Error
 	if errors.As(err, &e) {
+		if e.Fields != nil {
+			httpx.FailFields(w, e.Status, e.Code, e.Message, e.Fields)
+			return
+		}
 		httpx.Fail(w, e.Status, e.Code, e.Message)
 		return
 	}

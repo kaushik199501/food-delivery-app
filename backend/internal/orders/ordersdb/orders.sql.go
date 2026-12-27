@@ -14,7 +14,7 @@ import (
 )
 
 const adminListOrders = `-- name: AdminListOrders :many
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at FROM orders.orders
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code FROM orders.orders
 WHERE ($1::text IS NULL OR status = $1)
   AND ($2::uuid IS NULL OR restaurant_id = $2)
   AND ($3::text IS NULL OR code = $3)
@@ -83,6 +83,12 @@ func (q *Queries) AdminListOrders(ctx context.Context, arg AdminListOrdersParams
 			&i.DeliveredAt,
 			&i.ClosedAt,
 			&i.UpdatedAt,
+			&i.SmallCartFeePaise,
+			&i.SurgeFeePaise,
+			&i.SurgeReason,
+			&i.FoodTaxPaise,
+			&i.RestaurantDiscountPaise,
+			&i.CouponCode,
 		); err != nil {
 			return nil, err
 		}
@@ -149,8 +155,176 @@ func (q *Queries) ClaimOutbox(ctx context.Context, maxRows int32) ([]ClaimOutbox
 	return items, nil
 }
 
+const countLiveOrders = `-- name: CountLiveOrders :one
+SELECT count(*)::int FROM orders.orders
+WHERE customer_id = $1 AND status NOT IN ('cancelled', 'rejected')
+`
+
+// Orders that weren't cancelled or rejected: 0 means a first order.
+func (q *Queries) CountLiveOrders(ctx context.Context, customerID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countLiveOrders, customerID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const couponUses = `-- name: CouponUses :many
+SELECT r.coupon_id,
+       count(*)::int AS total,
+       (count(*) FILTER (WHERE r.customer_id = $1))::int AS mine
+FROM orders.coupon_redemptions r
+JOIN orders.orders o ON o.id = r.order_id
+WHERE r.coupon_id = ANY($2::uuid[])
+  AND o.status NOT IN ('cancelled', 'rejected')
+GROUP BY r.coupon_id
+`
+
+type CouponUsesParams struct {
+	CustomerID uuid.UUID   `json:"customer_id"`
+	CouponIds  []uuid.UUID `json:"coupon_ids"`
+}
+
+type CouponUsesRow struct {
+	CouponID uuid.UUID `json:"coupon_id"`
+	Total    int32     `json:"total"`
+	Mine     int32     `json:"mine"`
+}
+
+// Live uses (cancelled and rejected orders don't count) of the given coupons,
+// in total and by this customer. One query for the whole offers list.
+func (q *Queries) CouponUses(ctx context.Context, arg CouponUsesParams) ([]CouponUsesRow, error) {
+	rows, err := q.db.Query(ctx, couponUses, arg.CustomerID, arg.CouponIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CouponUsesRow{}
+	for rows.Next() {
+		var i CouponUsesRow
+		if err := rows.Scan(&i.CouponID, &i.Total, &i.Mine); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const createCoupon = `-- name: CreateCoupon :one
+INSERT INTO orders.coupons (
+    code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id,
+    per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8, $9,
+    $10, $11, $12, $13, $14, $15, $16, $17
+)
+RETURNING id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at
+`
+
+type CreateCouponParams struct {
+	Code             string        `json:"code"`
+	Title            string        `json:"title"`
+	Description      string        `json:"description"`
+	Kind             string        `json:"kind"`
+	Value            int64         `json:"value"`
+	MaxDiscountPaise int64         `json:"max_discount_paise"`
+	MinOrderPaise    int64         `json:"min_order_paise"`
+	FundedBy         string        `json:"funded_by"`
+	RestaurantID     uuid.NullUUID `json:"restaurant_id"`
+	PerUserLimit     int32         `json:"per_user_limit"`
+	TotalLimit       pgtype.Int4   `json:"total_limit"`
+	FirstOrderOnly   bool          `json:"first_order_only"`
+	IsPublic         bool          `json:"is_public"`
+	StartsAt         *time.Time    `json:"starts_at"`
+	EndsAt           *time.Time    `json:"ends_at"`
+	IsActive         bool          `json:"is_active"`
+	CreatedBy        uuid.NullUUID `json:"created_by"`
+}
+
+func (q *Queries) CreateCoupon(ctx context.Context, arg CreateCouponParams) (OrdersCoupon, error) {
+	row := q.db.QueryRow(ctx, createCoupon,
+		arg.Code,
+		arg.Title,
+		arg.Description,
+		arg.Kind,
+		arg.Value,
+		arg.MaxDiscountPaise,
+		arg.MinOrderPaise,
+		arg.FundedBy,
+		arg.RestaurantID,
+		arg.PerUserLimit,
+		arg.TotalLimit,
+		arg.FirstOrderOnly,
+		arg.IsPublic,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.IsActive,
+		arg.CreatedBy,
+	)
+	var i OrdersCoupon
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Title,
+		&i.Description,
+		&i.Kind,
+		&i.Value,
+		&i.MaxDiscountPaise,
+		&i.MinOrderPaise,
+		&i.FundedBy,
+		&i.RestaurantID,
+		&i.PerUserLimit,
+		&i.TotalLimit,
+		&i.FirstOrderOnly,
+		&i.IsPublic,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.IsActive,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getCouponByCode = `-- name: GetCouponByCode :one
+
+SELECT id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at FROM orders.coupons WHERE code = $1
+`
+
+// ---------- coupons (#21) ----------
+func (q *Queries) GetCouponByCode(ctx context.Context, code string) (OrdersCoupon, error) {
+	row := q.db.QueryRow(ctx, getCouponByCode, code)
+	var i OrdersCoupon
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Title,
+		&i.Description,
+		&i.Kind,
+		&i.Value,
+		&i.MaxDiscountPaise,
+		&i.MinOrderPaise,
+		&i.FundedBy,
+		&i.RestaurantID,
+		&i.PerUserLimit,
+		&i.TotalLimit,
+		&i.FirstOrderOnly,
+		&i.IsPublic,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.IsActive,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getOrder = `-- name: GetOrder :one
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at FROM orders.orders WHERE id = $1
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code FROM orders.orders WHERE id = $1
 `
 
 func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (OrdersOrder, error) {
@@ -192,12 +366,18 @@ func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (OrdersOrder, erro
 		&i.DeliveredAt,
 		&i.ClosedAt,
 		&i.UpdatedAt,
+		&i.SmallCartFeePaise,
+		&i.SurgeFeePaise,
+		&i.SurgeReason,
+		&i.FoodTaxPaise,
+		&i.RestaurantDiscountPaise,
+		&i.CouponCode,
 	)
 	return i, err
 }
 
 const getOrderForUpdate = `-- name: GetOrderForUpdate :one
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at FROM orders.orders WHERE id = $1 FOR UPDATE
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code FROM orders.orders WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetOrderForUpdate(ctx context.Context, id uuid.UUID) (OrdersOrder, error) {
@@ -239,6 +419,12 @@ func (q *Queries) GetOrderForUpdate(ctx context.Context, id uuid.UUID) (OrdersOr
 		&i.DeliveredAt,
 		&i.ClosedAt,
 		&i.UpdatedAt,
+		&i.SmallCartFeePaise,
+		&i.SurgeFeePaise,
+		&i.SurgeReason,
+		&i.FoodTaxPaise,
+		&i.RestaurantDiscountPaise,
+		&i.CouponCode,
 	)
 	return i, err
 }
@@ -274,41 +460,49 @@ const insertOrder = `-- name: InsertOrder :one
 INSERT INTO orders.orders (
     code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng,
     items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise,
+    small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code,
     payment_method, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m,
     delivery_otp, pickup_otp, idempotency_key
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
     $7, $8, $9, $10, $11, $12, $13,
     $14, $15, $16, $17, $18, $19,
-    $20, $21, $22
+    $20, $21, $22, $23, $24, $25,
+    $26, $27, $28
 )
 ON CONFLICT (customer_id, idempotency_key) DO NOTHING
 RETURNING id
 `
 
 type InsertOrderParams struct {
-	Code             string    `json:"code"`
-	CustomerID       uuid.UUID `json:"customer_id"`
-	RestaurantID     uuid.UUID `json:"restaurant_id"`
-	RestaurantName   string    `json:"restaurant_name"`
-	RestaurantLat    float64   `json:"restaurant_lat"`
-	RestaurantLng    float64   `json:"restaurant_lng"`
-	ItemsTotalPaise  int64     `json:"items_total_paise"`
-	DeliveryFeePaise int64     `json:"delivery_fee_paise"`
-	PlatformFeePaise int64     `json:"platform_fee_paise"`
-	TaxPaise         int64     `json:"tax_paise"`
-	TipPaise         int64     `json:"tip_paise"`
-	DiscountPaise    int64     `json:"discount_paise"`
-	TotalPaise       int64     `json:"total_paise"`
-	PaymentMethod    string    `json:"payment_method"`
-	DeliveryAddress  string    `json:"delivery_address"`
-	DeliveryLat      float64   `json:"delivery_lat"`
-	DeliveryLng      float64   `json:"delivery_lng"`
-	DeliveryNote     string    `json:"delivery_note"`
-	DistanceM        int32     `json:"distance_m"`
-	DeliveryOtp      string    `json:"delivery_otp"`
-	PickupOtp        string    `json:"pickup_otp"`
-	IdempotencyKey   string    `json:"idempotency_key"`
+	Code                    string    `json:"code"`
+	CustomerID              uuid.UUID `json:"customer_id"`
+	RestaurantID            uuid.UUID `json:"restaurant_id"`
+	RestaurantName          string    `json:"restaurant_name"`
+	RestaurantLat           float64   `json:"restaurant_lat"`
+	RestaurantLng           float64   `json:"restaurant_lng"`
+	ItemsTotalPaise         int64     `json:"items_total_paise"`
+	DeliveryFeePaise        int64     `json:"delivery_fee_paise"`
+	PlatformFeePaise        int64     `json:"platform_fee_paise"`
+	TaxPaise                int64     `json:"tax_paise"`
+	TipPaise                int64     `json:"tip_paise"`
+	DiscountPaise           int64     `json:"discount_paise"`
+	TotalPaise              int64     `json:"total_paise"`
+	SmallCartFeePaise       int64     `json:"small_cart_fee_paise"`
+	SurgeFeePaise           int64     `json:"surge_fee_paise"`
+	SurgeReason             string    `json:"surge_reason"`
+	FoodTaxPaise            int64     `json:"food_tax_paise"`
+	RestaurantDiscountPaise int64     `json:"restaurant_discount_paise"`
+	CouponCode              string    `json:"coupon_code"`
+	PaymentMethod           string    `json:"payment_method"`
+	DeliveryAddress         string    `json:"delivery_address"`
+	DeliveryLat             float64   `json:"delivery_lat"`
+	DeliveryLng             float64   `json:"delivery_lng"`
+	DeliveryNote            string    `json:"delivery_note"`
+	DistanceM               int32     `json:"distance_m"`
+	DeliveryOtp             string    `json:"delivery_otp"`
+	PickupOtp               string    `json:"pickup_otp"`
+	IdempotencyKey          string    `json:"idempotency_key"`
 }
 
 func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (uuid.UUID, error) {
@@ -326,6 +520,12 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (uuid.
 		arg.TipPaise,
 		arg.DiscountPaise,
 		arg.TotalPaise,
+		arg.SmallCartFeePaise,
+		arg.SurgeFeePaise,
+		arg.SurgeReason,
+		arg.FoodTaxPaise,
+		arg.RestaurantDiscountPaise,
+		arg.CouponCode,
 		arg.PaymentMethod,
 		arg.DeliveryAddress,
 		arg.DeliveryLat,
@@ -369,6 +569,28 @@ func (q *Queries) InsertOutbox(ctx context.Context, arg InsertOutboxParams) erro
 	return err
 }
 
+const insertRedemption = `-- name: InsertRedemption :exec
+INSERT INTO orders.coupon_redemptions (order_id, coupon_id, customer_id, discount_paise)
+VALUES ($1, $2, $3, $4)
+`
+
+type InsertRedemptionParams struct {
+	OrderID       uuid.UUID `json:"order_id"`
+	CouponID      uuid.UUID `json:"coupon_id"`
+	CustomerID    uuid.UUID `json:"customer_id"`
+	DiscountPaise int64     `json:"discount_paise"`
+}
+
+func (q *Queries) InsertRedemption(ctx context.Context, arg InsertRedemptionParams) error {
+	_, err := q.db.Exec(ctx, insertRedemption,
+		arg.OrderID,
+		arg.CouponID,
+		arg.CustomerID,
+		arg.DiscountPaise,
+	)
+	return err
+}
+
 const insertStatusEvent = `-- name: InsertStatusEvent :exec
 INSERT INTO orders.status_events (order_id, from_status, to_status, actor_role, actor_id, note)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -395,8 +617,88 @@ func (q *Queries) InsertStatusEvent(ctx context.Context, arg InsertStatusEventPa
 	return err
 }
 
+const listCoupons = `-- name: ListCoupons :many
+SELECT c.id, c.code, c.title, c.description, c.kind, c.value, c.max_discount_paise, c.min_order_paise, c.funded_by, c.restaurant_id, c.per_user_limit, c.total_limit, c.first_order_only, c.is_public, c.starts_at, c.ends_at, c.is_active, c.created_by, c.created_at, c.updated_at,
+       (SELECT count(*) FROM orders.coupon_redemptions r JOIN orders.orders o ON o.id = r.order_id
+        WHERE r.coupon_id = c.id AND o.status NOT IN ('cancelled', 'rejected'))::int AS uses,
+       (SELECT coalesce(sum(r.discount_paise), 0) FROM orders.coupon_redemptions r JOIN orders.orders o ON o.id = r.order_id
+        WHERE r.coupon_id = c.id AND o.status NOT IN ('cancelled', 'rejected'))::bigint AS discount_given_paise
+FROM orders.coupons c
+ORDER BY c.created_at DESC
+LIMIT 500
+`
+
+type ListCouponsRow struct {
+	ID                 uuid.UUID     `json:"id"`
+	Code               string        `json:"code"`
+	Title              string        `json:"title"`
+	Description        string        `json:"description"`
+	Kind               string        `json:"kind"`
+	Value              int64         `json:"value"`
+	MaxDiscountPaise   int64         `json:"max_discount_paise"`
+	MinOrderPaise      int64         `json:"min_order_paise"`
+	FundedBy           string        `json:"funded_by"`
+	RestaurantID       uuid.NullUUID `json:"restaurant_id"`
+	PerUserLimit       int32         `json:"per_user_limit"`
+	TotalLimit         pgtype.Int4   `json:"total_limit"`
+	FirstOrderOnly     bool          `json:"first_order_only"`
+	IsPublic           bool          `json:"is_public"`
+	StartsAt           *time.Time    `json:"starts_at"`
+	EndsAt             *time.Time    `json:"ends_at"`
+	IsActive           bool          `json:"is_active"`
+	CreatedBy          uuid.NullUUID `json:"created_by"`
+	CreatedAt          time.Time     `json:"created_at"`
+	UpdatedAt          time.Time     `json:"updated_at"`
+	Uses               int32         `json:"uses"`
+	DiscountGivenPaise int64         `json:"discount_given_paise"`
+}
+
+// Admin list with use counts, newest first.
+func (q *Queries) ListCoupons(ctx context.Context) ([]ListCouponsRow, error) {
+	rows, err := q.db.Query(ctx, listCoupons)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCouponsRow{}
+	for rows.Next() {
+		var i ListCouponsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Title,
+			&i.Description,
+			&i.Kind,
+			&i.Value,
+			&i.MaxDiscountPaise,
+			&i.MinOrderPaise,
+			&i.FundedBy,
+			&i.RestaurantID,
+			&i.PerUserLimit,
+			&i.TotalLimit,
+			&i.FirstOrderOnly,
+			&i.IsPublic,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.IsActive,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Uses,
+			&i.DiscountGivenPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCustomerOrders = `-- name: ListCustomerOrders :many
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at FROM orders.orders
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code FROM orders.orders
 WHERE customer_id = $1
   AND ($2::timestamptz IS NULL OR placed_at < $2)
 ORDER BY placed_at DESC
@@ -454,6 +756,12 @@ func (q *Queries) ListCustomerOrders(ctx context.Context, arg ListCustomerOrders
 			&i.DeliveredAt,
 			&i.ClosedAt,
 			&i.UpdatedAt,
+			&i.SmallCartFeePaise,
+			&i.SurgeFeePaise,
+			&i.SurgeReason,
+			&i.FoodTaxPaise,
+			&i.RestaurantDiscountPaise,
+			&i.CouponCode,
 		); err != nil {
 			return nil, err
 		}
@@ -501,8 +809,111 @@ func (q *Queries) ListItemsForOrders(ctx context.Context, orderIds []uuid.UUID) 
 	return items, nil
 }
 
+const listLiveCoupons = `-- name: ListLiveCoupons :many
+SELECT id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at FROM orders.coupons
+WHERE is_active AND is_public
+  AND (starts_at IS NULL OR starts_at <= now())
+  AND (ends_at IS NULL OR ends_at > now())
+ORDER BY created_at DESC
+LIMIT 500
+`
+
+// Every live coupon, for the public offers list (restaurant badges).
+func (q *Queries) ListLiveCoupons(ctx context.Context) ([]OrdersCoupon, error) {
+	rows, err := q.db.Query(ctx, listLiveCoupons)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersCoupon{}
+	for rows.Next() {
+		var i OrdersCoupon
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Title,
+			&i.Description,
+			&i.Kind,
+			&i.Value,
+			&i.MaxDiscountPaise,
+			&i.MinOrderPaise,
+			&i.FundedBy,
+			&i.RestaurantID,
+			&i.PerUserLimit,
+			&i.TotalLimit,
+			&i.FirstOrderOnly,
+			&i.IsPublic,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.IsActive,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOfferableCoupons = `-- name: ListOfferableCoupons :many
+SELECT id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at FROM orders.coupons
+WHERE is_active AND is_public
+  AND (restaurant_id IS NULL OR restaurant_id = $1)
+  AND (starts_at IS NULL OR starts_at <= now())
+  AND (ends_at IS NULL OR ends_at > now())
+ORDER BY restaurant_id NULLS LAST, created_at DESC
+LIMIT 50
+`
+
+// Active coupons a cart at this restaurant could use, best known first.
+func (q *Queries) ListOfferableCoupons(ctx context.Context, restaurantID uuid.NullUUID) ([]OrdersCoupon, error) {
+	rows, err := q.db.Query(ctx, listOfferableCoupons, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersCoupon{}
+	for rows.Next() {
+		var i OrdersCoupon
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Title,
+			&i.Description,
+			&i.Kind,
+			&i.Value,
+			&i.MaxDiscountPaise,
+			&i.MinOrderPaise,
+			&i.FundedBy,
+			&i.RestaurantID,
+			&i.PerUserLimit,
+			&i.TotalLimit,
+			&i.FirstOrderOnly,
+			&i.IsPublic,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.IsActive,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRestaurantOpenOrders = `-- name: ListRestaurantOpenOrders :many
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at FROM orders.orders
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code FROM orders.orders
 WHERE restaurant_id = $1 AND status IN ('placed', 'accepted', 'ready')
 ORDER BY placed_at
 `
@@ -552,6 +963,12 @@ func (q *Queries) ListRestaurantOpenOrders(ctx context.Context, restaurantID uui
 			&i.DeliveredAt,
 			&i.ClosedAt,
 			&i.UpdatedAt,
+			&i.SmallCartFeePaise,
+			&i.SurgeFeePaise,
+			&i.SurgeReason,
+			&i.FoodTaxPaise,
+			&i.RestaurantDiscountPaise,
+			&i.CouponCode,
 		); err != nil {
 			return nil, err
 		}
@@ -564,7 +981,7 @@ func (q *Queries) ListRestaurantOpenOrders(ctx context.Context, restaurantID uui
 }
 
 const listRestaurantOrdersSince = `-- name: ListRestaurantOrdersSince :many
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at FROM orders.orders
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code FROM orders.orders
 WHERE restaurant_id = $1 AND placed_at >= $2
 ORDER BY placed_at DESC
 LIMIT $3
@@ -621,6 +1038,12 @@ func (q *Queries) ListRestaurantOrdersSince(ctx context.Context, arg ListRestaur
 			&i.DeliveredAt,
 			&i.ClosedAt,
 			&i.UpdatedAt,
+			&i.SmallCartFeePaise,
+			&i.SurgeFeePaise,
+			&i.SurgeReason,
+			&i.FoodTaxPaise,
+			&i.RestaurantDiscountPaise,
+			&i.CouponCode,
 		); err != nil {
 			return nil, err
 		}
@@ -633,7 +1056,7 @@ func (q *Queries) ListRestaurantOrdersSince(ctx context.Context, arg ListRestaur
 }
 
 const listRiderOpenOrders = `-- name: ListRiderOpenOrders :many
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at FROM orders.orders
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code FROM orders.orders
 WHERE rider_id = $1 AND status IN ('accepted', 'ready', 'picked_up')
 ORDER BY placed_at
 `
@@ -683,6 +1106,12 @@ func (q *Queries) ListRiderOpenOrders(ctx context.Context, riderID uuid.NullUUID
 			&i.DeliveredAt,
 			&i.ClosedAt,
 			&i.UpdatedAt,
+			&i.SmallCartFeePaise,
+			&i.SurgeFeePaise,
+			&i.SurgeReason,
+			&i.FoodTaxPaise,
+			&i.RestaurantDiscountPaise,
+			&i.CouponCode,
 		); err != nil {
 			return nil, err
 		}
@@ -727,6 +1156,38 @@ func (q *Queries) ListStatusEvents(ctx context.Context, orderID uuid.UUID) ([]Or
 	return items, nil
 }
 
+const lockCoupon = `-- name: LockCoupon :one
+SELECT id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at FROM orders.coupons WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockCoupon(ctx context.Context, id uuid.UUID) (OrdersCoupon, error) {
+	row := q.db.QueryRow(ctx, lockCoupon, id)
+	var i OrdersCoupon
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Title,
+		&i.Description,
+		&i.Kind,
+		&i.Value,
+		&i.MaxDiscountPaise,
+		&i.MinOrderPaise,
+		&i.FundedBy,
+		&i.RestaurantID,
+		&i.PerUserLimit,
+		&i.TotalLimit,
+		&i.FirstOrderOnly,
+		&i.IsPublic,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.IsActive,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const markOutboxPublished = `-- name: MarkOutboxPublished :exec
 UPDATE orders.outbox SET published_at = now() WHERE id = ANY($1::bigint[])
 `
@@ -751,6 +1212,82 @@ type PutSettingParams struct {
 func (q *Queries) PutSetting(ctx context.Context, arg PutSettingParams) error {
 	_, err := q.db.Exec(ctx, putSetting, arg.Key, arg.Value, arg.UpdatedBy)
 	return err
+}
+
+const updateCoupon = `-- name: UpdateCoupon :one
+UPDATE orders.coupons SET
+    title = $1, description = $2, kind = $3, value = $4,
+    max_discount_paise = $5, min_order_paise = $6,
+    funded_by = $7, restaurant_id = $8, per_user_limit = $9,
+    total_limit = $10, first_order_only = $11, is_public = $12,
+    starts_at = $13, ends_at = $14, is_active = $15, updated_at = now()
+WHERE id = $16
+RETURNING id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at
+`
+
+type UpdateCouponParams struct {
+	Title            string        `json:"title"`
+	Description      string        `json:"description"`
+	Kind             string        `json:"kind"`
+	Value            int64         `json:"value"`
+	MaxDiscountPaise int64         `json:"max_discount_paise"`
+	MinOrderPaise    int64         `json:"min_order_paise"`
+	FundedBy         string        `json:"funded_by"`
+	RestaurantID     uuid.NullUUID `json:"restaurant_id"`
+	PerUserLimit     int32         `json:"per_user_limit"`
+	TotalLimit       pgtype.Int4   `json:"total_limit"`
+	FirstOrderOnly   bool          `json:"first_order_only"`
+	IsPublic         bool          `json:"is_public"`
+	StartsAt         *time.Time    `json:"starts_at"`
+	EndsAt           *time.Time    `json:"ends_at"`
+	IsActive         bool          `json:"is_active"`
+	ID               uuid.UUID     `json:"id"`
+}
+
+// The code can't change once made: people may have it saved or printed.
+func (q *Queries) UpdateCoupon(ctx context.Context, arg UpdateCouponParams) (OrdersCoupon, error) {
+	row := q.db.QueryRow(ctx, updateCoupon,
+		arg.Title,
+		arg.Description,
+		arg.Kind,
+		arg.Value,
+		arg.MaxDiscountPaise,
+		arg.MinOrderPaise,
+		arg.FundedBy,
+		arg.RestaurantID,
+		arg.PerUserLimit,
+		arg.TotalLimit,
+		arg.FirstOrderOnly,
+		arg.IsPublic,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.IsActive,
+		arg.ID,
+	)
+	var i OrdersCoupon
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Title,
+		&i.Description,
+		&i.Kind,
+		&i.Value,
+		&i.MaxDiscountPaise,
+		&i.MinOrderPaise,
+		&i.FundedBy,
+		&i.RestaurantID,
+		&i.PerUserLimit,
+		&i.TotalLimit,
+		&i.FirstOrderOnly,
+		&i.IsPublic,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.IsActive,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const updateOrderStatus = `-- name: UpdateOrderStatus :exec

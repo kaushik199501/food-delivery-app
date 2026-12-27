@@ -6,6 +6,7 @@ import { Image, Pressable, StyleSheet, View } from "react-native";
 import { VegMark } from "@/components/food";
 import { T } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
+import { badgeFor, offerText, useOfferBadges } from "@/lib/offers";
 import { colors, fontFamily, fontSize, radius, space } from "@/lib/theme";
 
 export const isOpen = (r: RestaurantSummary) => r.is_accepting_orders && r.open_now;
@@ -41,6 +42,7 @@ export function RestaurantCard({ r }: { r: RestaurantSummary }) {
           <T variant="muted">{t("home.vegOnly")}</T>
         </View>
       ) : null}
+      <OfferLine id={r.id} />
       <ClosedNote r={r} />
     </Pressable>
   );
@@ -65,7 +67,44 @@ export function MiniCard({ r }: { r: RestaurantSummary }) {
           {t("restaurant.deliveryTime", { minutes: r.eta_minutes })}
         </T>
       </View>
+      <OfferLine id={r.id} ownOnly />
     </Pressable>
+  );
+}
+
+/** The restaurant's best offer, e.g. "🏷 20% off up to ₹120". */
+export function OfferLine({ id, ownOnly = false }: { id: string; ownOnly?: boolean }) {
+  const { t, locale } = useI18n();
+  const { data } = useOfferBadges();
+  const b = ownOnly ? data?.by_restaurant[id] : badgeFor(data, id);
+  if (!b) return null;
+  return (
+    <T style={styles.offer} numberOfLines={1}>
+      🏷 {offerText(t, locale, b)}
+    </T>
+  );
+}
+
+/** Offers on a restaurant's page: its own first, then ones good everywhere. */
+export function OfferStrip({ id }: { id: string }) {
+  const { t, locale } = useI18n();
+  const { data } = useOfferBadges();
+  if (!data) return null;
+  const own = data.by_restaurant[id];
+  const list = own ? [own, ...data.everywhere] : data.everywhere;
+  if (!list.length) return null;
+  return (
+    <View style={styles.strip} accessibilityRole="summary">
+      {list.slice(0, 4).map((b) => (
+        <View key={b.code} style={styles.stripItem}>
+          <T style={[styles.offer, { fontFamily: fontFamily(locale, "semibold") }]}>🏷 {offerText(t, locale, b)}</T>
+          <T variant="muted" style={styles.small}>
+            {b.code}
+            {b.min_order_paise ? ` · ${t("offer.minOrder", { amount: formatMoney(locale, b.min_order_paise) })}` : ""}
+          </T>
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -100,4 +139,7 @@ const styles = StyleSheet.create({
   miniPh: { alignItems: "center", justifyContent: "center", backgroundColor: "#FDECEE" },
   miniInitial: { fontSize: 36, color: colors.brand },
   small: { fontSize: 13 },
+  offer: { color: colors.brandDark, fontSize: 13 },
+  strip: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, marginTop: space.xs },
+  stripItem: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: space.sm, paddingVertical: space.xs },
 });

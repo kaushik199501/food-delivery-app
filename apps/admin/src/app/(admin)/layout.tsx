@@ -12,6 +12,7 @@ const NAV = [
   { href: "/applications", label: "Sign-ups" },
   { href: "/zones", label: "Delivery zones" },
   { href: "/banners", label: "Home banners" },
+  { href: "/coupons", label: "Coupons" },
   { href: "/riders", label: "Riders" },
   { href: "/users", label: "All users" },
   { href: "/settings", label: "Settings" },

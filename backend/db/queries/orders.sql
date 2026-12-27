@@ -2,11 +2,13 @@
 INSERT INTO orders.orders (
     code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng,
     items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise,
+    small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code,
     payment_method, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m,
     delivery_otp, pickup_otp, idempotency_key
 ) VALUES (
     @code, @customer_id, @restaurant_id, @restaurant_name, @restaurant_lat, @restaurant_lng,
     @items_total_paise, @delivery_fee_paise, @platform_fee_paise, @tax_paise, @tip_paise, @discount_paise, @total_paise,
+    @small_cart_fee_paise, @surge_fee_paise, @surge_reason, @food_tax_paise, @restaurant_discount_paise, @coupon_code,
     @payment_method, @delivery_address, @delivery_lat, @delivery_lng, @delivery_note, @distance_m,
     @delivery_otp, @pickup_otp, @idempotency_key
 )
@@ -108,3 +110,83 @@ SELECT value FROM orders.settings WHERE key = @key;
 INSERT INTO orders.settings (key, value, updated_by, updated_at)
 VALUES (@key, @value, @updated_by, now())
 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now();
+
+-- ---------- coupons (#21) ----------
+
+-- name: GetCouponByCode :one
+SELECT * FROM orders.coupons WHERE code = @code;
+
+-- name: LockCoupon :one
+SELECT * FROM orders.coupons WHERE id = @id FOR UPDATE;
+
+-- name: ListOfferableCoupons :many
+-- Active coupons a cart at this restaurant could use, best known first.
+SELECT * FROM orders.coupons
+WHERE is_active AND is_public
+  AND (restaurant_id IS NULL OR restaurant_id = @restaurant_id)
+  AND (starts_at IS NULL OR starts_at <= now())
+  AND (ends_at IS NULL OR ends_at > now())
+ORDER BY restaurant_id NULLS LAST, created_at DESC
+LIMIT 50;
+
+-- name: ListLiveCoupons :many
+-- Every live coupon, for the public offers list (restaurant badges).
+SELECT * FROM orders.coupons
+WHERE is_active AND is_public
+  AND (starts_at IS NULL OR starts_at <= now())
+  AND (ends_at IS NULL OR ends_at > now())
+ORDER BY created_at DESC
+LIMIT 500;
+
+-- name: CouponUses :many
+-- Live uses (cancelled and rejected orders don't count) of the given coupons,
+-- in total and by this customer. One query for the whole offers list.
+SELECT r.coupon_id,
+       count(*)::int AS total,
+       (count(*) FILTER (WHERE r.customer_id = @customer_id))::int AS mine
+FROM orders.coupon_redemptions r
+JOIN orders.orders o ON o.id = r.order_id
+WHERE r.coupon_id = ANY(@coupon_ids::uuid[])
+  AND o.status NOT IN ('cancelled', 'rejected')
+GROUP BY r.coupon_id;
+
+-- name: CountLiveOrders :one
+-- Orders that weren't cancelled or rejected: 0 means a first order.
+SELECT count(*)::int FROM orders.orders
+WHERE customer_id = @customer_id AND status NOT IN ('cancelled', 'rejected');
+
+-- name: InsertRedemption :exec
+INSERT INTO orders.coupon_redemptions (order_id, coupon_id, customer_id, discount_paise)
+VALUES (@order_id, @coupon_id, @customer_id, @discount_paise);
+
+-- name: ListCoupons :many
+-- Admin list with use counts, newest first.
+SELECT c.*,
+       (SELECT count(*) FROM orders.coupon_redemptions r JOIN orders.orders o ON o.id = r.order_id
+        WHERE r.coupon_id = c.id AND o.status NOT IN ('cancelled', 'rejected'))::int AS uses,
+       (SELECT coalesce(sum(r.discount_paise), 0) FROM orders.coupon_redemptions r JOIN orders.orders o ON o.id = r.order_id
+        WHERE r.coupon_id = c.id AND o.status NOT IN ('cancelled', 'rejected'))::bigint AS discount_given_paise
+FROM orders.coupons c
+ORDER BY c.created_at DESC
+LIMIT 500;
+
+-- name: CreateCoupon :one
+INSERT INTO orders.coupons (
+    code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id,
+    per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by
+) VALUES (
+    @code, @title, @description, @kind, @value, @max_discount_paise, @min_order_paise, @funded_by, @restaurant_id,
+    @per_user_limit, @total_limit, @first_order_only, @is_public, @starts_at, @ends_at, @is_active, @created_by
+)
+RETURNING *;
+
+-- name: UpdateCoupon :one
+-- The code can't change once made: people may have it saved or printed.
+UPDATE orders.coupons SET
+    title = @title, description = @description, kind = @kind, value = @value,
+    max_discount_paise = @max_discount_paise, min_order_paise = @min_order_paise,
+    funded_by = @funded_by, restaurant_id = @restaurant_id, per_user_limit = @per_user_limit,
+    total_limit = @total_limit, first_order_only = @first_order_only, is_public = @is_public,
+    starts_at = @starts_at, ends_at = @ends_at, is_active = @is_active, updated_at = now()
+WHERE id = @id
+RETURNING *;

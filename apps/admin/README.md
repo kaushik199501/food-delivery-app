@@ -42,8 +42,12 @@ Only accounts with the admin role get in.
 - **Home banners**: what customers see at the top of the app. Add one with a title, subtitle and what
   a tap opens (a restaurant, a collection, a cuisine or a search), optional start and end dates, then a
   picture. Switch on/off and reorder with one click (instant, undone if the server refuses).
+- **Coupons**: every coupon with what it gives, where, who pays (platform or the restaurant), limits,
+  uses and total given. Add or edit with field-level errors; switch on/off with one click (instant,
+  undone if refused). Codes can't change once made; private coupons work only when typed.
 - **Settings**: customer fees (base delivery fee and distance, per-km fee, cap, platform fee, farthest
-  delivery) and rider offers and pay (time to accept, riders per round, base and per-km pay, min/max).
+  delivery, small-cart limit and fee), a **Surge fee** switch with its amount and the reason customers
+  see (rain, high demand, late night), and rider offers and pay (time to accept, riders per round, base and per-km pay, min/max).
   Values are typed in rupees and saved in paise. Services pick up a change within 30 seconds.
   Taxes are fixed by law and not editable.
 

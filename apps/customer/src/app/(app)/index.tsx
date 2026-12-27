@@ -12,6 +12,7 @@ import { Button, Screen, T } from "@/components/ui";
 import { labelOf, useDeliveryPlace } from "@/lib/addresses";
 import { activeCount, bannerAction, filterQuery, type ListFilters, NO_FILTERS, SORTS } from "@/lib/discovery";
 import { useI18n } from "@/lib/i18n";
+import { hasOwnOffer, useOfferBadges } from "@/lib/offers";
 import { api } from "@/lib/session";
 import { colors, fontFamily, fontSize, radius, space, touch } from "@/lib/theme";
 
@@ -40,7 +41,7 @@ export default function Home() {
   });
 
   const list = useQuery({
-    queryKey: ["restaurants", ...at, filters],
+    queryKey: ["restaurants", ...at, filterQuery(filters)],
     queryFn: async () => {
       const { data, error } = await api.catalog.GET("/v1/restaurants", {
         params: { query: { lat: spot.lat, lng: spot.lng, ...filterQuery(filters) } },
@@ -52,7 +53,10 @@ export default function Home() {
     placeholderData: (prev) => prev, // keep the old list while a filter changes
   });
 
+  const badges = useOfferBadges();
   const zone = list.data?.zone ?? feed.data?.zone;
+  // The server's filters run there; "Offers" is checked here against the offer list.
+  const shown = filters.offers ? (list.data?.restaurants ?? []).filter((r) => hasOwnOffer(badges.data, r.id)) : (list.data?.restaurants ?? []);
   const filtering = activeCount(filters) > 0;
   const set = (patch: Partial<ListFilters>) => setFilters((f) => ({ ...f, ...patch }));
 
@@ -141,6 +145,9 @@ export default function Home() {
         <Chip label={t("filter.fast")} on={filters.fast} onPress={() => set({ fast: !filters.fast })} />
         <Chip label={t("home.vegOnly")} on={filters.veg} veg onPress={() => set({ veg: !filters.veg })} />
         <Chip label={t("filter.budget")} on={filters.budget} onPress={() => set({ budget: !filters.budget })} />
+        {badges.data && Object.keys(badges.data.by_restaurant).length ? (
+          <Chip label={`🏷 ${t("offer.filter")}`} on={filters.offers} onPress={() => set({ offers: !filters.offers })} />
+        ) : null}
         {filtering ? <Chip label={t("filter.clear", { count: activeCount(filters) })} onPress={() => setFilters(NO_FILTERS)} /> : null}
       </ScrollView>
     </>
@@ -191,7 +198,7 @@ export default function Home() {
         </View>
       ) : (
         <FlatList
-          data={list.data?.restaurants ?? []}
+          data={shown}
           keyExtractor={(r) => r.id}
           renderItem={({ item }) => <RestaurantCard r={item} />}
           ItemSeparatorComponent={() => <View style={styles.sep} />}
@@ -208,6 +215,7 @@ export default function Home() {
               onRefresh={() => {
                 void list.refetch();
                 void feed.refetch();
+                void badges.refetch();
               }}
             />
           }

@@ -263,3 +263,40 @@ func TestBadEventsAreParkedNotRetried(t *testing.T) {
 	}
 	trial(t, s)
 }
+
+// #21: a restaurant-funded ₹100 off the food plus platform-funded free
+// delivery, with surge and small-cart fees on the bill.
+func TestCouponAndExtraFees(t *testing.T) {
+	s, trips, _ := setup(t)
+	ctx := context.Background()
+	e := order("online", trips.rider)
+	e.Status = "delivered"
+	e.SurgeFeePaise, e.SmallCartFeePaise = 2000, 1500
+	e.DiscountPaise, e.RestaurantDiscountPaise = 12500, 10000 // ₹100 food off (restaurant) + ₹25 free delivery (platform)
+	e.TotalPaise = 52000 + 2500 + 500 + 2000 + 1500 + 3140 + 2000 - 12500
+	if err := s.HandleOrderEvent(ctx, e); err != nil {
+		t.Fatal(err)
+	}
+	// The restaurant sold for 420: commission 84, GST on it 15.12, it gets 320.88.
+	want := map[string]int64{
+		accRestaurant(e.RestaurantID).Code: 32088,
+		accCommission.Code:                 8400,
+		accGST.Code:                        3140 + 1512,
+		accDeliveryFees.Code:               2500 + 2000,
+		accPlatformFees.Code:               500 + 1500,
+		accDiscounts.Code:                  2500,
+	}
+	for code, w := range want {
+		if got := balance(t, s, code); got != w {
+			t.Errorf("%s = %d, want %d", code, got, w)
+		}
+	}
+	trial(t, s)
+
+	bad := order("online", trips.rider)
+	bad.Status = "delivered"
+	bad.RestaurantDiscountPaise = 100 // more than the discount
+	if err := s.HandleOrderEvent(ctx, bad); !errors.Is(err, ErrBadEvent) {
+		t.Fatalf("want ErrBadEvent, got %v", err)
+	}
+}

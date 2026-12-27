@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, View } from "react-native";
 
+import { BillDetails } from "@/components/BillDetails";
 import { VegMark } from "@/components/food";
 import { RiderTracker } from "@/components/tracker";
 import { Button, Screen, T } from "@/components/ui";
@@ -188,10 +189,7 @@ export default function OrderScreen() {
             </View>
           ))}
           <View style={styles.divider} />
-          <View style={styles.line}>
-            <T style={[styles.flex, semibold]}>{t("cart.toPay")}</T>
-            <T style={semibold}>{formatMoney(locale, o.bill.total_paise)}</T>
-          </View>
+          <BillDetails bill={o.bill} />
           <T variant="muted">
             {o.payment_method === "cod" && o.payment_status === "pending"
               ? t("order.paidCash", { amount: formatMoney(locale, o.bill.total_paise) })

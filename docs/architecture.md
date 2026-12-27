@@ -148,6 +148,34 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
 - Cuisines are stored lower case (sign-up form lowercases them; migration 000011 fixed old rows).
 - Recent searches stay on the phone (SecureStore), never on the server.
 
+### Cart pricing and coupons (#21)
+
+- **Bill** (`orders.Pricing.Compute`): items + delivery (distance, capped) + platform fee +
+  small-cart fee (food under `small_cart_below_paise`; the bill says how much more food drops it) +
+  surge fee (an admin switch with a reason: rain, demand, late night) + GST + tip − discount.
+  GST is 5% on food after any food discount and 18% on what is actually charged in fees, so a
+  free-delivery coupon also takes the GST on delivery off. All fee rules are admin settings
+  (`orders.settings` "pricing"); a PUT merges into what is saved, so the surge panel can save just
+  its three fields.
+- **Coupons** (`orders.coupons`, `internal/orders/coupons.go`): percent (with an optional cap),
+  flat, or free delivery; paid by the platform or by one restaurant; minimum food total; uses per
+  customer and in all; first order only; optional dates; public (listed in the cart) or private
+  (works only when typed). Codes are upper case and never change once made.
+- A coupon that doesn't apply never fails a quote: the bill is priced without it and `coupon`
+  says why (`not_found`, `expired`, `other_restaurant`, `min_order` with the gap, `used_up`,
+  `sold_out`, `first_order`). The quote also lists the public offers for this cart, usable ones by
+  saving and then the ones a little more food unlocks, in one query for all their use counts.
+- Placing re-checks the coupon inside the order transaction with the coupon row locked
+  (`SELECT … FOR UPDATE`), so two orders can't both take the last use, and writes
+  `orders.coupon_redemptions`. Uses count only orders that weren't cancelled or rejected, so a
+  cancelled order gives the use back without deleting anything.
+- The order stores the split (`restaurant_discount_paise` = the part the restaurant pays) and the
+  ledger books it: the restaurant's share and the commission are worked out on food minus the
+  restaurant-funded discount, and only the platform's part goes to the discounts expense account.
+- `GET /v1/offers` (customer token) gives every live public offer for restaurant cards (best one
+  per restaurant plus the ones good everywhere), cached a minute in the service and dropped on
+  every admin edit. The app's **Offers** chip filters the loaded list on the phone with it.
+
 ### Running it all (#14)
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`
@@ -219,7 +247,8 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
 - The app sends item IDs and quantities only. The order service asks catalog for live
   prices over `POST /internal/v1/price-check` and prices the cart itself (`orders.Pricing`:
   delivery fee by distance with a cap, platform fee, 5% GST on food under section 9(5),
-  18% on fees, tip). Fees move to admin settings in #21.
+  18% on fees, tip, small-cart and surge fees, coupons). Fee rules are admin settings; see
+  "Cart pricing and coupons (#21)" above.
 - Placing is idempotent: the app sends an `idempotency_key`; a retry returns the same order.
 - Status flow and who may move it are one table in `internal/orders/states.go`
   (placed, accepted, ready, picked_up, delivered; exits rejected and cancelled). Customers can
@@ -293,7 +322,7 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   | Event | Entry | Postings |
   |---|---|---|
   | `placed`, online and paid | `payment_captured` | Dr gateway, Cr customer prepaid (total) |
-  | `delivered` | `order_delivered` | Dr customer prepaid (online) or rider cash (COD) for the total, Dr discounts; Cr restaurant payable (items minus commission and its GST), commission, GST collected (order GST + GST on commission), delivery fees, platform fees, rider payable (tip) |
+  | `delivered` | `order_delivered` | Dr customer prepaid (online) or rider cash (COD) for the total, Dr discounts (the platform-funded part); Cr restaurant payable (food less the restaurant-funded discount, minus commission and its GST), commission, GST collected (order GST + GST on commission), delivery fees (+ surge), platform fees (+ small-cart fee), rider payable (tip) |
   | `delivered` | `rider_payout` | Dr rider payouts, Cr rider payable (trip pay from dispatch's internal `GET /internal/v1/trips/{id}`) |
   | `cancelled`/`rejected`, refunded | `refund` | Dr customer prepaid, Cr gateway |
 

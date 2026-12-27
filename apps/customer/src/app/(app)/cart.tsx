@@ -6,13 +6,16 @@ import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
+import { BillDetails } from "@/components/BillDetails";
 import { QtyStepper, VegMark } from "@/components/food";
+import { OffersSheet } from "@/components/OffersSheet";
 import { Button, Field, Screen, T } from "@/components/ui";
 import type { MessageKey } from "@fd/i18n";
 import { cartRules, useCart } from "@/lib/cart";
 import { errorKey } from "@/lib/errors";
 import { useI18n } from "@/lib/i18n";
 import { checkAddress, labelOf, useDeliveryPlace } from "@/lib/addresses";
+import { problemKey } from "@/lib/offers";
 import { api } from "@/lib/session";
 import { colors, fontFamily, radius, space } from "@/lib/theme";
 
@@ -27,6 +30,8 @@ export default function CartScreen() {
   const [note, setNote] = useState("");
   const [tip, setTip] = useState(0);
   const [payment, setPayment] = useState<"cod" | "online">("cod");
+  const [coupon, setCoupon] = useState("");
+  const [offersOpen, setOffersOpen] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // One key per checkout attempt: a retry after a network blip can't create a second order.
@@ -38,10 +43,11 @@ export default function CartScreen() {
     lines,
     address: { text: saved?.text ?? place.label ?? "-", lat: place.lat, lng: place.lng },
     tip_paise: tip,
+    ...(coupon ? { coupon_code: coupon } : {}),
   };
 
   const quote = useQuery({
-    queryKey: ["quote", body.restaurant_id, JSON.stringify(lines), place.lat, place.lng, tip],
+    queryKey: ["quote", body.restaurant_id, JSON.stringify(lines), place.lat, place.lng, tip, coupon],
     queryFn: async (): Promise<Quote> => {
       const { data, error: e } = await api.orders.POST("/v1/orders/quote", { body });
       if (e) throw Object.assign(new Error(e.error.message), { body: e });
@@ -84,9 +90,11 @@ export default function CartScreen() {
       });
       if (data) {
         cart.clear();
+        setCoupon("");
         router.replace({ pathname: "/order/[id]", params: { id: data.id } });
       } else {
         setError(t(errorKey(e)));
+        if (e?.error.code === "coupon_invalid") void quote.refetch(); // show why on the bill
       }
     } catch {
       setError(t("common.offline"));
@@ -96,6 +104,10 @@ export default function CartScreen() {
   }
 
   const bill = quote.data?.bill;
+  const applied = quote.data?.coupon?.applied ? quote.data.coupon : undefined;
+  const problem = quote.data?.coupon && !quote.data.coupon.applied ? quote.data.coupon : undefined;
+  const best = quote.data?.offers.find((o) => o.usable);
+  const offerCount = quote.data?.offers.length ?? 0;
   const quoteErr = quote.error as (Error & { body?: { error?: { code?: string } } }) | null;
 
   return (
@@ -164,17 +176,40 @@ export default function CartScreen() {
         </View>
 
         <View style={styles.box}>
+          <T style={{ fontFamily: fontFamily(locale, "semibold") }}>{t("offer.title")}</T>
+          {applied ? (
+            <View style={styles.line}>
+              <View style={styles.flex}>
+                <T style={styles.good}>✓ {t("offer.applied", { code: applied.code })}</T>
+                {bill?.discount_paise ? <T variant="muted">{t("offer.youSave", { amount: formatMoney(locale, bill.discount_paise) })}</T> : null}
+              </View>
+              <Button kind="link" title={t("offer.remove")} onPress={() => setCoupon("")} />
+            </View>
+          ) : best ? (
+            <View style={styles.line}>
+              <T style={styles.flex}>{t("offer.best", { amount: formatMoney(locale, best.savings_paise), code: best.code })}</T>
+              <Button kind="link" title={t("offer.apply")} onPress={() => setCoupon(best.code)} />
+            </View>
+          ) : null}
+          {problem ? (
+            <View style={styles.line}>
+              <T style={[styles.flex, styles.warn]} accessibilityLiveRegion="polite">
+                {problem.code}: {t(problemKey(problem.problem), { amount: formatMoney(locale, problem.gap_paise ?? 0) })}
+              </T>
+              <Button kind="link" title={t("offer.remove")} onPress={() => setCoupon("")} />
+            </View>
+          ) : null}
+          <Button
+            kind="link"
+            title={offerCount ? `${t("offer.seeAll")} (${offerCount})` : t("offer.haveCode")}
+            onPress={() => setOffersOpen(true)}
+          />
+        </View>
+
+        <View style={styles.box}>
           <T style={{ fontFamily: fontFamily(locale, "semibold") }}>{t("order.bill")}</T>
           {bill ? (
-            <>
-              <BillRow label={t("cart.itemTotal")} paise={bill.items_total_paise} />
-              <BillRow label={t("cart.deliveryFee")} paise={bill.delivery_fee_paise} />
-              <BillRow label={t("cart.platformFee")} paise={bill.platform_fee_paise} />
-              <BillRow label={t("cart.taxes")} paise={bill.tax_paise} />
-              {bill.tip_paise ? <BillRow label={t("cart.tip")} paise={bill.tip_paise} /> : null}
-              <View style={styles.divider} />
-              <BillRow label={t("cart.toPay")} paise={bill.total_paise} strong />
-            </>
+            <BillDetails bill={bill} hints />
           ) : quoteErr ? (
             <T variant="error">
               {t(errorKey(quoteErr.body))}
@@ -189,6 +224,7 @@ export default function CartScreen() {
           </T>
         ) : null}
       </ScrollView>
+      <OffersSheet visible={offersOpen} offers={quote.data?.offers ?? []} onApply={setCoupon} onClose={() => setOffersOpen(false)} />
       <View style={styles.footer}>
         <Button
           title={bill ? `${t("cart.placeOrder")} · ${formatMoney(locale, bill.total_paise)}` : t("cart.placeOrder")}
@@ -214,17 +250,6 @@ function Choice({ on, label, onPress }: { on: boolean; label: string; onPress: (
   );
 }
 
-function BillRow({ label, paise, strong }: { label: string; paise: number; strong?: boolean }) {
-  const { locale } = useI18n();
-  const f = strong ? { fontFamily: fontFamily(locale, "semibold") } : undefined;
-  return (
-    <View style={styles.billRow}>
-      <T style={f}>{label}</T>
-      <T style={f}>{formatMoney(locale, paise)}</T>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: space.sm },
@@ -243,8 +268,7 @@ const styles = StyleSheet.create({
   },
   choiceOn: { borderColor: colors.brand, backgroundColor: "#FDECEE" },
   choiceTextOn: { color: colors.brandDark },
-  billRow: { flexDirection: "row", justifyContent: "space-between" },
-  divider: { height: 1, backgroundColor: colors.border },
+  good: { color: colors.success },
   footer: { paddingVertical: space.sm },
   warn: { color: "#8A5A00" },
 });

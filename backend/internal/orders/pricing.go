@@ -11,17 +11,25 @@ import (
 // settings (key "pricing" in orders.settings); the rest are fixed by law or
 // by the app. Per-zone pricing comes with #17/#21.
 type Pricing struct {
-	BaseDeliveryPaise  int64   `json:"base_delivery_paise"`     // covers the first BaseDistanceKm
-	BaseDistanceKm     float64 `json:"base_distance_km"`        //
-	PerKmPaise         int64   `json:"per_km_paise"`            // after the base distance
-	MaxDeliveryPaise   int64   `json:"max_delivery_paise"`      // cap on the delivery fee
-	PlatformFeePaise   int64   `json:"platform_fee_paise"`      // flat, per order
-	MaxDistanceM       int     `json:"max_delivery_distance_m"` // beyond this we don't deliver, even inside a zone
-	FoodGSTBasisPoints int64   `json:"-"`                       // 5% on food, collected by the platform under GST section 9(5)
-	FeesGSTBasisPoints int64   `json:"-"`                       // 18% on delivery and platform fees
-	MaxTipPaise        int64   `json:"-"`
-	MaxItemsPerOrder   int     `json:"-"`
-	MaxQuantityPerItem int     `json:"-"`
+	BaseDeliveryPaise int64   `json:"base_delivery_paise"`     // covers the first BaseDistanceKm
+	BaseDistanceKm    float64 `json:"base_distance_km"`        //
+	PerKmPaise        int64   `json:"per_km_paise"`            // after the base distance
+	MaxDeliveryPaise  int64   `json:"max_delivery_paise"`      // cap on the delivery fee
+	PlatformFeePaise  int64   `json:"platform_fee_paise"`      // flat, per order
+	MaxDistanceM      int     `json:"max_delivery_distance_m"` // beyond this we don't deliver, even inside a zone
+	// Small-cart fee: charged when the item total is below SmallCartBelowPaise.
+	SmallCartBelowPaise int64 `json:"small_cart_below_paise"`
+	SmallCartFeePaise   int64 `json:"small_cart_fee_paise"`
+	// Surge: an extra delivery charge an admin switches on in rain or rush
+	// hours. SurgeReason is a code the apps translate: rain, demand, late_night.
+	SurgeOn            bool   `json:"surge_on"`
+	SurgeFeePaise      int64  `json:"surge_fee_paise"`
+	SurgeReason        string `json:"surge_reason"`
+	FoodGSTBasisPoints int64  `json:"-"` // 5% on food, collected by the platform under GST section 9(5)
+	FeesGSTBasisPoints int64  `json:"-"` // 18% on delivery and platform fees
+	MaxTipPaise        int64  `json:"-"`
+	MaxItemsPerOrder   int    `json:"-"`
+	MaxQuantityPerItem int    `json:"-"`
 }
 
 // Validate keeps admin edits within sane bounds.
@@ -39,37 +47,64 @@ func (p Pricing) Validate() error {
 		return errors.New("platform fee must be between ₹0 and ₹100")
 	case p.MaxDistanceM < 1000 || p.MaxDistanceM > 30000:
 		return errors.New("delivery distance must be between 1 and 30 km")
+	case p.SmallCartBelowPaise < 0 || p.SmallCartBelowPaise > 50000:
+		return errors.New("small-cart limit must be between ₹0 and ₹500")
+	case p.SmallCartFeePaise < 0 || p.SmallCartFeePaise > 5000:
+		return errors.New("small-cart fee must be between ₹0 and ₹50")
+	case p.SurgeFeePaise < 0 || p.SurgeFeePaise > 10000:
+		return errors.New("surge fee must be between ₹0 and ₹100")
+	case p.SurgeOn && !SurgeReasons[p.SurgeReason]:
+		return errors.New("pick why the surge fee is on: rain, demand or late_night")
 	}
 	return nil
 }
 
+// SurgeReasons are the reasons the customer can be shown for a surge fee.
+var SurgeReasons = map[string]bool{"rain": true, "demand": true, "late_night": true}
+
 // DefaultPricing is the launch default.
 func DefaultPricing() Pricing {
 	return Pricing{
-		BaseDeliveryPaise:  2500,
-		BaseDistanceKm:     3,
-		PerKmPaise:         800,
-		MaxDeliveryPaise:   8000,
-		PlatformFeePaise:   500,
-		FoodGSTBasisPoints: 500,
-		FeesGSTBasisPoints: 1800,
-		MaxDistanceM:       10000,
-		MaxTipPaise:        50000,
-		MaxItemsPerOrder:   30,
-		MaxQuantityPerItem: 20,
+		BaseDeliveryPaise:   2500,
+		BaseDistanceKm:      3,
+		PerKmPaise:          800,
+		MaxDeliveryPaise:    8000,
+		PlatformFeePaise:    500,
+		FoodGSTBasisPoints:  500,
+		FeesGSTBasisPoints:  1800,
+		MaxDistanceM:        10000,
+		SmallCartBelowPaise: 14900,
+		SmallCartFeePaise:   1500,
+		SurgeFeePaise:       2000,
+		SurgeReason:         "rain",
+		MaxTipPaise:         50000,
+		MaxItemsPerOrder:    30,
+		MaxQuantityPerItem:  20,
 	}
 }
 
 // Bill is the price breakdown shown before and after placing an order.
+//
+// total = items + delivery + platform + small cart + surge + tax + tip - discount.
+// Tax is food GST (on items after a food discount) plus GST on fees.
 type Bill struct {
-	ItemsTotalPaise  int64 `json:"items_total_paise"`
-	DeliveryFeePaise int64 `json:"delivery_fee_paise"`
-	PlatformFeePaise int64 `json:"platform_fee_paise"`
-	TaxPaise         int64 `json:"tax_paise"`
-	TipPaise         int64 `json:"tip_paise"`
-	DiscountPaise    int64 `json:"discount_paise"`
-	TotalPaise       int64 `json:"total_paise"`
-	DistanceM        int   `json:"distance_m"`
+	ItemsTotalPaise   int64 `json:"items_total_paise"`
+	DeliveryFeePaise  int64 `json:"delivery_fee_paise"`
+	PlatformFeePaise  int64 `json:"platform_fee_paise"`
+	SmallCartFeePaise int64 `json:"small_cart_fee_paise"`
+	// How much more food would drop the small-cart fee (0 when there is none).
+	SmallCartGapPaise int64  `json:"small_cart_gap_paise"`
+	SurgeFeePaise     int64  `json:"surge_fee_paise"`
+	SurgeReason       string `json:"surge_reason,omitempty"`
+	TaxPaise          int64  `json:"tax_paise"`
+	FoodTaxPaise      int64  `json:"food_tax_paise"`
+	TipPaise          int64  `json:"tip_paise"`
+	DiscountPaise     int64  `json:"discount_paise"`
+	// The part of the discount the restaurant pays for.
+	RestaurantDiscountPaise int64  `json:"restaurant_discount_paise"`
+	CouponCode              string `json:"coupon_code,omitempty"`
+	TotalPaise              int64  `json:"total_paise"`
+	DistanceM               int    `json:"distance_m"`
 }
 
 // ErrTooFar is returned when the address is outside the delivery radius.
@@ -81,8 +116,17 @@ type Line struct {
 	Quantity       int
 }
 
+// Discount is a coupon already checked against the cart (see coupons.go).
+type Discount struct {
+	Code       string
+	Kind       string // percent, flat, free_delivery
+	Value      int64  // basis points for percent, paise for flat
+	MaxPaise   int64  // cap; 0 = none
+	Restaurant bool   // the restaurant pays for it
+}
+
 // Compute prices a cart. All arithmetic is in integer paise.
-func (p Pricing) Compute(lines []Line, distanceM int, tipPaise int64) (Bill, error) {
+func (p Pricing) Compute(lines []Line, distanceM int, tipPaise int64, d *Discount) (Bill, error) {
 	if distanceM > p.MaxDistanceM {
 		return Bill{}, ErrTooFar
 	}
@@ -95,17 +139,45 @@ func (p Pricing) Compute(lines []Line, distanceM int, tipPaise int64) (Bill, err
 		delivery += int64(math.Ceil(km-p.BaseDistanceKm)) * p.PerKmPaise
 	}
 	delivery = min(delivery, p.MaxDeliveryPaise)
-
-	tax := pct(items, p.FoodGSTBasisPoints) + pct(delivery+p.PlatformFeePaise, p.FeesGSTBasisPoints)
 	b := Bill{
 		ItemsTotalPaise:  items,
 		DeliveryFeePaise: delivery,
 		PlatformFeePaise: p.PlatformFeePaise,
-		TaxPaise:         tax,
 		TipPaise:         tipPaise,
 		DistanceM:        distanceM,
 	}
-	b.TotalPaise = items + delivery + p.PlatformFeePaise + tax + tipPaise - b.DiscountPaise
+	if items < p.SmallCartBelowPaise && p.SmallCartFeePaise > 0 {
+		b.SmallCartFeePaise = p.SmallCartFeePaise
+		b.SmallCartGapPaise = p.SmallCartBelowPaise - items
+	}
+	if p.SurgeOn && p.SurgeFeePaise > 0 {
+		b.SurgeFeePaise, b.SurgeReason = p.SurgeFeePaise, p.SurgeReason
+	}
+
+	var foodOff, deliveryOff int64
+	if d != nil {
+		switch d.Kind {
+		case "percent":
+			foodOff = pct(items, d.Value)
+		case "flat":
+			foodOff = d.Value
+		case "free_delivery":
+			deliveryOff = delivery
+		}
+		if d.MaxPaise > 0 {
+			foodOff = min(foodOff, d.MaxPaise)
+		}
+		foodOff = min(foodOff, items)
+		b.DiscountPaise = foodOff + deliveryOff
+		b.CouponCode = d.Code
+		if d.Restaurant {
+			b.RestaurantDiscountPaise = foodOff
+		}
+	}
+	// GST is on what is actually charged, so it follows the discount.
+	b.FoodTaxPaise = pct(items-foodOff, p.FoodGSTBasisPoints)
+	b.TaxPaise = b.FoodTaxPaise + pct(delivery-deliveryOff+p.PlatformFeePaise+b.SmallCartFeePaise+b.SurgeFeePaise, p.FeesGSTBasisPoints)
+	b.TotalPaise = items + delivery + p.PlatformFeePaise + b.SmallCartFeePaise + b.SurgeFeePaise + b.TaxPaise + tipPaise - b.DiscountPaise
 	return b, nil
 }
 

@@ -8,11 +8,13 @@ export type ListFilters = {
   fast: boolean;
   veg: boolean;
   budget: boolean;
+  /** Only restaurants with an offer of their own. Applied on the phone. */
+  offers: boolean;
   cuisine?: string;
   collection?: CollectionKey;
 };
 
-export const NO_FILTERS: ListFilters = { sort: "relevance", rating4: false, fast: false, veg: false, budget: false };
+export const NO_FILTERS: ListFilters = { sort: "relevance", rating4: false, fast: false, veg: false, budget: false, offers: false };
 
 export const SORTS: ListFilters["sort"][] = ["relevance", "distance", "rating", "eta", "cost_low", "cost_high"];
 
@@ -31,7 +33,7 @@ export function filterQuery(f: ListFilters) {
 
 /** How many filters are on (for "Clear (3)"). */
 export function activeCount(f: ListFilters): number {
-  return [f.sort !== "relevance", f.rating4, f.fast, f.veg, f.budget, !!f.cuisine, !!f.collection].filter(Boolean).length;
+  return [f.sort !== "relevance", f.rating4, f.fast, f.veg, f.budget, f.offers, !!f.cuisine, !!f.collection].filter(Boolean).length;
 }
 
 /** What tapping a banner does. */

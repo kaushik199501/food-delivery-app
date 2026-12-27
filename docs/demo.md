@@ -112,6 +112,15 @@ the rider app on another. Admin on a second browser tab.
     dishes come up grouped by restaurant, and tapping one opens the menu at that dish. Your recent
     searches are listed next time. In admin **Home banners** add a banner that opens Thakurbari
     Kitchen with a picture: it shows in the app within a minute.
+14. **Offers and the bill.** Restaurant cards show their best offer (🏷), and the **Offers** chip
+    lists only restaurants with their own. In Thakurbari Kitchen add one plate (under ₹149): the
+    bill shows a small-cart fee with "add ₹… more to skip this fee". Add more food; the cart says
+    "Save ₹… with THAKUR20". Tap **Apply**: the discount and "You're saving ₹…" appear, and GST
+    drops with it. **See all offers** lists the rest, with "add ₹… more to unlock" on the ones the
+    cart can't use yet, and a box for typed codes. In admin **Settings** switch the **Surge fee**
+    on with "Rain": the next bill has a "Rain fee" line. Switch it off again. In admin **Coupons**
+    make a private code and type it in the cart. After the order, the restaurant's card says
+    "Your offer THAKUR20: ₹… off", and admin **Orders** shows who paid for the discount.
 
 ## When something goes wrong
 

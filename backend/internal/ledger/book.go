@@ -25,9 +25,13 @@ type OrderEvent struct {
 	TaxPaise         int64      `json:"tax_paise"`
 	TipPaise         int64      `json:"tip_paise"`
 	DiscountPaise    int64      `json:"discount_paise"`
-	TotalPaise       int64      `json:"total_paise"`
-	PaymentMethod    string     `json:"payment_method"`
-	PaymentStatus    string     `json:"payment_status"`
+	// Added in #21 (0 on older events).
+	SmallCartFeePaise       int64  `json:"small_cart_fee_paise"`
+	SurgeFeePaise           int64  `json:"surge_fee_paise"`
+	RestaurantDiscountPaise int64  `json:"restaurant_discount_paise"`
+	TotalPaise              int64  `json:"total_paise"`
+	PaymentMethod           string `json:"payment_method"`
+	PaymentStatus           string `json:"payment_status"`
 }
 
 // DecodeOrderEvent parses a Kafka message from the orders service.
@@ -81,7 +85,10 @@ func (s *Service) HandleOrderEvent(ctx context.Context, e OrderEvent) error {
 		if e.RiderID == nil {
 			return ErrNoRider
 		}
-		if sum := e.ItemsTotalPaise + e.DeliveryFeePaise + e.PlatformFeePaise + e.TaxPaise + e.TipPaise - e.DiscountPaise; sum != e.TotalPaise || e.TotalPaise <= 0 {
+		if e.RestaurantDiscountPaise < 0 || e.RestaurantDiscountPaise > e.DiscountPaise || e.RestaurantDiscountPaise > e.ItemsTotalPaise {
+			return fmt.Errorf("%w: %s restaurant discount %d out of range", ErrBadEvent, e.OrderID, e.RestaurantDiscountPaise)
+		}
+		if sum := e.ItemsTotalPaise + e.DeliveryFeePaise + e.PlatformFeePaise + e.SmallCartFeePaise + e.SurgeFeePaise + e.TaxPaise + e.TipPaise - e.DiscountPaise; sum != e.TotalPaise || e.TotalPaise <= 0 {
 			return fmt.Errorf("%w: %s parts sum to %d, total %d", ErrBadEvent, e.OrderID, sum, e.TotalPaise)
 		}
 		if _, err := s.Post(ctx, KindOrderDelivered, e.OrderID, "Delivered "+e.Code, s.delivered(e)); err != nil {
@@ -128,26 +135,31 @@ func (r Rules) SplitItems(itemsPaise int64) Split {
 // delivered books the customer's money out to everyone it belongs to:
 //
 //	Dr customer prepaid (online) or rider cash (COD)   total
-//	Dr platform discounts                              discount
-//	Cr restaurant payable                              items - commission - GST on commission
+//	Dr platform discounts                              discount - restaurant-funded part
+//	Cr restaurant payable                              food - commission - GST on commission
 //	Cr platform commission                             commission
 //	Cr GST collected                                   order GST + GST on commission
-//	Cr delivery fees, platform fees                    as billed
+//	Cr delivery fees                                   delivery + surge
+//	Cr platform fees                                   platform + small cart
 //	Cr rider payable                                   tip (all of it goes to the rider)
+//
+// "food" is the item total less the discount the restaurant pays for: a
+// restaurant-funded coupon lowers what the restaurant earns, and commission
+// is charged on what the restaurant actually sold for.
 func (s *Service) delivered(e OrderEvent) []Line {
-	sp := s.rules.SplitItems(e.ItemsTotalPaise)
+	sp := s.rules.SplitItems(e.ItemsTotalPaise - e.RestaurantDiscountPaise)
 	from := accPrepaid(e.CustomerID)
 	if e.PaymentMethod == "cod" {
 		from = accRiderCash(*e.RiderID)
 	}
 	return []Line{
 		dr(from, e.TotalPaise),
-		dr(accDiscounts, e.DiscountPaise),
+		dr(accDiscounts, e.DiscountPaise-e.RestaurantDiscountPaise),
 		cr(accRestaurant(e.RestaurantID), sp.RestaurantPaise),
 		cr(accCommission, sp.CommissionPaise),
 		cr(accGST, e.TaxPaise+sp.CommissionGSTPaise),
-		cr(accDeliveryFees, e.DeliveryFeePaise),
-		cr(accPlatformFees, e.PlatformFeePaise),
+		cr(accDeliveryFees, e.DeliveryFeePaise+e.SurgeFeePaise),
+		cr(accPlatformFees, e.PlatformFeePaise+e.SmallCartFeePaise),
 		cr(accRiderPayable(*e.RiderID), e.TipPaise),
 	}
 }

@@ -39,11 +39,14 @@ type Error struct {
 	Status  int
 	Code    string
 	Message string
+	Fields  map[string]string // field -> message, for forms
 }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
 
-func newErr(status int, code, msg string) *Error { return &Error{status, code, msg} }
+func newErr(status int, code, msg string) *Error {
+	return &Error{Status: status, Code: code, Message: msg}
+}
 
 func invalid(msg string) *Error { return newErr(http.StatusBadRequest, "invalid_request", msg) }
 
@@ -66,6 +69,7 @@ type Service struct {
 	q       *ordersdb.Queries
 	catalog Catalog
 	pricing *settings.Store[Pricing]
+	badges  badgeCache
 	log     *slog.Logger
 }
 
@@ -121,6 +125,8 @@ type Cart struct {
 	Lines        []CartLine `json:"lines"`
 	Address      Address    `json:"address"`
 	TipPaise     int64      `json:"tip_paise"`
+	// CouponCode is what the customer typed or picked; "" = none.
+	CouponCode string `json:"coupon_code,omitempty"`
 }
 
 // QuoteLine is a priced line, echoed back for the bill.
@@ -142,7 +148,12 @@ type Quote struct {
 	Lines          []QuoteLine `json:"lines"`
 	Bill           Bill        `json:"bill"`
 	EtaMinutes     int         `json:"eta_minutes"`
-	restaurant     CatalogRestaurant
+	// Coupon says whether the coupon in the cart applies (absent when none).
+	Coupon *CouponResult `json:"coupon,omitempty"`
+	// Offers are public coupons for this cart, best first.
+	Offers     []Offer `json:"offers"`
+	restaurant CatalogRestaurant
+	coupon     *ordersdb.OrdersCoupon
 }
 
 func (s *Service) validateCart(c Cart, p Pricing) error {
@@ -175,11 +186,19 @@ func (s *Service) validateCart(c Cart, p Pricing) error {
 	if c.TipPaise < 0 || c.TipPaise > p.MaxTipPaise {
 		return invalid("tip is out of range")
 	}
+	if len(c.CouponCode) > 40 {
+		return invalid("coupon code is too long")
+	}
 	return nil
 }
 
-// Quote prices a cart with live catalog prices.
-func (s *Service) Quote(ctx context.Context, c Cart) (*Quote, error) {
+// Quote prices a cart with live catalog prices, for the customer's own cart
+// screen: it also checks their coupon and lists offers they could use.
+func (s *Service) Quote(ctx context.Context, customerID uuid.UUID, c Cart) (*Quote, error) {
+	return s.quote(ctx, customerID, c, true)
+}
+
+func (s *Service) quote(ctx context.Context, customerID uuid.UUID, c Cart, withOffers bool) (*Quote, error) {
 	pricing := s.pricing.Get(ctx)
 	if err := s.validateCart(c, pricing); err != nil {
 		return nil, err
@@ -221,14 +240,35 @@ func (s *Service) Quote(ctx context.Context, c Cart) (*Quote, error) {
 		lines = append(lines, Line{UnitPricePaise: it.UnitPricePaise, Quantity: l.Quantity})
 	}
 	dist := DistanceM(pc.Restaurant.Lat, pc.Restaurant.Lng, c.Address.Lat, c.Address.Lng)
-	bill, err := pricing.Compute(lines, dist, c.TipPaise)
-	if errors.Is(err, ErrTooFar) {
+	if dist > pricing.MaxDistanceM {
 		return nil, errTooFar
 	}
+	var items int64
+	for _, l := range lines {
+		items += l.UnitPricePaise * int64(l.Quantity)
+	}
+	var discount *Discount
+	if code := NormalizeCode(c.CouponCode); code != "" {
+		d, coupon, res, err := s.applyCoupon(ctx, customerID, code, c.RestaurantID, items)
+		if err != nil {
+			return nil, err
+		}
+		discount, q.Coupon = d, res
+		if d != nil {
+			q.coupon = coupon
+		}
+	}
+	bill, err := pricing.Compute(lines, dist, c.TipPaise, discount)
 	if err != nil {
 		return nil, err
 	}
 	q.Bill = bill
+	q.Offers = []Offer{}
+	if withOffers {
+		if q.Offers, err = s.offers(ctx, customerID, c.RestaurantID, pricing, lines, dist, c.TipPaise, items); err != nil {
+			return nil, err
+		}
+	}
 	q.EtaMinutes = geo.ETAMinutes(int(pc.Restaurant.PrepTimeMinutes), dist)
 	return q, nil
 }
@@ -284,9 +324,13 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 	if id, err := s.q.GetOrderIDByIdempotencyKey(ctx, ordersdb.GetOrderIDByIdempotencyKeyParams{CustomerID: customerID, IdempotencyKey: r.IdempotencyKey}); err == nil {
 		return s.view(ctx, id, ActorCustomer)
 	}
-	q, err := s.Quote(ctx, r.Cart)
+	q, err := s.quote(ctx, customerID, r.Cart, false)
 	if err != nil {
 		return nil, err
+	}
+	if q.Coupon != nil && !q.Coupon.Applied {
+		// The cart showed the coupon as applied a moment ago; say why it no longer is.
+		return nil, newErr(http.StatusConflict, "coupon_invalid", q.Coupon.Message)
 	}
 	code, err := randomString(codeAlphabet, 6)
 	if err != nil {
@@ -298,6 +342,12 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 	var orderID uuid.UUID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		qtx := s.q.WithTx(tx)
+		if q.coupon != nil {
+			// Before the insert, so a first-order coupon doesn't count this order.
+			if err := redeem(ctx, qtx, q.coupon.ID, customerID, r.RestaurantID, q.Bill.ItemsTotalPaise); err != nil {
+				return err
+			}
+		}
 		id, err := qtx.InsertOrder(ctx, ordersdb.InsertOrderParams{
 			Code: code[:3] + "-" + code[3:], CustomerID: customerID,
 			RestaurantID: r.RestaurantID, RestaurantName: q.RestaurantName,
@@ -305,6 +355,8 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 			ItemsTotalPaise: q.Bill.ItemsTotalPaise, DeliveryFeePaise: q.Bill.DeliveryFeePaise,
 			PlatformFeePaise: q.Bill.PlatformFeePaise, TaxPaise: q.Bill.TaxPaise, TipPaise: q.Bill.TipPaise,
 			DiscountPaise: q.Bill.DiscountPaise, TotalPaise: q.Bill.TotalPaise,
+			SmallCartFeePaise: q.Bill.SmallCartFeePaise, SurgeFeePaise: q.Bill.SurgeFeePaise, SurgeReason: q.Bill.SurgeReason,
+			FoodTaxPaise: q.Bill.FoodTaxPaise, RestaurantDiscountPaise: q.Bill.RestaurantDiscountPaise, CouponCode: q.Bill.CouponCode,
 			PaymentMethod: r.PaymentMethod, DeliveryAddress: strings.TrimSpace(r.Address.Text),
 			DeliveryLat: r.Address.Lat, DeliveryLng: r.Address.Lng, DeliveryNote: strings.TrimSpace(r.DeliveryNote),
 			DistanceM: int32(q.Bill.DistanceM), DeliveryOtp: dOTP, PickupOtp: pOTP, IdempotencyKey: r.IdempotencyKey,
@@ -332,6 +384,13 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 		}
 		if _, err := qtx.InsertOrderItems(ctx, items); err != nil {
 			return err
+		}
+		if q.coupon != nil {
+			if err := qtx.InsertRedemption(ctx, ordersdb.InsertRedemptionParams{
+				OrderID: id, CouponID: q.coupon.ID, CustomerID: customerID, DiscountPaise: q.Bill.DiscountPaise,
+			}); err != nil {
+				return err
+			}
 		}
 		if err := qtx.InsertStatusEvent(ctx, ordersdb.InsertStatusEventParams{
 			OrderID: id, ToStatus: StatusPlaced, ActorRole: ActorCustomer, ActorID: uuid.NullUUID{UUID: customerID, Valid: true},
@@ -406,6 +465,8 @@ func toView(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, actor stri
 		Bill: Bill{
 			ItemsTotalPaise: o.ItemsTotalPaise, DeliveryFeePaise: o.DeliveryFeePaise, PlatformFeePaise: o.PlatformFeePaise,
 			TaxPaise: o.TaxPaise, TipPaise: o.TipPaise, DiscountPaise: o.DiscountPaise, TotalPaise: o.TotalPaise, DistanceM: int(o.DistanceM),
+			SmallCartFeePaise: o.SmallCartFeePaise, SurgeFeePaise: o.SurgeFeePaise, SurgeReason: o.SurgeReason,
+			FoodTaxPaise: o.FoodTaxPaise, RestaurantDiscountPaise: o.RestaurantDiscountPaise, CouponCode: o.CouponCode,
 		},
 		PaymentMethod: o.PaymentMethod, PaymentStatus: o.PaymentStatus, CancelReason: o.CancelReason,
 		PlacedAt: o.PlacedAt, AcceptedAt: o.AcceptedAt, ReadyAt: o.ReadyAt, PickedUpAt: o.PickedUpAt,
@@ -687,16 +748,20 @@ type Event struct {
 	DeliveryLng   float64    `json:"delivery_lng"`
 	PrepMinutes   *int32     `json:"prep_time_minutes,omitempty"`
 	// The bill, so the ledger can book an order without calling back.
-	ItemsTotalPaise  int64     `json:"items_total_paise"`
-	DeliveryFeePaise int64     `json:"delivery_fee_paise"`
-	PlatformFeePaise int64     `json:"platform_fee_paise"`
-	TaxPaise         int64     `json:"tax_paise"`
-	TipPaise         int64     `json:"tip_paise"`
-	DiscountPaise    int64     `json:"discount_paise"`
-	TotalPaise       int64     `json:"total_paise"`
-	PaymentMethod    string    `json:"payment_method"`
-	PaymentStatus    string    `json:"payment_status"`
-	At               time.Time `json:"at"`
+	ItemsTotalPaise  int64 `json:"items_total_paise"`
+	DeliveryFeePaise int64 `json:"delivery_fee_paise"`
+	PlatformFeePaise int64 `json:"platform_fee_paise"`
+	TaxPaise         int64 `json:"tax_paise"`
+	TipPaise         int64 `json:"tip_paise"`
+	DiscountPaise    int64 `json:"discount_paise"`
+	// Added in #21; older events have them as 0.
+	SmallCartFeePaise       int64     `json:"small_cart_fee_paise"`
+	SurgeFeePaise           int64     `json:"surge_fee_paise"`
+	RestaurantDiscountPaise int64     `json:"restaurant_discount_paise"`
+	TotalPaise              int64     `json:"total_paise"`
+	PaymentMethod           string    `json:"payment_method"`
+	PaymentStatus           string    `json:"payment_status"`
+	At                      time.Time `json:"at"`
 }
 
 func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.OrdersOrder) error {
@@ -705,6 +770,7 @@ func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.O
 		RestaurantLat: o.RestaurantLat, RestaurantLng: o.RestaurantLng, DeliveryLat: o.DeliveryLat, DeliveryLng: o.DeliveryLng,
 		ItemsTotalPaise: o.ItemsTotalPaise, DeliveryFeePaise: o.DeliveryFeePaise, PlatformFeePaise: o.PlatformFeePaise,
 		TaxPaise: o.TaxPaise, TipPaise: o.TipPaise, DiscountPaise: o.DiscountPaise,
+		SmallCartFeePaise: o.SmallCartFeePaise, SurgeFeePaise: o.SurgeFeePaise, RestaurantDiscountPaise: o.RestaurantDiscountPaise,
 		TotalPaise: o.TotalPaise, PaymentMethod: o.PaymentMethod, PaymentStatus: o.PaymentStatus, At: o.UpdatedAt,
 	}
 	if o.RiderID.Valid {
@@ -775,6 +841,8 @@ func (s *Service) SetPricing(ctx context.Context, p Pricing, by uuid.UUID) (Pric
 	cur := s.pricing.Get(ctx)
 	cur.BaseDeliveryPaise, cur.BaseDistanceKm, cur.PerKmPaise = p.BaseDeliveryPaise, p.BaseDistanceKm, p.PerKmPaise
 	cur.MaxDeliveryPaise, cur.PlatformFeePaise, cur.MaxDistanceM = p.MaxDeliveryPaise, p.PlatformFeePaise, p.MaxDistanceM
+	cur.SmallCartBelowPaise, cur.SmallCartFeePaise = p.SmallCartBelowPaise, p.SmallCartFeePaise
+	cur.SurgeOn, cur.SurgeFeePaise, cur.SurgeReason = p.SurgeOn, p.SurgeFeePaise, p.SurgeReason
 	if err := s.pricing.Put(ctx, cur, by); err != nil {
 		if errors.Is(err, settings.ErrInvalid) {
 			return cur, invalid(strings.TrimPrefix(err.Error(), settings.ErrInvalid.Error()+": "))

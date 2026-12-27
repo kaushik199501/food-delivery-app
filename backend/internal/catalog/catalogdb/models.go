@@ -272,42 +272,79 @@ type LedgerRejectedEvent struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
-type OrdersOrder struct {
+type OrdersCoupon struct {
 	ID               uuid.UUID          `json:"id"`
 	Code             string             `json:"code"`
-	CustomerID       uuid.UUID          `json:"customer_id"`
-	RestaurantID     uuid.UUID          `json:"restaurant_id"`
-	RestaurantName   string             `json:"restaurant_name"`
-	RestaurantLat    float64            `json:"restaurant_lat"`
-	RestaurantLng    float64            `json:"restaurant_lng"`
-	Status           string             `json:"status"`
-	ItemsTotalPaise  int64              `json:"items_total_paise"`
-	DeliveryFeePaise int64              `json:"delivery_fee_paise"`
-	PlatformFeePaise int64              `json:"platform_fee_paise"`
-	TaxPaise         int64              `json:"tax_paise"`
-	TipPaise         int64              `json:"tip_paise"`
-	DiscountPaise    int64              `json:"discount_paise"`
-	TotalPaise       int64              `json:"total_paise"`
-	PaymentMethod    string             `json:"payment_method"`
-	PaymentStatus    string             `json:"payment_status"`
-	DeliveryAddress  string             `json:"delivery_address"`
-	DeliveryLat      float64            `json:"delivery_lat"`
-	DeliveryLng      float64            `json:"delivery_lng"`
-	DeliveryNote     string             `json:"delivery_note"`
-	DistanceM        int32              `json:"distance_m"`
-	DeliveryOtp      string             `json:"delivery_otp"`
-	PickupOtp        string             `json:"pickup_otp"`
-	PrepTimeMinutes  pgtype.Int4        `json:"prep_time_minutes"`
-	RiderID          pgtype.UUID        `json:"rider_id"`
-	CancelReason     string             `json:"cancel_reason"`
-	IdempotencyKey   string             `json:"idempotency_key"`
-	PlacedAt         pgtype.Timestamptz `json:"placed_at"`
-	AcceptedAt       pgtype.Timestamptz `json:"accepted_at"`
-	ReadyAt          pgtype.Timestamptz `json:"ready_at"`
-	PickedUpAt       pgtype.Timestamptz `json:"picked_up_at"`
-	DeliveredAt      pgtype.Timestamptz `json:"delivered_at"`
-	ClosedAt         pgtype.Timestamptz `json:"closed_at"`
+	Title            string             `json:"title"`
+	Description      string             `json:"description"`
+	Kind             string             `json:"kind"`
+	Value            int64              `json:"value"`
+	MaxDiscountPaise int64              `json:"max_discount_paise"`
+	MinOrderPaise    int64              `json:"min_order_paise"`
+	FundedBy         string             `json:"funded_by"`
+	RestaurantID     pgtype.UUID        `json:"restaurant_id"`
+	PerUserLimit     int32              `json:"per_user_limit"`
+	TotalLimit       pgtype.Int4        `json:"total_limit"`
+	FirstOrderOnly   bool               `json:"first_order_only"`
+	IsPublic         bool               `json:"is_public"`
+	StartsAt         pgtype.Timestamptz `json:"starts_at"`
+	EndsAt           pgtype.Timestamptz `json:"ends_at"`
+	IsActive         bool               `json:"is_active"`
+	CreatedBy        pgtype.UUID        `json:"created_by"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type OrdersCouponRedemption struct {
+	OrderID       uuid.UUID          `json:"order_id"`
+	CouponID      uuid.UUID          `json:"coupon_id"`
+	CustomerID    uuid.UUID          `json:"customer_id"`
+	DiscountPaise int64              `json:"discount_paise"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+type OrdersOrder struct {
+	ID                      uuid.UUID          `json:"id"`
+	Code                    string             `json:"code"`
+	CustomerID              uuid.UUID          `json:"customer_id"`
+	RestaurantID            uuid.UUID          `json:"restaurant_id"`
+	RestaurantName          string             `json:"restaurant_name"`
+	RestaurantLat           float64            `json:"restaurant_lat"`
+	RestaurantLng           float64            `json:"restaurant_lng"`
+	Status                  string             `json:"status"`
+	ItemsTotalPaise         int64              `json:"items_total_paise"`
+	DeliveryFeePaise        int64              `json:"delivery_fee_paise"`
+	PlatformFeePaise        int64              `json:"platform_fee_paise"`
+	TaxPaise                int64              `json:"tax_paise"`
+	TipPaise                int64              `json:"tip_paise"`
+	DiscountPaise           int64              `json:"discount_paise"`
+	TotalPaise              int64              `json:"total_paise"`
+	PaymentMethod           string             `json:"payment_method"`
+	PaymentStatus           string             `json:"payment_status"`
+	DeliveryAddress         string             `json:"delivery_address"`
+	DeliveryLat             float64            `json:"delivery_lat"`
+	DeliveryLng             float64            `json:"delivery_lng"`
+	DeliveryNote            string             `json:"delivery_note"`
+	DistanceM               int32              `json:"distance_m"`
+	DeliveryOtp             string             `json:"delivery_otp"`
+	PickupOtp               string             `json:"pickup_otp"`
+	PrepTimeMinutes         pgtype.Int4        `json:"prep_time_minutes"`
+	RiderID                 pgtype.UUID        `json:"rider_id"`
+	CancelReason            string             `json:"cancel_reason"`
+	IdempotencyKey          string             `json:"idempotency_key"`
+	PlacedAt                pgtype.Timestamptz `json:"placed_at"`
+	AcceptedAt              pgtype.Timestamptz `json:"accepted_at"`
+	ReadyAt                 pgtype.Timestamptz `json:"ready_at"`
+	PickedUpAt              pgtype.Timestamptz `json:"picked_up_at"`
+	DeliveredAt             pgtype.Timestamptz `json:"delivered_at"`
+	ClosedAt                pgtype.Timestamptz `json:"closed_at"`
+	UpdatedAt               pgtype.Timestamptz `json:"updated_at"`
+	SmallCartFeePaise       int64              `json:"small_cart_fee_paise"`
+	SurgeFeePaise           int64              `json:"surge_fee_paise"`
+	SurgeReason             string             `json:"surge_reason"`
+	FoodTaxPaise            int64              `json:"food_tax_paise"`
+	RestaurantDiscountPaise int64              `json:"restaurant_discount_paise"`
+	CouponCode              string             `json:"coupon_code"`
 }
 
 type OrdersOrderItem struct {

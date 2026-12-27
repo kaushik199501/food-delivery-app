@@ -19,8 +19,9 @@ For a standalone APK: `npx eas-cli@latest build -p android --profile preview` (n
   that opens the search screen, then the feed from `GET /v1/home`: banners (a tap opens a
   restaurant, a collection, a cuisine or a search), "What's on your mind?" cuisine chips and
   collection rows with **See all**. Below, every restaurant with filter chips (Sort, Rating 4.0+,
-  Fast delivery, Pure veg, Under ₹300 for two, Clear); open ones first; pull to refresh. Filter
-  rules live in `src/lib/discovery.ts`.
+  Fast delivery, Pure veg, Under ₹300 for two, 🏷 Offers, Clear); open ones first; pull to refresh.
+  Cards show the restaurant's best offer. Filter rules live in `src/lib/discovery.ts`, offer text in
+  `src/lib/offers.ts`.
 - `src/app/(app)/search.tsx`: search as you type (dishes grouped by restaurant, and restaurants);
   spelling doesn't have to be exact. Recent searches are kept only on the phone. Tapping a dish
   opens the restaurant scrolled to it, highlighted.
@@ -42,6 +43,12 @@ For a standalone APK: `npx eas-cli@latest build -p android --profile preview` (n
 - The home header shows where you're delivering (a saved address, else your location); tap it to change.
 - `src/app/(app)/cart.tsx`: cart and checkout on one screen. Live bill from the server,
   the chosen saved address (with any quality warnings, Change and Edit), note, tip chips, cash or online (test mode), one "Place order · ₹total" button.
+  An **Offers** box shows the best saving ("Save ₹80 with THAKUR20 · Apply"), the applied coupon with
+  Remove, or why a coupon doesn't apply; **See all offers** (`src/components/OffersSheet.tsx`) lists
+  every offer with its saving or "add ₹… more to unlock", plus a box for typed codes. The bill
+  (`src/components/BillDetails.tsx`, also on the order screen) shows each fee with why it is there
+  (small-cart fee with "add ₹… more to skip", rain/demand/late-night fee), GST split into food and
+  fees, the discount, and "You're saving ₹…".
   Each checkout uses one idempotency key, so a retry can't create a second order.
 - `src/app/(app)/order/[id].tsx`: live status over Socket.IO (`order:watch`, then
   `order:updated` and `rider:location`; polling every 5 s only while the socket is down),

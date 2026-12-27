@@ -274,42 +274,79 @@ type LedgerRejectedEvent struct {
 	CreatedAt time.Time     `json:"created_at"`
 }
 
-type OrdersOrder struct {
+type OrdersCoupon struct {
 	ID               uuid.UUID     `json:"id"`
 	Code             string        `json:"code"`
-	CustomerID       uuid.UUID     `json:"customer_id"`
-	RestaurantID     uuid.UUID     `json:"restaurant_id"`
-	RestaurantName   string        `json:"restaurant_name"`
-	RestaurantLat    float64       `json:"restaurant_lat"`
-	RestaurantLng    float64       `json:"restaurant_lng"`
-	Status           string        `json:"status"`
-	ItemsTotalPaise  int64         `json:"items_total_paise"`
-	DeliveryFeePaise int64         `json:"delivery_fee_paise"`
-	PlatformFeePaise int64         `json:"platform_fee_paise"`
-	TaxPaise         int64         `json:"tax_paise"`
-	TipPaise         int64         `json:"tip_paise"`
-	DiscountPaise    int64         `json:"discount_paise"`
-	TotalPaise       int64         `json:"total_paise"`
-	PaymentMethod    string        `json:"payment_method"`
-	PaymentStatus    string        `json:"payment_status"`
-	DeliveryAddress  string        `json:"delivery_address"`
-	DeliveryLat      float64       `json:"delivery_lat"`
-	DeliveryLng      float64       `json:"delivery_lng"`
-	DeliveryNote     string        `json:"delivery_note"`
-	DistanceM        int32         `json:"distance_m"`
-	DeliveryOtp      string        `json:"delivery_otp"`
-	PickupOtp        string        `json:"pickup_otp"`
-	PrepTimeMinutes  pgtype.Int4   `json:"prep_time_minutes"`
-	RiderID          uuid.NullUUID `json:"rider_id"`
-	CancelReason     string        `json:"cancel_reason"`
-	IdempotencyKey   string        `json:"idempotency_key"`
-	PlacedAt         time.Time     `json:"placed_at"`
-	AcceptedAt       *time.Time    `json:"accepted_at"`
-	ReadyAt          *time.Time    `json:"ready_at"`
-	PickedUpAt       *time.Time    `json:"picked_up_at"`
-	DeliveredAt      *time.Time    `json:"delivered_at"`
-	ClosedAt         *time.Time    `json:"closed_at"`
+	Title            string        `json:"title"`
+	Description      string        `json:"description"`
+	Kind             string        `json:"kind"`
+	Value            int64         `json:"value"`
+	MaxDiscountPaise int64         `json:"max_discount_paise"`
+	MinOrderPaise    int64         `json:"min_order_paise"`
+	FundedBy         string        `json:"funded_by"`
+	RestaurantID     uuid.NullUUID `json:"restaurant_id"`
+	PerUserLimit     int32         `json:"per_user_limit"`
+	TotalLimit       pgtype.Int4   `json:"total_limit"`
+	FirstOrderOnly   bool          `json:"first_order_only"`
+	IsPublic         bool          `json:"is_public"`
+	StartsAt         *time.Time    `json:"starts_at"`
+	EndsAt           *time.Time    `json:"ends_at"`
+	IsActive         bool          `json:"is_active"`
+	CreatedBy        uuid.NullUUID `json:"created_by"`
+	CreatedAt        time.Time     `json:"created_at"`
 	UpdatedAt        time.Time     `json:"updated_at"`
+}
+
+type OrdersCouponRedemption struct {
+	OrderID       uuid.UUID `json:"order_id"`
+	CouponID      uuid.UUID `json:"coupon_id"`
+	CustomerID    uuid.UUID `json:"customer_id"`
+	DiscountPaise int64     `json:"discount_paise"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+type OrdersOrder struct {
+	ID                      uuid.UUID     `json:"id"`
+	Code                    string        `json:"code"`
+	CustomerID              uuid.UUID     `json:"customer_id"`
+	RestaurantID            uuid.UUID     `json:"restaurant_id"`
+	RestaurantName          string        `json:"restaurant_name"`
+	RestaurantLat           float64       `json:"restaurant_lat"`
+	RestaurantLng           float64       `json:"restaurant_lng"`
+	Status                  string        `json:"status"`
+	ItemsTotalPaise         int64         `json:"items_total_paise"`
+	DeliveryFeePaise        int64         `json:"delivery_fee_paise"`
+	PlatformFeePaise        int64         `json:"platform_fee_paise"`
+	TaxPaise                int64         `json:"tax_paise"`
+	TipPaise                int64         `json:"tip_paise"`
+	DiscountPaise           int64         `json:"discount_paise"`
+	TotalPaise              int64         `json:"total_paise"`
+	PaymentMethod           string        `json:"payment_method"`
+	PaymentStatus           string        `json:"payment_status"`
+	DeliveryAddress         string        `json:"delivery_address"`
+	DeliveryLat             float64       `json:"delivery_lat"`
+	DeliveryLng             float64       `json:"delivery_lng"`
+	DeliveryNote            string        `json:"delivery_note"`
+	DistanceM               int32         `json:"distance_m"`
+	DeliveryOtp             string        `json:"delivery_otp"`
+	PickupOtp               string        `json:"pickup_otp"`
+	PrepTimeMinutes         pgtype.Int4   `json:"prep_time_minutes"`
+	RiderID                 uuid.NullUUID `json:"rider_id"`
+	CancelReason            string        `json:"cancel_reason"`
+	IdempotencyKey          string        `json:"idempotency_key"`
+	PlacedAt                time.Time     `json:"placed_at"`
+	AcceptedAt              *time.Time    `json:"accepted_at"`
+	ReadyAt                 *time.Time    `json:"ready_at"`
+	PickedUpAt              *time.Time    `json:"picked_up_at"`
+	DeliveredAt             *time.Time    `json:"delivered_at"`
+	ClosedAt                *time.Time    `json:"closed_at"`
+	UpdatedAt               time.Time     `json:"updated_at"`
+	SmallCartFeePaise       int64         `json:"small_cart_fee_paise"`
+	SurgeFeePaise           int64         `json:"surge_fee_paise"`
+	SurgeReason             string        `json:"surge_reason"`
+	FoodTaxPaise            int64         `json:"food_tax_paise"`
+	RestaurantDiscountPaise int64         `json:"restaurant_discount_paise"`
+	CouponCode              string        `json:"coupon_code"`
 }
 
 type OrdersOrderItem struct {

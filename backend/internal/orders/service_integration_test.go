@@ -94,7 +94,7 @@ func setup(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(ctx, `TRUNCATE orders.orders, orders.outbox CASCADE`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE orders.orders, orders.outbox, orders.coupons CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	f := &fixture{restaurant: uuid.New(), biryani: uuid.New(), kebab: uuid.New()}
@@ -126,12 +126,13 @@ func (f *fixture) cart() Cart {
 	}
 }
 
-func wantErr(t *testing.T, err error, code string) {
+func wantErr(t *testing.T, err error, code string) *Error {
 	t.Helper()
 	var e *Error
 	if !errors.As(err, &e) || e.Code != code {
 		t.Fatalf("want %q, got %v", code, err)
 	}
+	return e
 }
 
 func TestOrderLifecycle(t *testing.T) {
@@ -139,7 +140,7 @@ func TestOrderLifecycle(t *testing.T) {
 	ctx := context.Background()
 	cid, _ := f.customer.UserID()
 
-	q, err := f.svc.Quote(ctx, f.cart())
+	q, err := f.svc.Quote(ctx, uuid.Nil, f.cart())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,12 +299,12 @@ func TestSizesAndChoices(t *testing.T) {
 
 	c := f.cart()
 	c.Lines = []CartLine{{ItemID: thali, Quantity: 1}}
-	_, err := f.svc.Quote(ctx, c)
+	_, err := f.svc.Quote(ctx, uuid.Nil, c)
 	wantErr(t, err, "options_changed")
 
 	// The same dish in two sizes is two lines; the same size twice is refused.
 	c.Lines = []CartLine{{ItemID: thali, Quantity: 1, VariantID: &full}, {ItemID: thali, Quantity: 2, VariantID: &half}}
-	q, err := f.svc.Quote(ctx, c)
+	q, err := f.svc.Quote(ctx, uuid.Nil, c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +312,7 @@ func TestSizesAndChoices(t *testing.T) {
 		t.Fatalf("quote: %+v", q)
 	}
 	c.Lines = append(c.Lines, CartLine{ItemID: thali, Quantity: 1, VariantID: &full})
-	_, err = f.svc.Quote(ctx, c)
+	_, err = f.svc.Quote(ctx, uuid.Nil, c)
 	wantErr(t, err, "invalid_request")
 
 	// The order keeps the choice.

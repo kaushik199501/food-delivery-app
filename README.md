@@ -100,7 +100,12 @@ curl -XPOST localhost:8083/v1/orders/quote -H "Authorization: Bearer $AT" -d '{
   "address":{"text":"18 Park Street, Flat 3B","lat":22.5535,"lng":88.3520},"tip_paise":2000}'
 # same body plus "payment_method":"cod","idempotency_key":"<random>" to POST /v1/orders
 # a dish with sizes / add-ons: {"item_id":"<id>","quantity":1,"variant_id":"<size id>","addon_ids":["<id>"]}
+# a coupon: add "coupon_code":"THAKUR20"; the quote's "coupon" says if it applies, "offers" lists the rest
+curl localhost:8083/v1/offers -H "Authorization: Bearer $AT"   # offers for restaurant cards
 ```
+
+The seed adds three coupons: `WELCOME` (free delivery, first order), `FEAST100` (₹100 off on ₹499+)
+and `THAKUR20` (20% off up to ₹120 at Thakurbari Kitchen, paid by the restaurant).
 
 ### Find a rider (dispatch)
 

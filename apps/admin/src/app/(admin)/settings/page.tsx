@@ -15,7 +15,93 @@ const PRICING: Field[] = [
   { key: "max_delivery_paise", label: "Delivery fee cap", unit: "rupees" },
   { key: "platform_fee_paise", label: "Platform fee per order", unit: "rupees" },
   { key: "max_delivery_distance_m", label: "Farthest delivery", unit: "metres", hint: "Restaurant to customer" },
+  { key: "small_cart_below_paise", label: "Small cart below", unit: "rupees", hint: "Food totals under this pay the small-cart fee" },
+  { key: "small_cart_fee_paise", label: "Small-cart fee", unit: "rupees", hint: "₹0 turns it off" },
 ];
+
+const SURGE_REASONS = [
+  { value: "rain", label: "Rain", shown: "Rain fee" },
+  { value: "demand", label: "Rush hour / high demand", shown: "High demand fee" },
+  { value: "late_night", label: "Late night", shown: "Late night fee" },
+] as const;
+
+/**
+ * The surge switch is its own panel: it is flipped often (when it starts
+ * raining), so it saves on its own without touching the other fees.
+ */
+function SurgePanel() {
+  const { query } = useOne<PricingSettings & { id: string }>({ resource: "settings", id: "pricing" });
+  const { mutate, mutation } = useUpdate();
+  const data = query.data?.data;
+  const [fee, setFee] = useState<string | null>(null);
+  const [reason, setReason] = useState<PricingSettings["surge_reason"] | null>(null);
+  const [saved, setSaved] = useState("");
+  const on = !!data?.surge_on;
+  const feeValue = fee ?? (data ? String((data.surge_fee_paise ?? 0) / 100) : "");
+  const reasonValue = reason ?? data?.surge_reason ?? "rain";
+
+  function save(surgeOn: boolean) {
+    setSaved("");
+    mutate(
+      {
+        resource: "settings",
+        id: "pricing",
+        values: { surge_on: surgeOn, surge_reason: reasonValue, surge_fee_paise: Math.round(Number(feeValue) * 100) },
+        mutationMode: "pessimistic",
+        successNotification: false,
+      },
+      {
+        onSuccess: () => {
+          setFee(null);
+          setReason(null);
+          setSaved(surgeOn ? "Surge fee is on for new orders (within 30 seconds)." : "Surge fee is off.");
+        },
+      },
+    );
+  }
+
+  return (
+    <section className="panel">
+      <h2>
+        Surge fee <span className={`pill ${on ? "pill-warn" : ""}`}>{on ? "On" : "Off"}</span>
+      </h2>
+      <p className="muted">
+        Switch on in rain or rush hours. Customers see it as its own line on the bill, with the reason you pick.
+      </p>
+      <ErrorNote error={query.error ?? mutation.error} />
+      <div className="form-grid">
+        <label className="field">
+          <span>Extra per order</span>
+          <span className="with-unit">
+            <span className="unit">₹</span>
+            <input inputMode="decimal" value={feeValue} onChange={(e) => setFee(e.target.value)} required />
+          </span>
+        </label>
+        <label className="field">
+          <span>Reason shown to customers</span>
+          <select value={reasonValue} onChange={(e) => setReason(e.target.value as PricingSettings["surge_reason"])}>
+            {SURGE_REASONS.map((r) => (
+              <option key={r.value} value={r.value}>
+                {r.label} (“{r.shown}”)
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="actions">
+        <button type="button" className={`btn ${on ? "" : "btn-primary"}`} disabled={mutation.isPending || !data} onClick={() => save(!on)}>
+          {mutation.isPending ? "Saving…" : on ? "Switch off" : "Switch on"}
+        </button>
+        {on && (
+          <button type="button" className="btn" disabled={mutation.isPending} onClick={() => save(true)}>
+            Save fee and reason
+          </button>
+        )}
+        {saved && <span className="ok-text">{saved}</span>}
+      </div>
+    </section>
+  );
+}
 
 const DISPATCH: Field[] = [
   { key: "offer_ttl_seconds", label: "Time to accept an offer", unit: "seconds" },
@@ -101,6 +187,7 @@ export default function SettingsPage() {
         intro="What customers pay on top of the food. Taxes are fixed by law and not editable here."
         fields={PRICING}
       />
+      <SurgePanel />
       <SettingsForm id="dispatch" title="Rider offers and pay" intro="How orders are offered to riders and what each trip pays." fields={DISPATCH} />
     </>
   );

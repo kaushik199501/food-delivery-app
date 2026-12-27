@@ -7,6 +7,7 @@ import { ActivityIndicator, Alert, Image, SectionList, StyleSheet, View } from "
 
 import { CustomiseSheet } from "@/components/CustomiseSheet";
 import { CartBar, DishMarks, QtyStepper, VegMark } from "@/components/food";
+import { OfferStrip } from "@/components/RestaurantCard";
 import { Button, Screen, T } from "@/components/ui";
 import { cartRules, type NewLine, useCart } from "@/lib/cart";
 import { needsSheet } from "@/lib/customise";
@@ -128,6 +129,7 @@ export default function RestaurantScreen() {
               {r.rating > 0 ? `${r.rating.toFixed(1)} ★ · ` : ""}
               {t("restaurant.costForTwo", { amount: formatMoney(locale, r.avg_cost_for_two_paise) })}
             </T>
+            <OfferStrip id={r.id} />
             {closedByHours ? (
               <View style={styles.closedBox} accessibilityLiveRegion="polite">
                 <T style={{ fontFamily: fontFamily(locale, "semibold") }}>

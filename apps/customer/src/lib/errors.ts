@@ -30,6 +30,8 @@ export function errorKey(body: unknown): MessageKey {
       return "cart.optionsChanged";
     case "item_unavailable":
       return "cart.itemUnavailable";
+    case "coupon_invalid":
+      return "cart.couponInvalid";
     default:
       return "common.error";
   }

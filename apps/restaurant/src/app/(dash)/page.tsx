@@ -163,6 +163,9 @@ function OrderCard({ order: o, now, busy, onChange }: { order: Order; now: numbe
       <div className="meta">
         <span className={o.payment_method === "cod" ? "pill pill-cod" : "pill"}>{o.payment_method === "cod" ? t("rest.card.cod") : t("rest.card.paid")}</span>
         <span>{t("rest.card.items", { amount: money(o.bill.items_total_paise) })}</span>
+        {o.bill.restaurant_discount_paise > 0 && (
+          <span className="pill">{t("rest.card.offer", { code: o.bill.coupon_code ?? "", amount: money(o.bill.restaurant_discount_paise) })}</span>
+        )}
       </div>
 
       {o.status === "placed" && !rejecting && (

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/google/uuid"
 	"os"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog/catalogdb"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/orders/ordersdb"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
 )
 
@@ -39,6 +41,18 @@ func TestSeedAndNearbyQueries(t *testing.T) {
 	// Seeding twice must not duplicate anything.
 	if _, err := Seed(ctx, q); err != nil {
 		t.Fatal(err)
+	}
+	oq := ordersdb.New(tx)
+	if _, err := tx.Exec(ctx, `DELETE FROM orders.coupon_redemptions; DELETE FROM orders.coupons`); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := SeedCoupons(ctx, oq, uuid.New()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if cs, err := oq.ListCoupons(ctx); err != nil || len(cs) != 3 {
+		t.Fatalf("coupons: %d %v", len(cs), err)
 	}
 
 	// Park Street: nearest first, within 3 km.
