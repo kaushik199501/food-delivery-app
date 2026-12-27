@@ -37,14 +37,28 @@ func (f *fakeOrders) Assign(_ context.Context, orderID, riderID uuid.UUID) error
 }
 
 type fakePub struct {
-	mu   sync.Mutex
-	msgs []map[string]any
+	mu     sync.Mutex
+	topics []string
+	msgs   []map[string]any
 }
 
-func (p *fakePub) Publish(_ context.Context, _, _ string, v any) error {
+func (p *fakePub) Publish(_ context.Context, topic, _ string, v any) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.topics = append(p.topics, topic)
 	p.msgs = append(p.msgs, v.(map[string]any))
+	return nil
+}
+
+// last returns the newest message on topic.
+func (p *fakePub) last(topic string) map[string]any {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for i := len(p.topics) - 1; i >= 0; i-- {
+		if p.topics[i] == topic {
+			return p.msgs[i]
+		}
+	}
 	return nil
 }
 
@@ -180,6 +194,17 @@ func TestBroadcastFirstAcceptWins(t *testing.T) {
 	home, err := f.svc.Home(ctx, winner)
 	if err != nil || home.BusyOrderID == nil || *home.BusyOrderID != order || !home.Online {
 		t.Fatalf("winner should be online and busy: %+v %v", home, err)
+	}
+
+	// While on the trip, each location ping is published for the tracking map.
+	if _, err := f.svc.GoOnline(ctx, winner, pLat+0.001, pLng); err != nil {
+		t.Fatal(err)
+	}
+	if m := f.pub.last(TopicRiderLocation); m == nil || m["order_id"] != order {
+		t.Fatalf("no rider location published: %v", m)
+	}
+	if m := f.pub.last(TopicOffersChanged); m == nil || m["reason"] != "taken" {
+		t.Fatalf("losing riders weren't told: %v", m)
 	}
 
 	// A busy rider gets no new offers.

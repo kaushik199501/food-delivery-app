@@ -27,6 +27,10 @@ import (
 // realtime gateway can tell the rider app to refresh.
 const TopicOffersChanged = "dispatch.offers_changed"
 
+// TopicRiderLocation carries the position of a rider on a trip, keyed by
+// order, so the customer's tracking screen can move the rider on the map.
+const TopicRiderLocation = "dispatch.rider_location"
+
 // Error is a failure the client can act on.
 type Error struct {
 	Status  int
@@ -248,7 +252,17 @@ func (s *Service) GoOnline(ctx context.Context, riderID uuid.UUID, lat, lng floa
 	if err := s.fleet.Ping(ctx, riderID, lat, lng); err != nil {
 		return nil, err
 	}
-	return s.Home(ctx, riderID)
+	home, err := s.Home(ctx, riderID)
+	if err != nil {
+		return nil, err
+	}
+	if home.BusyOrderID != nil && s.pub != nil {
+		msg := map[string]any{"order_id": *home.BusyOrderID, "lat": lat, "lng": lng, "at": s.now()}
+		if err := s.pub.Publish(ctx, TopicRiderLocation, home.BusyOrderID.String(), msg); err != nil {
+			s.log.Warn("dispatch: location publish failed", "rider_id", riderID, "err", err)
+		}
+	}
+	return home, nil
 }
 
 // GoOffline stops offers at once. A rider on a trip can still finish it.

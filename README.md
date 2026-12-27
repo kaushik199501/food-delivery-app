@@ -13,6 +13,7 @@ backend/            Go services (one module, one binary per service)
   cmd/identity/     logins and tokens                (:8082)
   cmd/orders/       quotes, orders, order lifecycle  (:8083)
   cmd/dispatch/     rider presence, offers, assignment (:8084)
+  cmd/realtime/     Socket.IO gateway for live updates (:8085)
   cmd/idctl/        create staff/admin/rider accounts, generate dev keys
   cmd/seed/         loads fake Kolkata restaurants
   db/migrations/    golang-migrate SQL migrations
@@ -40,6 +41,7 @@ make run-catalog    # :8081
 make run-identity   # :8082, prints OTPs to its log in dev
 make run-orders     # :8083
 make run-dispatch   # :8084
+make run-realtime   # :8085, Socket.IO at /socket.io/
 ```
 
 Try it:
@@ -88,6 +90,19 @@ curl -XPOST localhost:8084/v1/dispatch/rider/online -H "Authorization: Bearer $R
 curl localhost:8084/v1/dispatch/rider/offers -H "Authorization: Bearer $RT"
 curl -XPOST localhost:8084/v1/dispatch/rider/offers/<order_id>/accept -H "Authorization: Bearer $RT"
 ```
+
+### Live updates (realtime)
+
+Apps keep one Socket.IO connection open instead of polling:
+
+```js
+import { io } from "socket.io-client";
+const socket = io("http://localhost:8085", { auth: (cb) => cb({ token: accessToken }) });
+socket.on("order:updated", ({ order_id, status }) => queryClient.invalidateQueries(["order", order_id]));
+socket.emit("order:watch", { order_id }, (res) => console.log(res.ok)); // for rider:location on the map
+```
+
+Events and rooms are listed in [docs/architecture.md](docs/architecture.md#realtime).
 
 ## API conventions
 

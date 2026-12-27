@@ -9,7 +9,7 @@
 | orders     | `orders`: orders, items, status history, outbox | done (#6) |
 | dispatch   | `dispatch`: jobs, offers, trip payouts (live rider positions in Redis) | done (#10) |
 | ledger     | `ledger`: double-entry accounts and postings, paise | planned |
-| realtime   | none: Socket.IO-compatible gateway over Redis pub/sub | planned |
+| realtime   | none: Socket.IO gateway, rooms shared between instances through Redis | done (#7) |
 
 Rules:
 
@@ -98,3 +98,30 @@ data goes through React Query (cache + optimistic updates); small client state
   can push "refresh your offers" to the rider app; the app also polls as a fallback.
 - `GET /v1/dispatch/orders/{id}/rider` gives the live rider position to the order's
   customer, its restaurant staff and admins (used by tracking, #12).
+
+## Realtime
+
+- `cmd/realtime` (:8085) serves Socket.IO v4 at `/socket.io/` (WebSocket with long-polling
+  fallback; works with the standard `socket.io-client`). Go library:
+  `github.com/zishang520/socket.io` v3.
+- The app sends its access token in the handshake (`auth: { token }`); bad or expired tokens
+  are refused, and a socket is disconnected when its token expires, so the client reconnects
+  with a fresh one (pass `auth` as a function).
+- On connect a socket joins `user:{id}`, plus `rider:{id}`, `restaurant:{id}` for each
+  restaurant role, or `admin`. `order:watch { order_id }` (with an ack) joins `order:{id}` after
+  the gateway checks `GET /v1/orders/{id}` with the user's own token, so orders stays the one
+  place that decides who sees an order. `order:unwatch` leaves it.
+- The gateway consumes Kafka (group `realtime`) and pushes:
+
+  | Event | Payload | Rooms |
+  |---|---|---|
+  | `order:updated` | `order_id, code, status, rider_id?, at` | order, restaurant, customer, rider, admin |
+  | `offers:changed` | `order_id, reason (offered/taken/closed), at` | rider |
+  | `rider:location` | `order_id, lat, lng, at` (volatile) | order |
+
+  Messages are hints: no addresses, phones or OTPs. Apps refetch over HTTP (React Query
+  invalidation) and keep a slow poll as a fallback while disconnected.
+- Several instances share rooms through the sharded Redis adapter (SPUBLISH, Redis 7+) in
+  static mode: 2 channels per namespace, each instance filters locally. The classic Go Redis
+  adapter was not used because it drops multi-room broadcasts on the other instances.
+- Dispatch publishes `dispatch.rider_location` on each ping from a rider who is on a trip.

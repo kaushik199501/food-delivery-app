@@ -2,9 +2,10 @@
 export
 
 DATABASE_URL ?= postgres://delivery:delivery@localhost:5432/delivery?sslmode=disable
+REDIS_URL ?= redis://localhost:6379/0
 MIGRATE := migrate -path backend/db/migrations -database "$(DATABASE_URL)"
 
-.PHONY: up down tools keys migrate migrate-down seed sqlc test vet run-catalog run-identity run-orders run-dispatch
+.PHONY: up down tools keys migrate migrate-down seed sqlc test vet run-catalog run-identity run-orders run-dispatch run-realtime
 
 up:            ## Start Postgres/PostGIS, Redis and Kafka
 	docker compose up -d --wait
@@ -35,7 +36,7 @@ vet:
 	cd backend && go vet ./...
 
 test:          ## Run Go tests (integration tests need `make up migrate`)
-	cd backend && DATABASE_URL="$(DATABASE_URL)" go test -race ./...
+	cd backend && DATABASE_URL="$(DATABASE_URL)" REDIS_URL="$(REDIS_URL)" go test -race ./...
 
 run-catalog:   ## Run the catalog service on :8081
 	cd backend && DATABASE_URL="$(DATABASE_URL)" go run ./cmd/catalog
@@ -48,3 +49,6 @@ run-orders:    ## Run the order service on :8083 (needs catalog running and Kafk
 
 run-dispatch:  ## Run the dispatch service on :8084 (needs orders running, Redis and Kafka up)
 	cd backend && go run ./cmd/dispatch
+
+run-realtime:  ## Run the Socket.IO gateway on :8085 (needs orders running, Redis and Kafka up)
+	cd backend && go run ./cmd/realtime
