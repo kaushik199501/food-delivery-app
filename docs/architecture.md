@@ -35,7 +35,7 @@ PostGIS 16, Redis 7, Kafka 3.9 (single-node KRaft).
 | App | Stack | Status |
 |-----|-------|--------|
 | `customer` | Expo SDK 58, expo-router, React Query, zustand | login and ordering done |
-| `rider` | Expo | planned |
+| `rider` | Expo SDK 58, expo-location + expo-task-manager, socket.io-client | done (#11) |
 | `restaurant` | Next.js 16 (client pages), React Query, socket.io-client | done (#9) |
 | `admin` | Next.js + Refine | planned |
 
@@ -49,6 +49,17 @@ an httpOnly, SameSite=Strict cookie scoped to `/api/session`, and hands the page
 the 15-minute access token (kept in memory). The page calls the Go APIs directly with
 that bearer token, so the services allow the web origins listed in `CORS_ORIGINS`
 (exact matches, no credentials). Fonts are self-hosted with `@fontsource`.
+
+### Rider app
+
+- Online means: a background location task (Android foreground service with a visible
+  notification) posts `/v1/dispatch/rider/online` every 15 s. Dispatch drops a rider who
+  hasn't reported for 60 s, so a killed app goes offline by itself.
+- Offers come over the socket (`offers:changed` in the `rider:<id>` room) with polling as a
+  backup. First accept wins (dispatch `ClaimJob`); the loser sees "another partner took it".
+- The trip screen is two steps: restaurant (pickup code to show, cooking/packed state) and
+  customer (address, note, cash to collect, customer's code to finish). Navigation hands off
+  to Google Maps through `google.navigation:` links.
 
 ### Restaurant dashboard
 
