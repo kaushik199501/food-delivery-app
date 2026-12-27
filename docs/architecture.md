@@ -7,7 +7,7 @@
 | catalog    | `catalog`: restaurants, menus | done |
 | identity   | `identity`: users, roles, refresh tokens (OTPs and rate limits in Redis) | done |
 | orders     | `orders`: orders, items, status history, outbox | done (#6) |
-| dispatch   | `dispatch`: riders, offers, assignments | planned |
+| dispatch   | `dispatch`: jobs, offers, trip payouts (live rider positions in Redis) | done (#10) |
 | ledger     | `ledger`: double-entry accounts and postings, paise | planned |
 | realtime   | none: Socket.IO-compatible gateway over Redis pub/sub | planned |
 
@@ -76,3 +76,25 @@ data goes through React Query (cache + optimistic updates); small client state
   at least once. Consumers must be idempotent.
 - `/internal/...` routes are protected by `X-Internal-Key` (shared `INTERNAL_API_KEY`) and must
   not be exposed through the public load balancer. Signed service tokens replace this later.
+
+## Dispatch
+
+- Riders go online by posting their location to `/v1/dispatch/rider/online` and repeat it
+  every 15 s. Positions live in a Redis GEO set; a per-rider `seen` key with a 60 s TTL
+  decides who is online, so a dead phone drops out on its own. A `busy` key holds the
+  rider's current order so they get no new offers.
+- Dispatch consumes `order.status_changed`. On `accepted` (or `ready`) with no rider it
+  opens a job (one per order; redelivered events are ignored) and sends round 1: the
+  5 nearest free riders within 3 km, 30 s to accept. A loop every 2 s starts the next
+  round for jobs whose offers ran out, widening to 5 km then 7 km and repeating. If
+  every rider in reach has declined, the next round starts at once.
+- First accept wins: a conditional `UPDATE ... WHERE status = 'searching'` lets exactly one
+  rider claim the job. Dispatch then calls orders `POST /internal/v1/orders/{id}/assign`;
+  if orders refuses (order cancelled meanwhile), the job goes back to searching.
+- `delivered` closes the job and frees the rider; `cancelled`/`rejected` close every
+  open offer. Payout per trip (`dispatch.Rules`): ₹25 + ₹6/km restaurant to customer,
+  rounded to the rupee, between ₹30 and ₹120. Moves to admin settings with zones (#20).
+- Dispatch publishes `dispatch.offers_changed` (keyed by rider) so the realtime gateway
+  can push "refresh your offers" to the rider app; the app also polls as a fallback.
+- `GET /v1/dispatch/orders/{id}/rider` gives the live rider position to the order's
+  customer, its restaurant staff and admins (used by tracking, #12).

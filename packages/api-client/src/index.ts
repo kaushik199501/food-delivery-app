@@ -3,12 +3,14 @@ import createClient from "openapi-fetch";
 import type { components as CatalogComponents, paths as CatalogPaths } from "./gen/catalog";
 import type { components as IdentityComponents, paths as IdentityPaths } from "./gen/identity";
 import type { components as OrdersComponents, paths as OrdersPaths } from "./gen/orders";
+import type { components as DispatchComponents, paths as DispatchPaths } from "./gen/dispatch";
 
-export type { CatalogPaths, IdentityPaths, OrdersPaths };
+export type { CatalogPaths, DispatchPaths, IdentityPaths, OrdersPaths };
 
 type CatalogSchemas = CatalogComponents["schemas"];
 type IdentitySchemas = IdentityComponents["schemas"];
 type OrdersSchemas = OrdersComponents["schemas"];
+type DispatchSchemas = DispatchComponents["schemas"];
 
 export type RestaurantSummary = CatalogSchemas["RestaurantSummary"];
 export type Restaurant = CatalogSchemas["Restaurant"];
@@ -25,6 +27,10 @@ export type Quote = OrdersSchemas["Quote"];
 export type Bill = OrdersSchemas["Bill"];
 export type Cart = OrdersSchemas["Cart"];
 export type CartLine = OrdersSchemas["CartLine"];
+export type RiderHome = DispatchSchemas["RiderHome"];
+export type Offer = DispatchSchemas["Offer"];
+export type Trip = DispatchSchemas["Trip"];
+export type RiderPosition = DispatchSchemas["RiderPosition"];
 export type ApiError = CatalogSchemas["ErrorBody"]["error"];
 
 /** Where the app keeps its tokens: SecureStore on mobile, memory + httpOnly cookie on web. */
@@ -37,6 +43,7 @@ export interface ApiConfig {
   catalogUrl: string;
   identityUrl: string;
   ordersUrl: string;
+  dispatchUrl: string;
   tokens: TokenStore;
   /** Called when the refresh token is rejected; the app should show its login screen. */
   onLoggedOut?: () => void;
@@ -95,6 +102,7 @@ export function createApi(config: ApiConfig) {
     catalog: createClient<CatalogPaths>({ baseUrl: config.catalogUrl, fetch: authFetch }),
     identity: createClient<IdentityPaths>({ baseUrl: config.identityUrl, fetch: authFetch }),
     orders: createClient<OrdersPaths>({ baseUrl: config.ordersUrl, fetch: authFetch }),
+    dispatch: createClient<DispatchPaths>({ baseUrl: config.dispatchUrl, fetch: authFetch }),
   };
 }
 

@@ -17,6 +17,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/dispatch"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/identity"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/orders"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
@@ -85,4 +86,11 @@ func TestOrdersSpecMatchesRoutes(t *testing.T) {
 	signer, _ := auth.NewSigner(base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	orders.NewHandler(nil, signer.Verifier(), discard).Routes(r)
 	assertSame(t, specRoutes(t, "orders.yaml"), routerRoutes(t, r))
+}
+
+func TestDispatchSpecMatchesRoutes(t *testing.T) {
+	r := chi.NewRouter()
+	signer, _ := auth.NewSigner(base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	dispatch.NewHandler(nil, signer.Verifier(), discard).Routes(r)
+	assertSame(t, specRoutes(t, "dispatch.yaml"), routerRoutes(t, r))
 }

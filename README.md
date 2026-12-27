@@ -12,6 +12,7 @@ backend/            Go services (one module, one binary per service)
   cmd/catalog/      restaurant discovery and menus  (:8081)
   cmd/identity/     logins and tokens                (:8082)
   cmd/orders/       quotes, orders, order lifecycle  (:8083)
+  cmd/dispatch/     rider presence, offers, assignment (:8084)
   cmd/idctl/        create staff/admin/rider accounts, generate dev keys
   cmd/seed/         loads fake Kolkata restaurants
   db/migrations/    golang-migrate SQL migrations
@@ -38,6 +39,7 @@ make test           # unit + integration tests
 make run-catalog    # :8081
 make run-identity   # :8082, prints OTPs to its log in dev
 make run-orders     # :8083
+make run-dispatch   # :8084
 ```
 
 Try it:
@@ -73,6 +75,18 @@ curl -XPOST localhost:8083/v1/orders/quote -H "Authorization: Bearer $AT" -d '{
   "restaurant_id":"<id>","lines":[{"item_id":"<id>","quantity":2}],
   "address":{"text":"18 Park Street, Flat 3B","lat":22.5535,"lng":88.3520},"tip_paise":2000}'
 # same body plus "payment_method":"cod","idempotency_key":"<random>" to POST /v1/orders
+```
+
+### Find a rider (dispatch)
+
+```sh
+# Create a rider once, log in with OTP using "app":"rider" to get $RT
+go run ./backend/cmd/idctl create-rider -phone 9830099999 -name "Rahul Das" -dob 1998-04-02
+# Go online near the restaurant (the rider app repeats this every 15 s)
+curl -XPOST localhost:8084/v1/dispatch/rider/online -H "Authorization: Bearer $RT" -d '{"lat":22.5540,"lng":88.3522}'
+# When the restaurant accepts an order, it shows up here for 30 s
+curl localhost:8084/v1/dispatch/rider/offers -H "Authorization: Bearer $RT"
+curl -XPOST localhost:8084/v1/dispatch/rider/offers/<order_id>/accept -H "Authorization: Bearer $RT"
 ```
 
 ## API conventions

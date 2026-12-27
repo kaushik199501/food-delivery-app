@@ -3,6 +3,8 @@ package orders
 import (
 	"errors"
 	"math"
+
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 )
 
 // Pricing holds the fee rules. Defaults for now; issue #21 moves them into
@@ -92,11 +94,4 @@ func pct(amount, bp int64) int64 { return (amount*bp + 5000) / 10000 }
 
 // DistanceM is the great-circle distance in metres. Road distance comes with
 // MapmyIndia routing in #17; straight-line is close enough for fees in a city.
-func DistanceM(lat1, lng1, lat2, lng2 float64) int {
-	const r = 6371000.0
-	rad := math.Pi / 180
-	dLat := (lat2 - lat1) * rad
-	dLng := (lng2 - lng1) * rad
-	a := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLng/2)*math.Sin(dLng/2)
-	return int(math.Round(2 * r * math.Asin(math.Sqrt(a))))
-}
+func DistanceM(lat1, lng1, lat2, lng2 float64) int { return geo.DistanceM(lat1, lng1, lat2, lng2) }
