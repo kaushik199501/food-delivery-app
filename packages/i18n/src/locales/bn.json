@@ -4,7 +4,6 @@
   "common.retry": "আবার চেষ্টা করুন",
   "common.error": "কিছু একটা ভুল হয়েছে। আবার চেষ্টা করুন।",
   "common.language": "ভাষা",
-
   "auth.phone.title": "আপনার মোবাইল নম্বর দিন",
   "auth.phone.hint": "আমরা SMS-এ একটি ৬ সংখ্যার কোড পাঠাব",
   "auth.phone.invalid": "সঠিক ১০ সংখ্যার মোবাইল নম্বর দিন",
@@ -18,13 +17,11 @@
   "auth.signup.underage": "এই অ্যাপ ব্যবহার করতে আপনার বয়স অন্তত ১৮ হতে হবে",
   "auth.signup.terms": "এগিয়ে গেলে আপনি আমাদের শর্তাবলি ও গোপনীয়তা নীতিতে সম্মত হচ্ছেন",
   "auth.logout": "লগ আউট",
-
   "home.deliverTo": "ডেলিভারি ঠিকানা",
   "home.search": "রেস্তোরাঁ বা খাবার খুঁজুন",
   "home.vegOnly": "শুধু নিরামিষ",
   "home.empty": "এখানে এখনও কোনো রেস্তোরাঁ ডেলিভারি করে না",
   "home.restaurantsNearby": "আপনার কাছে {count}টি রেস্তোরাঁ",
-
   "restaurant.costForTwo": "দুজনের জন্য {amount}",
   "restaurant.deliveryTime": "{minutes} মিনিট",
   "restaurant.distance": "{distance} দূরে",
@@ -33,7 +30,6 @@
   "restaurant.nonVeg": "আমিষ",
   "restaurant.add": "যোগ করুন",
   "restaurant.unavailable": "শেষ হয়ে গেছে",
-
   "cart.title": "আপনার কার্ট",
   "cart.viewCart": "কার্ট দেখুন",
   "cart.items": "{count}টি আইটেম",
@@ -44,7 +40,6 @@
   "cart.replaceTitle": "নতুন কার্ট শুরু করবেন?",
   "cart.replaceBody": "আপনার কার্টে {restaurant}-এর আইটেম আছে। সেগুলো সরিয়ে এটি যোগ করবেন?",
   "cart.empty": "আপনার কার্ট খালি",
-
   "order.placed": "অর্ডার হয়েছে",
   "order.accepted": "রেস্তোরাঁ আপনার অর্ডার গ্রহণ করেছে",
   "order.preparing": "আপনার খাবার তৈরি হচ্ছে",
@@ -52,5 +47,15 @@
   "order.pickedUp": "পথে আছে",
   "order.delivered": "ডেলিভারি হয়েছে",
   "order.cancelled": "বাতিল হয়েছে",
-  "order.deliveryOtp": "ডেলিভারি পার্টনারকে এই কোডটি দিন: {otp}"
+  "order.deliveryOtp": "ডেলিভারি পার্টনারকে এই কোডটি দিন: {otp}",
+  "auth.tooMany": "অনেকবার চেষ্টা হয়েছে। এক মিনিট পরে আবার চেষ্টা করুন।",
+  "auth.notRegistered": "এই নম্বরটি আমাদের কাছে নথিভুক্ত নয়",
+  "auth.otp.changeNumber": "নম্বর বদলান",
+  "auth.otp.sent": "কোড পাঠানো হয়েছে",
+  "auth.signup.dobHint": "জন্ম তারিখ বেছে নিতে ট্যাপ করুন",
+  "auth.signup.namePlaceholder": "রেস্তোরাঁ যে নামে আপনাকে দেখবে",
+  "auth.welcome": "কলকাতার প্রিয় রান্নাঘর থেকে গরম খাবার",
+  "home.greeting": "নমস্কার {name}",
+  "home.comingSoon": "আপনার কাছের রেস্তোরাঁগুলো এখানে দেখা যাবে",
+  "common.offline": "আপনি অফলাইন। ইন্টারনেট সংযোগ দেখুন।"
 }

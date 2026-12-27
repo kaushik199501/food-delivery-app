@@ -32,8 +32,16 @@ PostGIS 16, Redis 7, Kafka 3.9 (single-node KRaft).
 
 ## Apps (`apps/`, TypeScript, pnpm + Turborepo)
 
-Customer and rider apps in React Native (Expo, Android first); restaurant
-dashboard and admin in Next.js. Added in follow-up PRs.
+| App | Stack | Status |
+|-----|-------|--------|
+| `customer` | Expo SDK 58, expo-router, React Query, zustand | login done; ordering next |
+| `rider` | Expo | planned |
+| `restaurant` | Next.js | planned |
+| `admin` | Next.js + Refine | planned |
+
+Apps import `@fd/api-client` (typed from `backend/api/*.yaml`) and `@fd/i18n`. Server
+data goes through React Query (cache + optimistic updates); small client state
+(session, cart) in zustand. Tokens are kept in SecureStore on mobile.
 
 ## Auth
 

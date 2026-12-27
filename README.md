@@ -17,7 +17,7 @@ backend/            Go services (one module, one binary per service)
   db/queries/       SQL for sqlc
   api/              OpenAPI specs (a Go test keeps them in step with the routes)
   internal/         service code and shared platform packages
-apps/               mobile and web apps (coming next)
+apps/customer/      customer app (Expo, Android first): see its README
 packages/           shared TypeScript: api-client, i18n, config
 docker-compose.yml  Postgres/PostGIS, Redis, Kafka for local dev
 ```

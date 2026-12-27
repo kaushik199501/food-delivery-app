@@ -55,3 +55,8 @@ jobs:
       - name: Generated API types match backend/api specs
         run: pnpm --filter @fd/api-client generate && git diff --exit-code packages/api-client/src/gen
       - run: pnpm turbo run typecheck lint test
+      - name: Customer app bundles for Android
+        run: pnpm --filter @fd/customer exec expo export --platform android --output-dir /tmp/customer-export
+        env:
+          EXPO_OFFLINE: "1"
+          CI: "1"

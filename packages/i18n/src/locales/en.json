@@ -4,7 +4,6 @@
   "common.retry": "Try again",
   "common.error": "Something went wrong. Please try again.",
   "common.language": "Language",
-
   "auth.phone.title": "Enter your mobile number",
   "auth.phone.hint": "We'll send you a 6-digit code by SMS",
   "auth.phone.invalid": "Enter a valid 10-digit mobile number",
@@ -18,13 +17,11 @@
   "auth.signup.underage": "You must be 18 or older to use this app",
   "auth.signup.terms": "By continuing you agree to our Terms and Privacy Policy",
   "auth.logout": "Log out",
-
   "home.deliverTo": "Deliver to",
   "home.search": "Search restaurants or dishes",
   "home.vegOnly": "Pure veg",
   "home.empty": "No restaurants deliver here yet",
   "home.restaurantsNearby": "{count} restaurants near you",
-
   "restaurant.costForTwo": "{amount} for two",
   "restaurant.deliveryTime": "{minutes} min",
   "restaurant.distance": "{distance} away",
@@ -33,7 +30,6 @@
   "restaurant.nonVeg": "Non-veg",
   "restaurant.add": "Add",
   "restaurant.unavailable": "Sold out",
-
   "cart.title": "Your cart",
   "cart.viewCart": "View cart",
   "cart.items": "{count} items",
@@ -44,7 +40,6 @@
   "cart.replaceTitle": "Start a new cart?",
   "cart.replaceBody": "Your cart has items from {restaurant}. Clear it and add this item?",
   "cart.empty": "Your cart is empty",
-
   "order.placed": "Order placed",
   "order.accepted": "Restaurant accepted your order",
   "order.preparing": "Your food is being prepared",
@@ -52,5 +47,15 @@
   "order.pickedUp": "On the way",
   "order.delivered": "Delivered",
   "order.cancelled": "Cancelled",
-  "order.deliveryOtp": "Share this code with your delivery partner: {otp}"
+  "order.deliveryOtp": "Share this code with your delivery partner: {otp}",
+  "auth.tooMany": "Too many attempts. Please wait a minute and try again.",
+  "auth.notRegistered": "This number isn't registered with us",
+  "auth.otp.changeNumber": "Change number",
+  "auth.otp.sent": "Code sent",
+  "auth.signup.dobHint": "Tap to pick your date of birth",
+  "auth.signup.namePlaceholder": "As you'd like the restaurant to see it",
+  "auth.welcome": "Hot food from Kolkata's favourite kitchens",
+  "home.greeting": "Hi {name}",
+  "home.comingSoon": "Restaurants near you will appear here",
+  "common.offline": "You're offline. Check your internet connection."
 }
