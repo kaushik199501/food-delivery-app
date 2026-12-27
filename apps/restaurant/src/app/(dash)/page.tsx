@@ -147,11 +147,15 @@ function OrderCard({ order: o, now, busy, onChange }: { order: Order; now: numbe
         </span>
       </div>
       <ul className="items">
-        {o.items.map((l) => (
-          <li key={l.item_id}>
+        {o.items.map((l, n) => (
+          <li key={`${l.item_id}-${n}`}>
             <span className={l.is_veg ? "veg" : "veg non"} aria-label={l.is_veg ? t("restaurant.veg") : t("restaurant.nonVeg")} />
             <span className="qty">{l.quantity}×</span>
-            <span>{l.name}</span>
+            <span>
+              {l.name}
+              {/* The kitchen must see the size and extras to cook it right. */}
+              {l.options && <span className="line-options">{l.options}</span>}
+            </span>
           </li>
         ))}
       </ul>

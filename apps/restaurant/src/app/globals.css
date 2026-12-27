@@ -150,3 +150,24 @@ label.btn:focus-within { outline: 3px solid #f0b39f; outline-offset: 1px; }
   border-radius: 16px; padding: 28px; }
 .onb-icon { font-size: 42px; }
 .onb-checks { list-style: none; padding: 0; text-align: left; display: inline-block; }
+
+/* Menu editor (#19) */
+.menu-cat-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dish-thumb { width: 48px; height: 40px; object-fit: cover; border-radius: 6px; flex: none; }
+.dish-photo { width: 160px; height: 120px; object-fit: cover; border-radius: 10px; }
+.drawer { margin: 0 0 0 auto; height: 100vh; max-height: 100vh; width: min(560px, 100vw); border: 0; padding: 20px; overflow-y: auto; background: var(--card); }
+.drawer::backdrop { background: rgba(0, 0, 0, 0.4); }
+.drawer-head { display: flex; justify-content: space-between; align-items: center; }
+.drawer-head h2 { margin: 0 0 12px; }
+.drawer-sub { margin: 20px 0 6px; font-size: 16px; }
+.drawer-foot { position: sticky; bottom: -20px; background: var(--card); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 14px 0; border-top: 1px solid var(--line); margin-top: 20px; }
+.drawer fieldset { border: 0; padding: 0; margin: 0 0 14px; }
+.drawer legend { font-weight: 600; margin-bottom: 6px; }
+.drawer input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .drawer select, .drawer textarea { min-height: 40px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; font: inherit; }
+.drawer textarea { padding: 8px 10px; }
+.drawer .row input:not([type="checkbox"]):not([type="radio"]) { flex: 1; min-width: 120px; }
+.drawer .row input.price { flex: 0 0 90px; min-width: 0; }
+.sub-list { display: grid; gap: 8px; background: var(--bg); border-radius: 10px; padding: 12px; margin-bottom: 8px; }
+.veg-btn { background: #fff; border: 1px solid var(--line); border-radius: 6px; width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.veg-btn .veg { margin-top: 0; }
+.line-options { display: block; font-size: 14px; font-weight: 600; color: var(--brand); }

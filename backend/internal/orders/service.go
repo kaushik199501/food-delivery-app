@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"math/big"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -86,6 +87,25 @@ func NewService(pool *pgxpool.Pool, catalog Catalog, pricing Pricing, log *slog.
 type CartLine struct {
 	ItemID   uuid.UUID `json:"item_id"`
 	Quantity int       `json:"quantity"`
+	// The size picked, for dishes with sizes.
+	VariantID *uuid.UUID `json:"variant_id,omitempty"`
+	// Add-ons picked.
+	AddonIDs []uuid.UUID `json:"addon_ids,omitempty"`
+}
+
+// key identifies a dish with its choices: the same dish with different
+// add-ons is a separate line.
+func (l CartLine) key() string {
+	ids := make([]string, len(l.AddonIDs))
+	for i, a := range l.AddonIDs {
+		ids[i] = a.String()
+	}
+	sort.Strings(ids)
+	v := ""
+	if l.VariantID != nil {
+		v = l.VariantID.String()
+	}
+	return l.ItemID.String() + "|" + v + "|" + strings.Join(ids, ",")
 }
 
 // Address is where the order goes.
@@ -110,6 +130,10 @@ type QuoteLine struct {
 	UnitPricePaise int64     `json:"unit_price_paise"`
 	Quantity       int       `json:"quantity"`
 	IsVeg          bool      `json:"is_veg"`
+	// Options is the size and add-ons as text, e.g. "Full · Raita".
+	Options   string      `json:"options"`
+	VariantID *uuid.UUID  `json:"variant_id,omitempty"`
+	AddonIDs  []uuid.UUID `json:"addon_ids"`
 }
 
 // Quote is the bill for a cart before it is placed.
@@ -128,15 +152,18 @@ func (s *Service) validateCart(c Cart, p Pricing) error {
 	if len(c.Lines) > p.MaxItemsPerOrder {
 		return invalid("too many different items")
 	}
-	seen := map[uuid.UUID]bool{}
+	seen := map[string]bool{}
 	for _, l := range c.Lines {
 		if l.Quantity < 1 || l.Quantity > p.MaxQuantityPerItem {
 			return invalid(fmt.Sprintf("quantity must be between 1 and %d", p.MaxQuantityPerItem))
 		}
-		if seen[l.ItemID] {
-			return invalid("each item may appear once; use quantity")
+		if len(l.AddonIDs) > 30 {
+			return invalid("too many add-ons on one dish")
 		}
-		seen[l.ItemID] = true
+		if seen[l.key()] {
+			return invalid("each dish with the same choices may appear once; use quantity")
+		}
+		seen[l.key()] = true
 	}
 	if c.Address.Lat < -90 || c.Address.Lat > 90 || c.Address.Lng < -180 || c.Address.Lng > 180 || (c.Address.Lat == 0 && c.Address.Lng == 0) {
 		return invalid("address location is missing")
@@ -157,11 +184,7 @@ func (s *Service) Quote(ctx context.Context, c Cart) (*Quote, error) {
 	if err := s.validateCart(c, pricing); err != nil {
 		return nil, err
 	}
-	ids := make([]uuid.UUID, len(c.Lines))
-	for i, l := range c.Lines {
-		ids[i] = l.ItemID
-	}
-	pc, err := s.catalog.PriceCheck(ctx, c.RestaurantID, ids, geo.Point{Lat: c.Address.Lat, Lng: c.Address.Lng})
+	pc, err := s.catalog.PriceCheck(ctx, c.RestaurantID, c.Lines, geo.Point{Lat: c.Address.Lat, Lng: c.Address.Lng})
 	if errors.Is(err, ErrRestaurantNotFound) {
 		return nil, errRestaurantGone
 	}
@@ -174,19 +197,28 @@ func (s *Service) Quote(ctx context.Context, c Cart) (*Quote, error) {
 	if err := serviceable(pc.Serviceability); err != nil {
 		return nil, err
 	}
-	byID := make(map[uuid.UUID]CatalogItem, len(pc.Items))
-	for _, it := range pc.Items {
-		byID[it.ID] = it
+	if len(pc.Lines) != len(c.Lines) {
+		return nil, fmt.Errorf("catalog priced %d of %d lines", len(pc.Lines), len(c.Lines))
 	}
 	q := &Quote{RestaurantName: pc.Restaurant.Name, restaurant: pc.Restaurant}
 	lines := make([]Line, 0, len(c.Lines))
-	for _, l := range c.Lines {
-		it, ok := byID[l.ItemID]
-		if !ok || !it.IsAvailable {
+	for i, l := range c.Lines {
+		it := pc.Lines[i]
+		switch {
+		case it.ItemID != l.ItemID:
+			return nil, fmt.Errorf("catalog priced line %d out of order", i)
+		case it.Problem == "options":
+			return nil, newErr(http.StatusConflict, "options_changed", fmt.Sprintf("the choices for %s have changed; please pick them again", it.Name))
+		case it.Problem != "" || it.UnitPricePaise <= 0:
 			return nil, errItemUnavailable
 		}
-		q.Lines = append(q.Lines, QuoteLine{ItemID: it.ID, Name: it.Name, UnitPricePaise: it.PricePaise, Quantity: l.Quantity, IsVeg: it.IsVeg})
-		lines = append(lines, Line{UnitPricePaise: it.PricePaise, Quantity: l.Quantity})
+		addons := it.AddonIDs
+		if addons == nil {
+			addons = []uuid.UUID{}
+		}
+		q.Lines = append(q.Lines, QuoteLine{ItemID: it.ItemID, Name: it.Name, UnitPricePaise: it.UnitPricePaise, Quantity: l.Quantity,
+			IsVeg: it.IsVeg, Options: it.Options, VariantID: it.VariantID, AddonIDs: addons})
+		lines = append(lines, Line{UnitPricePaise: it.UnitPricePaise, Quantity: l.Quantity})
 	}
 	dist := DistanceM(pc.Restaurant.Lat, pc.Restaurant.Lng, c.Address.Lat, c.Address.Lng)
 	bill, err := pricing.Compute(lines, dist, c.TipPaise)
@@ -292,6 +324,10 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 			items[i] = ordersdb.InsertOrderItemsParams{
 				OrderID: id, LineNo: int32(i + 1), ItemID: l.ItemID, Name: l.Name,
 				UnitPricePaise: l.UnitPricePaise, Quantity: int32(l.Quantity), IsVeg: l.IsVeg,
+				Options: l.Options, AddonIds: l.AddonIDs,
+			}
+			if l.VariantID != nil {
+				items[i].VariantID = uuid.NullUUID{UUID: *l.VariantID, Valid: true}
 			}
 		}
 		if _, err := qtx.InsertOrderItems(ctx, items); err != nil {
@@ -384,7 +420,16 @@ func toView(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, actor stri
 		v.RiderID = &r
 	}
 	for _, it := range items {
-		v.Items = append(v.Items, QuoteLine{ItemID: it.ItemID, Name: it.Name, UnitPricePaise: it.UnitPricePaise, Quantity: int(it.Quantity), IsVeg: it.IsVeg})
+		line := QuoteLine{ItemID: it.ItemID, Name: it.Name, UnitPricePaise: it.UnitPricePaise, Quantity: int(it.Quantity), IsVeg: it.IsVeg,
+			Options: it.Options, AddonIDs: it.AddonIds}
+		if it.VariantID.Valid {
+			vid := it.VariantID.UUID
+			line.VariantID = &vid
+		}
+		if line.AddonIDs == nil {
+			line.AddonIDs = []uuid.UUID{}
+		}
+		v.Items = append(v.Items, line)
 	}
 	switch actor {
 	case ActorCustomer:

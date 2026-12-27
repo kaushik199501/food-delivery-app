@@ -83,6 +83,120 @@ paths:
           content: { application/json: { schema: { type: object, required: [id, is_available], properties: { id: { type: string, format: uuid }, is_available: { type: boolean } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}/categories:
+    post:
+      operationId: createMenuCategory
+      summary: Add a menu section at the end (the restaurant's owner, or an admin)
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/RestaurantID" }]
+      requestBody: { $ref: "#/components/requestBodies/Category" }
+      responses:
+        "201": { $ref: "#/components/responses/Created" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}/categories/order:
+    put:
+      operationId: orderMenuCategories
+      summary: Set the order menu sections appear in
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/RestaurantID" }]
+      requestBody: { $ref: "#/components/requestBodies/IDs" }
+      responses:
+        "204": { description: Saved }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}/categories/{categoryID}:
+    put:
+      operationId: updateMenuCategory
+      summary: Rename a section or change when it is served
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/RestaurantID" }, { $ref: "#/components/parameters/CategoryID" }]
+      requestBody: { $ref: "#/components/requestBodies/Category" }
+      responses:
+        "204": { description: Saved }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteMenuCategory
+      summary: Delete an empty section (409 while it still has dishes)
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/RestaurantID" }, { $ref: "#/components/parameters/CategoryID" }]
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}/categories/{categoryID}/order:
+    put:
+      operationId: orderMenuItems
+      summary: Set the order of dishes in one section
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/RestaurantID" }, { $ref: "#/components/parameters/CategoryID" }]
+      requestBody: { $ref: "#/components/requestBodies/IDs" }
+      responses:
+        "204": { description: Saved }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}/items:
+    post:
+      operationId: createMenuItem
+      summary: Add a dish with its sizes and add-ons
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/RestaurantID" }]
+      requestBody: { $ref: "#/components/requestBodies/Item" }
+      responses:
+        "201": { $ref: "#/components/responses/Created" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}/items/{itemID}:
+    put:
+      operationId: updateMenuItem
+      summary: Replace a dish; sizes and add-ons sent with their id keep it, so carts stay valid
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/RestaurantID" }, { $ref: "#/components/parameters/ItemID" }]
+      requestBody: { $ref: "#/components/requestBodies/Item" }
+      responses:
+        "200": { $ref: "#/components/responses/Created" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteMenuItem
+      summary: Delete a dish and its photo (past orders keep their own copy)
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/RestaurantID" }, { $ref: "#/components/parameters/ItemID" }]
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}/items/{itemID}/photo:
+    put:
+      operationId: setMenuItemPhoto
+      summary: Upload a dish photo (JPEG, PNG or WebP up to 10 MB); stored as an 800 px JPEG
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/RestaurantID" }, { $ref: "#/components/parameters/ItemID" }]
+      requestBody:
+        required: true
+        content:
+          image/*: { schema: { type: string, format: binary } }
+      responses:
+        "200":
+          description: Stored
+          content: { application/json: { schema: { type: object, required: [image_url], properties: { image_url: { type: string } } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeMenuItemPhoto
+      summary: Take a dish's photo off
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/RestaurantID" }, { $ref: "#/components/parameters/ItemID" }]
+      responses:
+        "204": { description: Removed }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/serviceability:
     get:
       operationId: getServiceability
@@ -355,12 +469,26 @@ components:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
   parameters:
     ApplicationID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    RestaurantID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    CategoryID: { name: categoryID, in: path, required: true, schema: { type: string, format: uuid } }
+    ItemID: { name: itemID, in: path, required: true, schema: { type: string, format: uuid } }
     DocumentKind:
       name: kind
       in: path
       required: true
       schema: { type: string, enum: [fssai_licence, pan_card, cancelled_cheque, gst_certificate, shop_photo] }
   requestBodies:
+    Category:
+      required: true
+      content: { application/json: { schema: { $ref: "#/components/schemas/CategoryInput" } } }
+    Item:
+      required: true
+      content: { application/json: { schema: { $ref: "#/components/schemas/ItemInput" } } }
+    IDs:
+      required: true
+      content:
+        application/json:
+          schema: { type: object, required: [ids], properties: { ids: { type: array, items: { type: string, format: uuid } } } }
     Reason:
       required: true
       content:
@@ -371,6 +499,9 @@ components:
             additionalProperties: false
             properties: { reason: { type: string, minLength: 5, maxLength: 500 } }
   responses:
+    Created:
+      description: Saved
+      content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string, format: uuid } } } } }
     Application:
       description: The application
       content: { application/json: { schema: { $ref: "#/components/schemas/Application" } } }
@@ -392,7 +523,7 @@ components:
             message: { type: string }
             fields:
               type: object
-              description: "Form field -> problem code (required, format, length, range, too_many, pan_mismatch, outside_india, outside_area, not_verified, size, type)"
+              description: "Form field -> problem code (required, format, length, range, too_many, pan_mismatch, outside_india, outside_area, not_verified, size, type, duplicate, need_two, addon_count, min_max). Nested keys look like variants.0 or addon_groups.1.addons.2"
               additionalProperties: { type: string }
     Contract:
       type: object
@@ -535,24 +666,119 @@ components:
         image_url: { type: string }
         lat: { type: number }
         lng: { type: number }
+    Window:
+      type: object
+      nullable: true
+      description: Served only between these Kolkata times (may run past midnight); null = whenever open
+      required: [from, until]
+      properties:
+        from: { type: string, example: "07:00" }
+        until: { type: string, example: "11:30" }
+    Allergen:
+      type: string
+      enum: [gluten, dairy, nuts, peanuts, soy, fish, shellfish, sesame, mustard, celery, sulphites]
+    Variant:
+      type: object
+      required: [id, name, price_paise]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        price_paise: { type: integer }
+    Addon:
+      type: object
+      required: [id, name, price_paise, is_veg, is_available]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        price_paise: { type: integer }
+        is_veg: { type: boolean }
+        is_available: { type: boolean }
+    AddonGroup:
+      type: object
+      required: [id, name, min, max, addons]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        min: { type: integer, description: "0 = optional" }
+        max: { type: integer }
+        addons: { type: array, items: { $ref: "#/components/schemas/Addon" } }
     MenuItem:
       type: object
-      required: [id, name, description, price_paise, is_veg, is_available, image_url]
+      required: [id, name, description, price_paise, is_veg, is_available, image_url, contains_egg, spice_level, allergens, serves, variants, addon_groups, served_now]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         description: { type: string }
-        price_paise: { type: integer }
+        price_paise: { type: integer, description: "With sizes: the cheapest size" }
         is_veg: { type: boolean }
         is_available: { type: boolean }
         image_url: { type: string }
+        contains_egg: { type: boolean }
+        spice_level: { type: integer, minimum: 0, maximum: 3 }
+        allergens: { type: array, items: { $ref: "#/components/schemas/Allergen" } }
+        serves: { $ref: "#/components/schemas/Window" }
+        variants: { type: array, items: { $ref: "#/components/schemas/Variant" } }
+        addon_groups: { type: array, items: { $ref: "#/components/schemas/AddonGroup" } }
+        served_now: { type: boolean }
     MenuCategory:
       type: object
-      required: [id, name, items]
+      required: [id, name, serves, served_now, items]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+        serves: { $ref: "#/components/schemas/Window" }
+        served_now: { type: boolean }
         items: { type: array, items: { $ref: "#/components/schemas/MenuItem" } }
+    CategoryInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 60 }
+        serves: { $ref: "#/components/schemas/Window" }
+    ItemInput:
+      type: object
+      required: [category_id, name, price_paise, is_veg]
+      properties:
+        category_id: { type: string, format: uuid }
+        name: { type: string, minLength: 2, maxLength: 80 }
+        description: { type: string, maxLength: 300 }
+        price_paise: { type: integer, description: "Ignored when sizes are given" }
+        is_veg: { type: boolean }
+        contains_egg: { type: boolean }
+        spice_level: { type: integer, minimum: 0, maximum: 3 }
+        allergens: { type: array, items: { $ref: "#/components/schemas/Allergen" } }
+        serves: { $ref: "#/components/schemas/Window" }
+        variants:
+          type: array
+          description: None, or 2 to 8 sizes
+          items:
+            type: object
+            required: [name, price_paise]
+            properties: { id: { type: string, format: uuid }, name: { type: string }, price_paise: { type: integer } }
+        addon_groups:
+          type: array
+          maxItems: 6
+          items:
+            type: object
+            required: [name, min, max, addons]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              min: { type: integer }
+              max: { type: integer }
+              addons:
+                type: array
+                minItems: 1
+                maxItems: 30
+                items:
+                  type: object
+                  required: [name, price_paise, is_veg, is_available]
+                  properties:
+                    id: { type: string, format: uuid }
+                    name: { type: string }
+                    price_paise: { type: integer }
+                    is_veg: { type: boolean }
+                    is_available: { type: boolean }
     RestaurantPage:
       type: object
       required: [restaurant, menu, hours, open]

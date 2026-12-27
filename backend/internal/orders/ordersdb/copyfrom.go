@@ -36,6 +36,9 @@ func (r iteratorForInsertOrderItems) Values() ([]interface{}, error) {
 		r.rows[0].UnitPricePaise,
 		r.rows[0].Quantity,
 		r.rows[0].IsVeg,
+		r.rows[0].Options,
+		r.rows[0].VariantID,
+		r.rows[0].AddonIds,
 	}, nil
 }
 
@@ -44,5 +47,5 @@ func (r iteratorForInsertOrderItems) Err() error {
 }
 
 func (q *Queries) InsertOrderItems(ctx context.Context, arg []InsertOrderItemsParams) (int64, error) {
-	return q.db.CopyFrom(ctx, []string{"orders", "order_items"}, []string{"order_id", "line_no", "item_id", "name", "unit_price_paise", "quantity", "is_veg"}, &iteratorForInsertOrderItems{rows: arg})
+	return q.db.CopyFrom(ctx, []string{"orders", "order_items"}, []string{"order_id", "line_no", "item_id", "name", "unit_price_paise", "quantity", "is_veg", "options", "variant_id", "addon_ids"}, &iteratorForInsertOrderItems{rows: arg})
 }

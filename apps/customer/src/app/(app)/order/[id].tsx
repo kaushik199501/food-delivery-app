@@ -175,12 +175,15 @@ export default function OrderScreen() {
 
         <View style={styles.box}>
           <T style={semibold}>{t("order.items")}</T>
-          {o.items.map((i) => (
-            <View key={i.item_id} style={styles.line}>
+          {o.items.map((i, n) => (
+            <View key={`${i.item_id}-${n}`} style={styles.line}>
               <VegMark veg={i.is_veg} />
-              <T style={styles.flex}>
-                {i.quantity} × {i.name}
-              </T>
+              <View style={styles.flex}>
+                <T>
+                  {i.quantity} × {i.name}
+                </T>
+                {i.options ? <T variant="muted">{i.options}</T> : null}
+              </View>
               <T>{formatMoney(locale, i.unit_price_paise * i.quantity)}</T>
             </View>
           ))}

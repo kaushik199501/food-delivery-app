@@ -144,15 +144,21 @@ func (h *Handler) InternalRoutes(r chi.Router) {
 
 func (h *Handler) priceCheck(w http.ResponseWriter, r *http.Request) {
 	var b struct {
-		RestaurantID uuid.UUID   `json:"restaurant_id"`
-		ItemIDs      []uuid.UUID `json:"item_ids"`
-		DeliverTo    *geo.Point  `json:"deliver_to"`
+		RestaurantID uuid.UUID  `json:"restaurant_id"`
+		Lines        []Choice   `json:"lines"`
+		DeliverTo    *geo.Point `json:"deliver_to"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b); err != nil || len(b.ItemIDs) == 0 || len(b.ItemIDs) > 100 {
-		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "restaurant_id and 1 to 100 item_ids are required")
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b); err != nil || len(b.Lines) == 0 || len(b.Lines) > 100 {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "restaurant_id and 1 to 100 lines are required")
 		return
 	}
-	pc, err := h.svc.LookupItems(r.Context(), b.RestaurantID, b.ItemIDs, b.DeliverTo)
+	for _, l := range b.Lines {
+		if len(l.AddonIDs) > 50 {
+			httpx.Fail(w, http.StatusBadRequest, "invalid_request", "too many add-ons")
+			return
+		}
+	}
+	pc, err := h.svc.PriceLines(r.Context(), b.RestaurantID, b.Lines, b.DeliverTo)
 	if errors.Is(err, ErrNotFound) {
 		httpx.Fail(w, http.StatusNotFound, "not_found", "restaurant not found")
 		return

@@ -17,8 +17,8 @@ RETURNING id;
 SELECT id FROM orders.orders WHERE customer_id = @customer_id AND idempotency_key = @idempotency_key;
 
 -- name: InsertOrderItems :copyfrom
-INSERT INTO orders.order_items (order_id, line_no, item_id, name, unit_price_paise, quantity, is_veg)
-VALUES (@order_id, @line_no, @item_id, @name, @unit_price_paise, @quantity, @is_veg);
+INSERT INTO orders.order_items (order_id, line_no, item_id, name, unit_price_paise, quantity, is_veg, options, variant_id, addon_ids)
+VALUES (@order_id, @line_no, @item_id, @name, @unit_price_paise, @quantity, @is_veg, @options, @variant_id, @addon_ids);
 
 -- name: GetOrder :one
 SELECT * FROM orders.orders WHERE id = @id;

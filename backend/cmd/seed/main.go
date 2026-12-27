@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog/catalogdb"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/config"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
@@ -83,11 +84,72 @@ func Seed(ctx context.Context, q *catalogdb.Queries) (int, error) {
 		if _, err := q.InsertMenuItems(ctx, items); err != nil {
 			return 0, fmt.Errorf("%s items: %w", r.Slug, err)
 		}
+		if err := seedMenuDepth(ctx, q, id, r.Slug); err != nil {
+			return 0, fmt.Errorf("%s extras: %w", r.Slug, err)
+		}
 	}
 	if err := seedServiceability(ctx, q); err != nil {
 		return 0, err
 	}
 	return len(restaurants), nil
+}
+
+// seedMenuDepth adds the sizes, add-ons, marks and serving times from
+// seedExtras and seedServes, through the same checks the menu editor uses.
+func seedMenuDepth(ctx context.Context, q *catalogdb.Queries, rid uuid.UUID, slug string) error {
+	if serves := seedServes[slug]; len(serves) > 0 {
+		cats, err := q.ListMenuCategories(ctx, rid)
+		if err != nil {
+			return err
+		}
+		for _, c := range cats {
+			if w, ok := serves[c.Name]; ok {
+				from, until := (&catalog.Window{From: w[0], Until: w[1]}).Times()
+				if _, err := q.UpdateCategory(ctx, catalogdb.UpdateCategoryParams{ID: c.ID, RestaurantID: rid, Name: c.Name, AvailableFrom: from, AvailableUntil: until}); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	extras := seedExtras[slug]
+	if len(extras) == 0 {
+		return nil
+	}
+	items, err := q.ListMenuItems(ctx, rid)
+	if err != nil {
+		return err
+	}
+	for _, it := range items {
+		x, ok := extras[it.Name]
+		if !ok {
+			continue
+		}
+		in := catalog.ItemInput{
+			CategoryID: it.CategoryID, Name: it.Name, Description: it.Description, PricePaise: it.PricePaise,
+			IsVeg: it.IsVeg, ContainsEgg: x.Egg, SpiceLevel: x.Spice, Allergens: x.Allergens,
+		}
+		for _, sz := range x.Sizes {
+			p := sz.Rupees * 100
+			if p == 0 { // "Half" / "Full" from the dish price
+				p = it.PricePaise
+				if sz.Name == "Half" {
+					p = (it.PricePaise*6/10 + 999) / 1000 * 1000
+				}
+			}
+			in.Variants = append(in.Variants, catalog.VariantInput{Name: sz.Name, PricePaise: p})
+		}
+		for _, g := range x.Groups {
+			gi := catalog.AddonGroupInput{Name: g.Name, Min: g.Min, Max: g.Max}
+			for _, a := range g.Addons {
+				gi.Addons = append(gi.Addons, catalog.AddonInput{Name: a.Name, PricePaise: a.Rupees * 100, IsVeg: a.Veg, IsAvailable: true})
+			}
+			in.AddonGroups = append(in.AddonGroups, gi)
+		}
+		if err := catalog.ReplaceDish(ctx, q, rid, it.ID, in); err != nil {
+			return fmt.Errorf("%s: %w", it.Name, err)
+		}
+	}
+	return nil
 }
 
 // seedServiceability adds the launch zone and opening hours, without touching

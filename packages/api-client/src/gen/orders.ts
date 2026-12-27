@@ -244,10 +244,17 @@ export interface components {
             lat: number;
             lng: number;
         };
+        /** @description The same dish with different choices is a separate line. */
         CartLine: {
             /** Format: uuid */
             item_id: string;
             quantity: number;
+            /**
+             * Format: uuid
+             * @description The size, for dishes with sizes (required then)
+             */
+            variant_id?: string;
+            addon_ids?: string[];
         };
         Cart: {
             /** Format: uuid */
@@ -266,9 +273,15 @@ export interface components {
             /** Format: uuid */
             item_id: string;
             name: string;
+            /** @description Size price plus add-ons, each */
             unit_price_paise: number;
             quantity: number;
             is_veg: boolean;
+            /** @description Size and add-ons as text, e.g. "Full · Raita"; empty for a plain dish */
+            options: string;
+            /** Format: uuid */
+            variant_id?: string;
+            addon_ids: string[];
         };
         Bill: {
             items_total_paise: number;

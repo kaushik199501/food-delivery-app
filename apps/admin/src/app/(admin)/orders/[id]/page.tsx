@@ -54,10 +54,11 @@ export default function OrderShow() {
           <h2>Items</h2>
           <table className="grid compact">
             <tbody>
-              {o.items.map((l) => (
-                <tr key={l.item_id}>
+              {o.items.map((l, n) => (
+                <tr key={`${l.item_id}-${n}`}>
                   <td>
                     {l.quantity} × {l.name}
+                    {l.options && <div className="muted">{l.options}</div>}
                   </td>
                   <td className="num">{rupees(l.unit_price_paise * l.quantity)}</td>
                 </tr>

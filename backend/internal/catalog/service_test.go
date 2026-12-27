@@ -24,6 +24,7 @@ import (
 // fakeQuerier counts calls so tests can assert query counts (no N+1).
 type fakeQuerier struct {
 	noZones
+	noMenuExtras
 	restaurants map[uuid.UUID]catalogdb.GetRestaurantRow
 	cats        []catalogdb.ListMenuCategoriesRow
 	items       []catalogdb.ListMenuItemsRow
@@ -119,10 +120,14 @@ func TestRestaurantPageGroupsMenuInThreeQueriesAndCaches(t *testing.T) {
 	if q.calls != 3 {
 		t.Fatalf("want 3 queries for the page, got %d", q.calls)
 	}
-	if len(page.Menu) != 2 || page.Menu[0].Name != "Starters" || page.Menu[1].Name != "Mains" {
+	// Empty categories stay (the menu editor fills them); the customer app skips them.
+	if len(page.Menu) != 3 || page.Menu[0].Name != "Starters" || page.Menu[1].Name != "Empty" || len(page.Menu[1].Items) != 0 || page.Menu[2].Name != "Mains" {
 		t.Fatalf("unexpected menu grouping: %+v", page.Menu)
 	}
-	if got := len(page.Menu[1].Items); got != 2 {
+	if !page.Menu[0].ServedNow || !page.Menu[0].Items[0].ServedNow {
+		t.Fatal("dishes without serving times are served whenever the restaurant is open")
+	}
+	if got := len(page.Menu[2].Items); got != 2 {
 		t.Fatalf("want 2 mains, got %d", got)
 	}
 
@@ -266,7 +271,7 @@ func TestRestaurantPageHTTP(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Restaurant.Name != "Test Kitchen" || len(body.Menu) != 2 {
+	if body.Restaurant.Name != "Test Kitchen" || len(body.Menu) != 3 {
 		t.Fatalf("unexpected body: %+v", body)
 	}
 
@@ -304,3 +309,25 @@ func (noZones) ListHours(context.Context, []uuid.UUID) ([]catalogdb.CatalogResta
 }
 func (noZones) ReplaceHours(context.Context, catalogdb.ReplaceHoursParams) error { return nil }
 func (noZones) ValidShape(context.Context, string) (bool, error)                 { return true, nil }
+
+// noMenuExtras: no sizes or add-ons anywhere.
+type noMenuExtras struct{}
+
+func (noMenuExtras) ListVariantsForRestaurant(context.Context, uuid.UUID) ([]catalogdb.CatalogMenuVariant, error) {
+	return nil, nil
+}
+func (noMenuExtras) ListAddonGroupsForRestaurant(context.Context, uuid.UUID) ([]catalogdb.CatalogAddonGroup, error) {
+	return nil, nil
+}
+func (noMenuExtras) ListAddonsForRestaurant(context.Context, uuid.UUID) ([]catalogdb.CatalogAddon, error) {
+	return nil, nil
+}
+func (noMenuExtras) ListVariantsByItems(context.Context, []uuid.UUID) ([]catalogdb.CatalogMenuVariant, error) {
+	return nil, nil
+}
+func (noMenuExtras) ListAddonGroupsByItems(context.Context, []uuid.UUID) ([]catalogdb.CatalogAddonGroup, error) {
+	return nil, nil
+}
+func (noMenuExtras) ListAddonsByItems(context.Context, []uuid.UUID) ([]catalogdb.CatalogAddon, error) {
+	return nil, nil
+}

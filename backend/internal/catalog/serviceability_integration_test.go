@@ -75,7 +75,7 @@ func TestZonesAndHours(t *testing.T) {
 		t.Fatalf("outside: %+v", res)
 	}
 	// Price check sees the zone and the other zone's restaurant.
-	pc, _ := svc.LookupItems(ctx, saltLake, []uuid.UUID{uuid.New()}, &customer)
+	pc, _ := svc.PriceLines(ctx, saltLake, []Choice{{ItemID: uuid.New()}}, &customer)
 	if pc.Serviceability == nil || pc.Serviceability.SameZone {
 		t.Fatalf("salt lake should be out of the customer's zone: %+v", pc.Serviceability)
 	}

@@ -342,13 +342,16 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (uuid.
 }
 
 type InsertOrderItemsParams struct {
-	OrderID        uuid.UUID `json:"order_id"`
-	LineNo         int32     `json:"line_no"`
-	ItemID         uuid.UUID `json:"item_id"`
-	Name           string    `json:"name"`
-	UnitPricePaise int64     `json:"unit_price_paise"`
-	Quantity       int32     `json:"quantity"`
-	IsVeg          bool      `json:"is_veg"`
+	OrderID        uuid.UUID     `json:"order_id"`
+	LineNo         int32         `json:"line_no"`
+	ItemID         uuid.UUID     `json:"item_id"`
+	Name           string        `json:"name"`
+	UnitPricePaise int64         `json:"unit_price_paise"`
+	Quantity       int32         `json:"quantity"`
+	IsVeg          bool          `json:"is_veg"`
+	Options        string        `json:"options"`
+	VariantID      uuid.NullUUID `json:"variant_id"`
+	AddonIds       []uuid.UUID   `json:"addon_ids"`
 }
 
 const insertOutbox = `-- name: InsertOutbox :exec
@@ -463,7 +466,7 @@ func (q *Queries) ListCustomerOrders(ctx context.Context, arg ListCustomerOrders
 }
 
 const listItemsForOrders = `-- name: ListItemsForOrders :many
-SELECT order_id, line_no, item_id, name, unit_price_paise, quantity, is_veg FROM orders.order_items WHERE order_id = ANY($1::uuid[]) ORDER BY order_id, line_no
+SELECT order_id, line_no, item_id, name, unit_price_paise, quantity, is_veg, options, variant_id, addon_ids FROM orders.order_items WHERE order_id = ANY($1::uuid[]) ORDER BY order_id, line_no
 `
 
 // Items for a page of orders in one query (no per-order lookups).
@@ -484,6 +487,9 @@ func (q *Queries) ListItemsForOrders(ctx context.Context, orderIds []uuid.UUID) 
 			&i.UnitPricePaise,
 			&i.Quantity,
 			&i.IsVeg,
+			&i.Options,
+			&i.VariantID,
+			&i.AddonIds,
 		); err != nil {
 			return nil, err
 		}

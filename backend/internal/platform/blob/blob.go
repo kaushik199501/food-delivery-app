@@ -79,6 +79,9 @@ func (d Disk) Delete(_ context.Context, key string) error {
 type S3 struct {
 	Client *s3.Client
 	Bucket string
+	// CacheControl, when set, is stored on every object (public media whose
+	// names never change get "public, max-age=31536000, immutable").
+	CacheControl string
 }
 
 // NewS3 uses the default AWS credentials chain (the instance role on AWS).
@@ -98,6 +101,7 @@ func (s *S3) Put(ctx context.Context, key, contentType string, data []byte) erro
 		Body:                 bytes.NewReader(data),
 		ContentType:          aws.String(contentType),
 		ServerSideEncryption: types.ServerSideEncryptionAes256,
+		CacheControl:         optional(s.CacheControl),
 	})
 	return err
 }
@@ -120,4 +124,11 @@ func (s *S3) Get(ctx context.Context, key string) ([]byte, error) {
 func (s *S3) Delete(ctx context.Context, key string) error {
 	_, err := s.Client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.Bucket), Key: aws.String(key)})
 	return err
+}
+
+func optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }

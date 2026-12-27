@@ -101,15 +101,33 @@ func TestOrderEndToEnd(t *testing.T) {
 				ID          string `json:"id"`
 				Name        string `json:"name"`
 				IsAvailable bool   `json:"is_available"`
+				Variants    []struct {
+					ID string `json:"id"`
+				} `json:"variants"`
+				AddonGroups []struct {
+					Min    int `json:"min"`
+					Addons []struct {
+						ID string `json:"id"`
+					} `json:"addons"`
+				} `json:"addon_groups"`
 			} `json:"items"`
 		} `json:"menu"`
 	}
 	call(t, "GET", catalogURL+"/v1/restaurants/"+restaurantID.String(), "", nil, &page)
+	// Two plain dishes, and one with a size and an add-on (#19).
 	var lines []map[string]any
+	custom := false
 	for _, c := range page.Menu {
 		for _, it := range c.Items {
-			if it.IsAvailable && len(lines) < 2 {
+			plain := len(it.Variants) == 0 && len(it.AddonGroups) == 0
+			switch {
+			case !it.IsAvailable:
+			case plain && len(lines) < 2:
 				lines = append(lines, map[string]any{"item_id": it.ID, "quantity": 1})
+			case !plain && !custom && len(it.Variants) > 0 && len(it.AddonGroups) > 0:
+				custom = true
+				lines = append(lines, map[string]any{"item_id": it.ID, "quantity": 2,
+					"variant_id": it.Variants[len(it.Variants)-1].ID, "addon_ids": []string{it.AddonGroups[0].Addons[0].ID}})
 			}
 		}
 	}
@@ -133,6 +151,16 @@ func TestOrderEndToEnd(t *testing.T) {
 	step("placed order %s for ₹%.2f", order.Code, float64(quote.Bill.TotalPaise)/100)
 	if order.Bill.TotalPaise != quote.Bill.TotalPaise {
 		t.Fatalf("placed total %d differs from quote %d", order.Bill.TotalPaise, quote.Bill.TotalPaise)
+	}
+	if custom {
+		found := false
+		for _, l := range order.Items {
+			found = found || l.Options != ""
+		}
+		if !found {
+			t.Fatalf("the customised line lost its size and add-on: %+v", order.Items)
+		}
+		step("customised line kept its choices")
 	}
 
 	// ---- The restaurant sees it on its board and accepts ----
@@ -237,6 +265,10 @@ type orderView struct {
 	Bill        struct {
 		TotalPaise int64 `json:"total_paise"`
 	} `json:"bill"`
+	Items []struct {
+		Name    string `json:"name"`
+		Options string `json:"options"`
+	} `json:"items"`
 }
 
 func hasPrefix(set map[string]bool, prefix string) bool {

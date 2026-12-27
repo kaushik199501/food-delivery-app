@@ -18,7 +18,12 @@ For a standalone APK: `npx eas-cli@latest build -p android --profile preview` (n
 - `src/app/(app)/index.tsx`: home. Location (falls back to Park Street with a note), search
   (debounced, name or cuisine), pure-veg toggle, restaurants nearest first with ETA, distance,
   cost for two; pull to refresh.
-- `src/app/(app)/restaurant/[id].tsx`: menu by category with veg marks and Add / − n + steppers.
+- `src/app/(app)/restaurant/[id].tsx`: menu by category with veg marks, egg / spice / allergen
+  notes, lazy-loaded photos and Add / − n + steppers. Dishes served later ("Served 07:00–11:00")
+  can't be added yet. Dishes with sizes or add-ons open `src/components/CustomiseSheet.tsx`: pick a
+  size, tick extras (radio or checkbox by the group's rule, required groups marked), price updates
+  live. "+" on such a dish asks "Repeat your last choice?". Rules live in `src/lib/customise.ts`;
+  the cart (`src/lib/cart.ts`) keeps one line per dish + choices.
   Adding from a second restaurant asks before clearing the cart (one restaurant per cart).
 - `src/app/(app)/addresses`: saved addresses (#16). `index` lists them (default first; edit,
   make default, delete with confirm, all optimistic) and, opened with `?pick=1`, chooses where the

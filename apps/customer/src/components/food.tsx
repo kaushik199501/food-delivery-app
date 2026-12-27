@@ -1,4 +1,5 @@
-import { formatMoney } from "@fd/i18n";
+import type { MenuItem } from "@fd/api-client";
+import { formatMoney, type MessageKey } from "@fd/i18n";
 import { router } from "expo-router";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -21,6 +22,20 @@ export function VegMark({ veg }: { veg: boolean }) {
       <View style={veg ? [styles.vegDot, { backgroundColor: c }] : [styles.nonVegTri, { borderBottomColor: c }]} />
     </View>
   );
+}
+
+/**
+ * Small facts under a dish name: egg, spice, allergens. Text as well as
+ * symbols, so screen readers and first-time users get the meaning.
+ */
+export function DishMarks({ item }: { item: Pick<MenuItem, "contains_egg" | "spice_level" | "allergens"> }) {
+  const { t } = useI18n();
+  const parts: string[] = [];
+  if (item.contains_egg) parts.push(`🥚 ${t("dish.egg")}`);
+  if (item.spice_level > 0) parts.push(`${"🌶".repeat(item.spice_level)} ${t(`dish.spice.${item.spice_level}` as MessageKey)}`);
+  if (item.allergens.length) parts.push(`${t("dish.contains")} ${item.allergens.map((a) => t(`allergen.${a}` as MessageKey)).join(", ")}`);
+  if (!parts.length) return null;
+  return <T variant="muted">{parts.join(" · ")}</T>;
 }
 
 /** "Add" turns into a − 1 + stepper; changes show instantly (optimistic, local cart). */

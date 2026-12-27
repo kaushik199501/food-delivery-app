@@ -15,13 +15,18 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 )
 
-// CatalogItem is a menu item as the catalog prices it right now.
-type CatalogItem struct {
-	ID          uuid.UUID `json:"id"`
-	Name        string    `json:"name"`
-	PricePaise  int64     `json:"price_paise"`
-	IsVeg       bool      `json:"is_veg"`
-	IsAvailable bool      `json:"is_available"`
+// CatalogLine is one cart line priced by the catalog, with the size and
+// add-ons the customer chose.
+type CatalogLine struct {
+	ItemID         uuid.UUID   `json:"item_id"`
+	Name           string      `json:"name"`
+	Options        string      `json:"options"`
+	UnitPricePaise int64       `json:"unit_price_paise"`
+	IsVeg          bool        `json:"is_veg"`
+	VariantID      *uuid.UUID  `json:"variant_id"`
+	AddonIDs       []uuid.UUID `json:"addon_ids"`
+	// "", "unavailable" (gone, out of stock, not served now) or "options".
+	Problem string `json:"problem"`
 }
 
 // CatalogRestaurant is the part of a restaurant an order needs.
@@ -37,7 +42,7 @@ type CatalogRestaurant struct {
 // PriceCheck is the catalog's answer for one cart.
 type PriceCheck struct {
 	Restaurant     CatalogRestaurant `json:"restaurant"`
-	Items          []CatalogItem     `json:"items"`
+	Lines          []CatalogLine     `json:"lines"`
 	Serviceability *Serviceability   `json:"serviceability"`
 }
 
@@ -55,7 +60,7 @@ type Serviceability struct {
 
 // Catalog prices carts. Orders never trust prices sent by the app.
 type Catalog interface {
-	PriceCheck(ctx context.Context, restaurantID uuid.UUID, itemIDs []uuid.UUID, to geo.Point) (*PriceCheck, error)
+	PriceCheck(ctx context.Context, restaurantID uuid.UUID, lines []CartLine, to geo.Point) (*PriceCheck, error)
 }
 
 // ErrRestaurantNotFound means the catalog has no such restaurant.
@@ -68,8 +73,17 @@ type HTTPCatalog struct {
 	Client      *http.Client
 }
 
-func (c *HTTPCatalog) PriceCheck(ctx context.Context, restaurantID uuid.UUID, itemIDs []uuid.UUID, to geo.Point) (*PriceCheck, error) {
-	body, _ := json.Marshal(map[string]any{"restaurant_id": restaurantID, "item_ids": itemIDs, "deliver_to": to})
+func (c *HTTPCatalog) PriceCheck(ctx context.Context, restaurantID uuid.UUID, lines []CartLine, to geo.Point) (*PriceCheck, error) {
+	type choice struct {
+		ItemID    uuid.UUID   `json:"item_id"`
+		VariantID *uuid.UUID  `json:"variant_id,omitempty"`
+		AddonIDs  []uuid.UUID `json:"addon_ids,omitempty"`
+	}
+	cs := make([]choice, len(lines))
+	for i, l := range lines {
+		cs[i] = choice{ItemID: l.ItemID, VariantID: l.VariantID, AddonIDs: l.AddonIDs}
+	}
+	body, _ := json.Marshal(map[string]any{"restaurant_id": restaurantID, "lines": cs, "deliver_to": to})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/internal/v1/price-check", bytes.NewReader(body))
 	if err != nil {
 		return nil, err

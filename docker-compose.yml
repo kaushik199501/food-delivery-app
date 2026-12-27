@@ -106,10 +106,13 @@ services:
     <<: *backend
     command: ["catalog"]
     ports: ["8081:8081"]
-    # Partner KYC documents (S3 in production via KYC_S3_BUCKET).
+    # Partner KYC documents (S3 in production via KYC_S3_BUCKET) and dish
+    # photos (public S3 + CDN in production via MEDIA_S3_BUCKET / MEDIA_BASE_URL;
+    # here catalog serves them itself at http://localhost:8081/media/).
     environment:
       <<: *backendenv
       BLOB_DIR: /data/blobs
+      MEDIA_DIR: /data/blobs/media
     volumes: [blobs:/data/blobs]
     healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/readyz"] }
 

@@ -120,9 +120,10 @@ export default function TripScreen() {
             </Card>
             <Card>
               <T variant="muted">{t("rider.trip.items")}</T>
-              {o.items.map((l) => (
-                <T key={l.item_id}>
+              {o.items.map((l, n) => (
+                <T key={`${l.item_id}-${n}`}>
                   {l.quantity} × {l.name}
+                  {l.options ? ` (${l.options})` : ""}
                 </T>
               ))}
             </Card>
