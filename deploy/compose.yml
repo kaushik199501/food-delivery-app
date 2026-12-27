@@ -30,6 +30,7 @@ x-backend: &backend
     AUTH_JWT_PUBLIC_KEY: ${AUTH_JWT_PUBLIC_KEY:?}
     INTERNAL_API_KEY: ${INTERNAL_API_KEY:?}
     CATALOG_INTERNAL_URL: http://catalog:8081
+    IDENTITY_INTERNAL_URL: http://identity:8082
     ORDERS_INTERNAL_URL: http://orders:8083
     DISPATCH_INTERNAL_URL: http://dispatch:8084
     ORDERS_URL: http://orders:8083
@@ -100,6 +101,12 @@ services:
   catalog:
     <<: *backend
     command: ["catalog"]
+    environment:
+      <<: *env
+      # Restaurant sign-up documents. Access comes from the server's IAM role.
+      KYC_S3_BUCKET: ${KYC_S3_BUCKET:?}
+      KYC_ENCRYPTION_KEY: ${KYC_ENCRYPTION_KEY:?}
+      AWS_REGION: ${AWS_REGION:?}
     healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/readyz"] }
 
   identity:
@@ -110,6 +117,7 @@ services:
       AUTH_JWT_PRIVATE_KEY: ${AUTH_JWT_PRIVATE_KEY:?}
       IDENTITY_ENC_KEY: ${IDENTITY_ENC_KEY:?}
       IDENTITY_OTP_PEPPER: ${IDENTITY_OTP_PEPPER:?}
+      MAPPLS_REST_KEY: ${MAPPLS_REST_KEY:-}
     healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8082/readyz"] }
 
   orders:

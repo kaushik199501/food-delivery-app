@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs ON the server, started by deploy.sh through SSM. Backs up the database,
-# then starts the given version. Usage: server.sh <repository> <tag> <bucket> <env-parameter> <region>
+# then starts the given version. Usage: server.sh <repository> <tag> <bucket> <documents-bucket> <env-parameter> <region>
 set -euo pipefail
-repo=$1 tag=$2 bucket=$3 param=$4 region=$5
+repo=$1 tag=$2 bucket=$3 documents=$4 param=$5 region=$6
 export AWS_DEFAULT_REGION=$region HOME=/root
 umask 077
 cd /opt/delivery
@@ -15,6 +15,8 @@ chmod 644 caddy/Caddyfile
   aws ssm get-parameter --name "$param" --with-decryption --query Parameter.Value --output text
   echo "REPO=$repo"
   echo "TAG=$tag"
+  echo "KYC_S3_BUCKET=$documents"
+  echo "AWS_REGION=$region"
 } > .env.new
 mv .env.new .env
 

@@ -50,6 +50,21 @@ Resources:
             Prefix: backups/
             ExpirationInDays: 14
 
+  # Owners' identity and bank documents, kept apart from deploy files and backups.
+  DocumentsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+
   Role:
     Type: AWS::IAM::Role
     Properties:
@@ -82,6 +97,13 @@ Resources:
                 Action: s3:PutObject
                 Resource: !Sub ${Bucket.Arn}/backups/*
               - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub ${DocumentsBucket.Arn}/*
+              # Lets a missing document read as "not found" instead of "access denied".
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DocumentsBucket.Arn
+              - Effect: Allow
                 Action: ssm:GetParameter
                 Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/delivery/${EnvName}/*
 
@@ -106,7 +128,8 @@ Resources:
       IamInstanceProfile: !Ref InstanceProfile
       SecurityGroupIds: [!GetAtt SecurityGroup.GroupId]
       CreditSpecification: { CPUCredits: standard }
-      MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 1 }
+      # Two hops, so the catalog container can use the role to reach the documents bucket.
+      MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 2 }
       BlockDeviceMappings:
         - DeviceName: /dev/xvda
           Ebs: { VolumeSize: !Ref DiskGiB, VolumeType: gp3, Encrypted: true }
@@ -141,3 +164,4 @@ Outputs:
   Instance: { Value: !Ref Server }
   Repository: { Value: !GetAtt Repository.RepositoryUri }
   Bucket: { Value: !Ref Bucket }
+  DocumentsBucket: { Value: !Ref DocumentsBucket }

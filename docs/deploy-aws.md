@@ -21,7 +21,8 @@ phones, browsers ──► Elastic IP ──► EC2 t3.small, Docker Compose
                                        └─ admin.<domain>       admin panel
                                     postgres, redis, kafka (not reachable from outside)
 ECR              Docker images, three per version
-S3 (private)     deploy files, database backups kept 14 days
+S3 (private)     one bucket for deploy files and database backups (kept 14 days),
+                 one for the documents restaurants upload when they sign up
 Parameter Store  secrets, encrypted
 ```
 
@@ -111,10 +112,11 @@ These are new secrets, separate from your local `.env`. Git ignores `deploy/dev.
 To change a setting later, edit the file, run the last command again with
 `--overwrite`, and deploy.
 
-Don't change these two after the first deploy:
+Don't change these three after the first deploy:
 
 - `POSTGRES_PASSWORD`: Postgres only reads it when the database is first created.
 - `IDENTITY_ENC_KEY`: staff could no longer log in, because it encrypts their 2FA secrets.
+- `KYC_ENCRYPTION_KEY`: the bank account numbers restaurants gave could no longer be read.
 
 ## 4. Deploy
 
@@ -185,6 +187,9 @@ idctl create-rider -phone 98XXXXXXXX -name "Ravi" -dob 1998-04-02
 The restaurant id is the `id` in the restaurant list from step 5. Log in to both dashboards
 now, because an account has no 2FA until its first login.
 
+Restaurants can also sign themselves up from the dashboard's login page. Use only made-up
+details on this server: the ID and bank checks are simulated.
+
 - Admin panel: `https://admin.dev.yourdomain.in`
 - Restaurant dashboard: `https://restaurant.dev.yourdomain.in`
 
@@ -247,6 +252,7 @@ rm restore.dump
 docker compose up -d --wait
 ```
 
+Uploaded sign-up documents live in their own bucket and aren't part of these backups.
 Backups happen only when you deploy, which is fine for test data and not for real
 customers.
 
@@ -263,10 +269,11 @@ aws cloudformation deploy --stack-name delivery-dev \
 the server charge; the disk and address still cost about $5.50 a month. Use
 `start-instances` to resume. The services start by themselves.
 
-**Delete everything**, including the database and backups:
+**Delete everything**, including the database, backups and uploaded documents:
 
 ```sh
 aws s3 rm "s3://<Bucket>" --recursive
+aws s3 rm "s3://<DocumentsBucket>" --recursive
 aws cloudformation delete-stack --stack-name delivery-dev
 aws ssm delete-parameter --name /delivery/dev/env
 ```
@@ -299,6 +306,8 @@ database between deploys. These need to be in place first:
 - **An SMS provider.** `identity` refuses to start with `APP_ENV=production`, because
   login codes would only go to a log file.
 - **Real online payments.** Today "Pay online" is a test mode that takes no money.
+- **Real ID and bank checks** for restaurant sign-ups. Today they are simulated.
+- **A map provider.** The maps use OpenStreetMap's free tiles, which are for development only.
 - **Your decisions** on a payment gateway, a separate AWS account for production
   (recommended, so a dev mistake can't touch it), and automatic deploys.
 

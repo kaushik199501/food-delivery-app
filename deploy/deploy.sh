@@ -15,7 +15,7 @@ out() {
   aws cloudformation describe-stacks --stack-name "$stack" \
     --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text
 }
-repo=$(out Repository) bucket=$(out Bucket) instance=$(out Instance)
+repo=$(out Repository) bucket=$(out Bucket) documents=$(out DocumentsBucket) instance=$(out Instance)
 if [ -z "$instance" ] || [ "$instance" = None ]; then
   echo "Stack $stack has no outputs; create it first (docs/deploy-aws.md, step 2)." >&2
   exit 1
@@ -46,7 +46,7 @@ for f in compose.yml caddy/Caddyfile server.sh; do
 done
 
 echo "Deploying $tag to $env..."
-run="cloud-init status --wait >/dev/null; aws s3 cp --only-show-errors s3://$bucket/deploy/server.sh /opt/delivery/server.sh --region $region && bash /opt/delivery/server.sh $repo $tag $bucket /delivery/$env/env $region"
+run="cloud-init status --wait >/dev/null; aws s3 cp --only-show-errors s3://$bucket/deploy/server.sh /opt/delivery/server.sh --region $region && bash /opt/delivery/server.sh $repo $tag $bucket $documents /delivery/$env/env $region"
 id=$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript \
   --comment "deploy $tag" --parameters "commands=[\"$run\"]" --query Command.CommandId --output text)
 
