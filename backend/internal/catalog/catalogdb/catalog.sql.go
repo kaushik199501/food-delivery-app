@@ -178,6 +178,38 @@ func (q *Queries) CreateApplication(ctx context.Context, userID uuid.UUID) (uuid
 	return id, err
 }
 
+const createBanner = `-- name: CreateBanner :one
+INSERT INTO catalog.banners (title, subtitle, target_kind, target, starts_at, ends_at, is_active, sort_order)
+VALUES ($1, $2, $3, $4, $5, $6, $7,
+        (SELECT coalesce(max(sort_order), 0) + 1 FROM catalog.banners))
+RETURNING id
+`
+
+type CreateBannerParams struct {
+	Title      string             `json:"title"`
+	Subtitle   string             `json:"subtitle"`
+	TargetKind string             `json:"target_kind"`
+	Target     string             `json:"target"`
+	StartsAt   pgtype.Timestamptz `json:"starts_at"`
+	EndsAt     pgtype.Timestamptz `json:"ends_at"`
+	IsActive   bool               `json:"is_active"`
+}
+
+func (q *Queries) CreateBanner(ctx context.Context, arg CreateBannerParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createBanner,
+		arg.Title,
+		arg.Subtitle,
+		arg.TargetKind,
+		arg.Target,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.IsActive,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createCategory = `-- name: CreateCategory :one
 
 INSERT INTO catalog.menu_categories (restaurant_id, name, sort_order, available_from, available_until)
@@ -341,6 +373,17 @@ type DeleteAddonsExceptParams struct {
 func (q *Queries) DeleteAddonsExcept(ctx context.Context, arg DeleteAddonsExceptParams) error {
 	_, err := q.db.Exec(ctx, deleteAddonsExcept, arg.GroupID, arg.Keep)
 	return err
+}
+
+const deleteBanner = `-- name: DeleteBanner :one
+DELETE FROM catalog.banners WHERE id = $1 RETURNING image_url
+`
+
+func (q *Queries) DeleteBanner(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, deleteBanner, id)
+	var image_url string
+	err := row.Scan(&image_url)
+	return image_url, err
 }
 
 const deleteEmptyCategory = `-- name: DeleteEmptyCategory :execrows
@@ -597,6 +640,17 @@ func (q *Queries) GetApplicationByUser(ctx context.Context, userID uuid.UUID) (G
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getBannerImage = `-- name: GetBannerImage :one
+SELECT image_url FROM catalog.banners WHERE id = $1
+`
+
+func (q *Queries) GetBannerImage(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getBannerImage, id)
+	var image_url string
+	err := row.Scan(&image_url)
+	return image_url, err
 }
 
 const getItemImage = `-- name: GetItemImage :one
@@ -903,6 +957,44 @@ func (q *Queries) ListApplications(ctx context.Context, arg ListApplicationsPara
 	return items, nil
 }
 
+const listBanners = `-- name: ListBanners :many
+SELECT id, title, subtitle, image_url, target_kind, target, starts_at, ends_at, is_active, sort_order, created_at
+FROM catalog.banners
+ORDER BY sort_order, created_at
+`
+
+func (q *Queries) ListBanners(ctx context.Context) ([]CatalogBanner, error) {
+	rows, err := q.db.Query(ctx, listBanners)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CatalogBanner{}
+	for rows.Next() {
+		var i CatalogBanner
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Subtitle,
+			&i.ImageUrl,
+			&i.TargetKind,
+			&i.Target,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.IsActive,
+			&i.SortOrder,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listHours = `-- name: ListHours :many
 SELECT restaurant_id, day_of_week, opens, closes
 FROM catalog.restaurant_hours
@@ -924,6 +1016,54 @@ func (q *Queries) ListHours(ctx context.Context, ids []uuid.UUID) ([]CatalogRest
 			&i.DayOfWeek,
 			&i.Opens,
 			&i.Closes,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLiveBanners = `-- name: ListLiveBanners :many
+SELECT id, title, subtitle, image_url, target_kind, target, starts_at, ends_at
+FROM catalog.banners
+WHERE is_active
+ORDER BY sort_order, created_at
+`
+
+type ListLiveBannersRow struct {
+	ID         uuid.UUID          `json:"id"`
+	Title      string             `json:"title"`
+	Subtitle   string             `json:"subtitle"`
+	ImageUrl   string             `json:"image_url"`
+	TargetKind string             `json:"target_kind"`
+	Target     string             `json:"target"`
+	StartsAt   pgtype.Timestamptz `json:"starts_at"`
+	EndsAt     pgtype.Timestamptz `json:"ends_at"`
+}
+
+// Active banners; the date window is checked per request so the list can be cached.
+func (q *Queries) ListLiveBanners(ctx context.Context) ([]ListLiveBannersRow, error) {
+	rows, err := q.db.Query(ctx, listLiveBanners)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListLiveBannersRow{}
+	for rows.Next() {
+		var i ListLiveBannersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Subtitle,
+			&i.ImageUrl,
+			&i.TargetKind,
+			&i.Target,
+			&i.StartsAt,
+			&i.EndsAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1304,6 +1444,20 @@ func (q *Queries) MarkRoleGranted(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const orderBanners = `-- name: OrderBanners :execrows
+UPDATE catalog.banners b SET sort_order = o.n
+FROM unnest($1::uuid[]) WITH ORDINALITY AS o(id, n)
+WHERE b.id = o.id
+`
+
+func (q *Queries) OrderBanners(ctx context.Context, ids []uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, orderBanners, ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const orderCategories = `-- name: OrderCategories :execrows
 UPDATE catalog.menu_categories c SET sort_order = o.n
 FROM unnest($2::uuid[]) WITH ORDINALITY AS o(id, n)
@@ -1477,6 +1631,83 @@ func (q *Queries) SaveApplication(ctx context.Context, arg SaveApplicationParams
 	return result.RowsAffected(), nil
 }
 
+const searchDishes = `-- name: SearchDishes :many
+
+SELECT i.id, i.restaurant_id, i.name, i.description, i.price_paise, i.is_veg, i.image_url, i.is_available,
+       (EXISTS (SELECT 1 FROM catalog.menu_variants v WHERE v.item_id = i.id)
+        OR EXISTS (SELECT 1 FROM catalog.addon_groups g WHERE g.item_id = i.id))::bool AS has_options,
+       (ts_rank(i.search, to_tsquery('simple', $1::text))
+        + word_similarity($2::text, i.name))::float8 AS score
+FROM catalog.menu_items i
+WHERE i.restaurant_id = ANY($3::uuid[])
+  AND (i.search @@ to_tsquery('simple', $1::text)
+       OR i.name ILIKE '%' || $2::text || '%'
+       OR (char_length($2::text) >= 5 AND word_similarity($2::text, i.name) >= 0.45))
+ORDER BY score DESC, i.name
+LIMIT $4::int
+`
+
+type SearchDishesParams struct {
+	Words         string      `json:"words"`
+	Query         string      `json:"query"`
+	RestaurantIds []uuid.UUID `json:"restaurant_ids"`
+	MaxResults    int32       `json:"max_results"`
+}
+
+type SearchDishesRow struct {
+	ID           uuid.UUID `json:"id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	Name         string    `json:"name"`
+	Description  string    `json:"description"`
+	PricePaise   int64     `json:"price_paise"`
+	IsVeg        bool      `json:"is_veg"`
+	ImageUrl     string    `json:"image_url"`
+	IsAvailable  bool      `json:"is_available"`
+	HasOptions   bool      `json:"has_options"`
+	Score        float64   `json:"score"`
+}
+
+// ---------- Search and discovery (#20) ----------
+// Dishes at the restaurants given (the customer's nearby list) whose words
+// start with what was typed (@words, a prefix tsquery such as "biry:*"), that
+// contain it, or, for 5+ letters, that are a near spelling ("biriyani").
+// Bounded by restaurant_id; menu_items_search and menu_items_name_trgm help.
+func (q *Queries) SearchDishes(ctx context.Context, arg SearchDishesParams) ([]SearchDishesRow, error) {
+	rows, err := q.db.Query(ctx, searchDishes,
+		arg.Words,
+		arg.Query,
+		arg.RestaurantIds,
+		arg.MaxResults,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchDishesRow{}
+	for rows.Next() {
+		var i SearchDishesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.Name,
+			&i.Description,
+			&i.PricePaise,
+			&i.IsVeg,
+			&i.ImageUrl,
+			&i.IsAvailable,
+			&i.HasOptions,
+			&i.Score,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setApplicationDocuments = `-- name: SetApplicationDocuments :execrows
 UPDATE catalog.applications SET documents = $1, updated_at = now()
 WHERE id = $2 AND status IN ('draft', 'changes_requested')
@@ -1489,6 +1720,23 @@ type SetApplicationDocumentsParams struct {
 
 func (q *Queries) SetApplicationDocuments(ctx context.Context, arg SetApplicationDocumentsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setApplicationDocuments, arg.Documents, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setBannerImage = `-- name: SetBannerImage :execrows
+UPDATE catalog.banners SET image_url = $1 WHERE id = $2
+`
+
+type SetBannerImageParams struct {
+	ImageUrl string    `json:"image_url"`
+	ID       uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SetBannerImage(ctx context.Context, arg SetBannerImageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setBannerImage, arg.ImageUrl, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -1583,6 +1831,41 @@ func (q *Queries) SubmitApplication(ctx context.Context, arg SubmitApplicationPa
 		arg.ContractVersion,
 		arg.CommissionBps,
 		arg.AcceptedIp,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateBanner = `-- name: UpdateBanner :execrows
+UPDATE catalog.banners
+SET title = $1, subtitle = $2, target_kind = $3, target = $4,
+    starts_at = $5, ends_at = $6, is_active = $7
+WHERE id = $8
+`
+
+type UpdateBannerParams struct {
+	Title      string             `json:"title"`
+	Subtitle   string             `json:"subtitle"`
+	TargetKind string             `json:"target_kind"`
+	Target     string             `json:"target"`
+	StartsAt   pgtype.Timestamptz `json:"starts_at"`
+	EndsAt     pgtype.Timestamptz `json:"ends_at"`
+	IsActive   bool               `json:"is_active"`
+	ID         uuid.UUID          `json:"id"`
+}
+
+func (q *Queries) UpdateBanner(ctx context.Context, arg UpdateBannerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateBanner,
+		arg.Title,
+		arg.Subtitle,
+		arg.TargetKind,
+		arg.Target,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.IsActive,
 		arg.ID,
 	)
 	if err != nil {

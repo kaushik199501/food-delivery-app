@@ -51,6 +51,9 @@ type Querier interface {
 	ListVariantsByItems(ctx context.Context, ids []uuid.UUID) ([]catalogdb.CatalogMenuVariant, error)
 	ListAddonGroupsByItems(ctx context.Context, ids []uuid.UUID) ([]catalogdb.CatalogAddonGroup, error)
 	ListAddonsByItems(ctx context.Context, ids []uuid.UUID) ([]catalogdb.CatalogAddon, error)
+	// Search and discovery (#20)
+	SearchDishes(ctx context.Context, arg catalogdb.SearchDishesParams) ([]catalogdb.SearchDishesRow, error)
+	ListLiveBanners(ctx context.Context) ([]catalogdb.ListLiveBannersRow, error)
 }
 
 // Service holds catalog business logic.
@@ -74,48 +77,29 @@ type NearbyParams struct {
 	RadiusM  float64
 	Query    string
 	Limit    int32
+	Filters
 }
 
-// Nearby lists restaurants around a point, nearest first, with open/closed and
-// delivery time. With zones set up, only restaurants in the customer's zone are
-// listed. Three queries whatever the list length. Not cached: results depend
-// on the customer's exact location and the time.
+// Nearby lists restaurants around a point with open/closed and delivery
+// time, filtered and ranked (open first; relevance by default). With zones
+// set up, only restaurants in the customer's zone are listed. Three to four
+// queries whatever the list length. Not cached: results depend on the
+// customer's exact location and the time.
 func (s *Service) Nearby(ctx context.Context, p NearbyParams) (NearbyResult, error) {
-	zone, err := s.ZoneAt(ctx, p.Lat, p.Lng)
-	if err != nil {
-		return NearbyResult{}, err
-	}
+	all, zone, err := s.candidates(ctx, p.Lat, p.Lng, p.RadiusM, p.Query, maxCandidates)
 	out := NearbyResult{Restaurants: []NearbyRestaurant{}, Zone: zone}
-	if zone.Status == ZoneOutside {
-		return out, nil
-	}
-	q := pgtype.Text{}
-	if p.Query != "" {
-		q = pgtype.Text{String: p.Query, Valid: true}
-	}
-	arg := catalogdb.ListNearbyRestaurantsParams{Lat: p.Lat, Lng: p.Lng, RadiusM: p.RadiusM, Query: q, MaxResults: p.Limit}
-	if zone.ID != nil {
-		arg.ZoneID = pgtype.UUID{Bytes: *zone.ID, Valid: true}
-	}
-	rows, err := s.q.ListNearbyRestaurants(ctx, arg)
-	if err != nil || len(rows) == 0 {
-		return out, err
-	}
-	ids := make([]uuid.UUID, len(rows))
-	for i, r := range rows {
-		ids[i] = r.ID
-	}
-	hours, err := s.q.ListHours(ctx, ids)
 	if err != nil {
 		return out, err
 	}
-	slots, now := slotsFromRows(hours), s.now()
-	for _, r := range rows {
-		out.Restaurants = append(out.Restaurants, NearbyRestaurant{
-			ListNearbyRestaurantsRow: r,
-			OpenState:                OpenAt(slots[r.ID], now),
-			EtaMinutes:               geo.ETAMinutes(int(r.PrepTimeMinutes), int(r.DistanceM)),
-		})
+	for _, r := range all {
+		if p.keep(r) {
+			out.Restaurants = append(out.Restaurants, r)
+		}
+	}
+	out.Total = len(out.Restaurants)
+	rank(out.Restaurants, p.Sort)
+	if int32(len(out.Restaurants)) > p.Limit {
+		out.Restaurants = out.Restaurants[:p.Limit]
 	}
 	return out, nil
 }

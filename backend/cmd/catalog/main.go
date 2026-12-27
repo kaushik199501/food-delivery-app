@@ -91,11 +91,12 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	catalog.NewOnboardingHandler(onboarding, verifier, log).Routes(r)
-	editor, err := newMenuEditor(ctx, r, pool, svc, log)
+	media, mediaBase, err := newMedia(ctx, r)
 	if err != nil {
 		return err
 	}
-	catalog.NewMenuHandler(editor, verifier, log).Routes(r)
+	catalog.NewMenuHandler(catalog.NewMenuEditor(pool, svc, media, mediaBase, log), verifier, log).Routes(r)
+	catalog.NewBannerHandler(catalog.NewBannerAdmin(pool, svc, media, mediaBase, log), verifier, log).Routes(r)
 	r.Group(func(r chi.Router) {
 		r.Use(auth.InternalOnly(config.Env("INTERNAL_API_KEY", "")))
 		h.InternalRoutes(r)
@@ -104,31 +105,31 @@ func run(ctx context.Context, log *slog.Logger) error {
 	return httpx.Serve(ctx, log, config.Env("CATALOG_HTTP_ADDR", ":8081"), r)
 }
 
-// newMenuEditor stores dish photos in a public S3 bucket behind the CDN in
-// production (MEDIA_S3_BUCKET + MEDIA_BASE_URL); in development they go to
-// disk and catalog serves them itself at /media/.
-func newMenuEditor(ctx context.Context, r chi.Router, pool *pgxpool.Pool, svc *catalog.Service, log *slog.Logger) (*catalog.MenuEditor, error) {
+// newMedia is where dish photos and banners go: a public S3 bucket behind the
+// CDN in production (MEDIA_S3_BUCKET + MEDIA_BASE_URL); in development a
+// folder that catalog serves itself at /media/.
+func newMedia(ctx context.Context, r chi.Router) (blob.Store, string, error) {
 	base := config.Env("MEDIA_BASE_URL", "")
 	if bucket := config.Env("MEDIA_S3_BUCKET", ""); bucket != "" {
 		if base == "" {
-			return nil, errors.New("MEDIA_BASE_URL is required with MEDIA_S3_BUCKET")
+			return nil, "", errors.New("MEDIA_BASE_URL is required with MEDIA_S3_BUCKET")
 		}
 		s3, err := blob.NewS3(ctx, bucket)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		s3.CacheControl = "public, max-age=31536000, immutable"
-		return catalog.NewMenuEditor(pool, svc, s3, base, log), nil
+		return s3, base, nil
 	}
 	if config.Env("APP_ENV", "dev") == "production" {
-		return nil, errors.New("MEDIA_S3_BUCKET is required in production")
+		return nil, "", errors.New("MEDIA_S3_BUCKET is required in production")
 	}
 	store := blob.Disk{Dir: config.Env("MEDIA_DIR", "./data/media")}
 	catalog.MediaRoutes(r, store)
 	if base == "" {
 		base = "http://localhost:8081/media"
 	}
-	return catalog.NewMenuEditor(pool, svc, store, base, log), nil
+	return store, base, nil
 }
 
 // devKYCKey is used only outside production when KYC_ENCRYPTION_KEY is unset,

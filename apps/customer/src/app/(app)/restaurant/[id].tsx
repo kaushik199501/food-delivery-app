@@ -1,8 +1,8 @@
-import type { MenuItem } from "@fd/api-client";
+import type { MenuCategory, MenuItem } from "@fd/api-client";
 import { formatMoney, formatOpensAt } from "@fd/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Image, SectionList, StyleSheet, View } from "react-native";
 
 import { CustomiseSheet } from "@/components/CustomiseSheet";
@@ -14,9 +14,12 @@ import { useI18n } from "@/lib/i18n";
 import { api } from "@/lib/session";
 import { colors, fontFamily, fontSize, space } from "@/lib/theme";
 
+type Section = { title: string; serves: MenuCategory["serves"]; servedNow: boolean; data: MenuItem[] };
+
 /** One restaurant: header facts, then the menu by category with add buttons. */
 export default function RestaurantScreen() {
-  const { id = "" } = useLocalSearchParams<{ id: string }>();
+  const { id = "", dish } = useLocalSearchParams<{ id: string; dish?: string }>();
+  const listRef = useRef<SectionList<MenuItem, Section>>(null);
   const { t, locale } = useI18n();
   const cart = useCart();
   const [customising, setCustomising] = useState<MenuItem | null>(null);
@@ -30,6 +33,20 @@ export default function RestaurantScreen() {
     },
     staleTime: 5 * 60_000, // menus change rarely; the server caches them too
   });
+
+  // Opened from search: scroll to that dish once the menu is here.
+  const sections: Section[] = (page.data?.menu ?? [])
+    .filter((c) => c.items.length > 0)
+    .map((c) => ({ title: c.name, serves: c.serves, servedNow: c.served_now, data: c.items }));
+  useEffect(() => {
+    if (!dish || !sections.length) return;
+    const sectionIndex = sections.findIndex((s) => s.data.some((i) => i.id === dish));
+    if (sectionIndex < 0) return;
+    const itemIndex = sections[sectionIndex]!.data.findIndex((i) => i.id === dish);
+    const go = () => listRef.current?.scrollToLocation({ sectionIndex, itemIndex: itemIndex + 1, viewOffset: 80, animated: true });
+    const timer = setTimeout(go, 300);
+    return () => clearTimeout(timer);
+  }, [dish, sections.length]);
 
   if (page.isPending) {
     return (
@@ -49,7 +66,7 @@ export default function RestaurantScreen() {
     );
   }
 
-  const { restaurant: r, menu, open } = page.data;
+  const { restaurant: r, open } = page.data;
   const closedByHours = !open.open_now;
   const closed = !r.is_accepting_orders || closedByHours;
 
@@ -93,7 +110,9 @@ export default function RestaurantScreen() {
   return (
     <Screen>
       <SectionList
-        sections={menu.filter((c) => c.items.length > 0).map((c) => ({ title: c.name, serves: c.serves, servedNow: c.served_now, data: c.items }))}
+        ref={listRef}
+        sections={sections}
+        onScrollToIndexFailed={() => undefined}
         keyExtractor={(i) => i.id}
         stickySectionHeadersEnabled
         ListHeaderComponent={
@@ -133,7 +152,7 @@ export default function RestaurantScreen() {
         renderItem={({ item }) => {
           const later = !item.served_now;
           return (
-            <View style={styles.item}>
+            <View style={[styles.item, item.id === dish && styles.found]}>
               <View style={styles.itemText}>
                 <VegMark veg={item.is_veg} />
                 <T style={{ fontFamily: fontFamily(locale, "semibold") }}>{item.name}</T>
@@ -192,6 +211,7 @@ const styles = StyleSheet.create({
   },
   itemText: { flex: 1, gap: 2 },
   side: { alignItems: "center", gap: space.xs },
+  found: { backgroundColor: "#FFF7E6", borderRadius: 8, paddingHorizontal: space.sm },
   photo: { width: 96, height: 80, borderRadius: 10, backgroundColor: colors.surface },
   small: { fontSize: 12 },
   pad: { paddingBottom: 96 },

@@ -15,9 +15,15 @@ For a standalone APK: `npx eas-cli@latest build -p android --profile preview` (n
 
 - `src/app/(auth)`: phone, OTP (auto-submits at 6 digits, SMS autofill, 30 s resend timer), sign-up
   (name + date-of-birth picker; under-18s blocked on the phone and on the server).
-- `src/app/(app)/index.tsx`: home. Location (falls back to Park Street with a note), search
-  (debounced, name or cuisine), pure-veg toggle, restaurants nearest first with ETA, distance,
-  cost for two; pull to refresh.
+- `src/app/(app)/index.tsx`: home. Location (falls back to Park Street with a note), a search box
+  that opens the search screen, then the feed from `GET /v1/home`: banners (a tap opens a
+  restaurant, a collection, a cuisine or a search), "What's on your mind?" cuisine chips and
+  collection rows with **See all**. Below, every restaurant with filter chips (Sort, Rating 4.0+,
+  Fast delivery, Pure veg, Under ₹300 for two, Clear); open ones first; pull to refresh. Filter
+  rules live in `src/lib/discovery.ts`.
+- `src/app/(app)/search.tsx`: search as you type (dishes grouped by restaurant, and restaurants);
+  spelling doesn't have to be exact. Recent searches are kept only on the phone. Tapping a dish
+  opens the restaurant scrolled to it, highlighted.
 - `src/app/(app)/restaurant/[id].tsx`: menu by category with veg marks, egg / spice / allergen
   notes, lazy-loaded photos and Add / − n + steppers. Dishes served later ("Served 07:00–11:00")
   can't be added yet. Dishes with sizes or add-ons open `src/components/CustomiseSheet.tsx`: pick a

@@ -11,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Restaurants near a point, nearest first */
+        /** Restaurants near a point, filtered and ranked (open first, then the chosen sort) */
         get: operations["listNearbyRestaurants"];
         put?: never;
         post?: never;
@@ -189,6 +189,110 @@ export interface paths {
         post?: never;
         /** Take a dish's photo off */
         delete: operations["removeMenuItemPhoto"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home feed for a point - live banners, cuisine chips, collections (rows of restaurants) */
+        get: operations["getHomeFeed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Restaurants (name, cuisine) and dishes (word starts, contains, near spellings for 5+ letters) near a point */
+        get: operations["search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/banners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every home banner in display order (admins) */
+        get: operations["adminListBanners"];
+        put?: never;
+        /** Add a banner at the end */
+        post: operations["adminCreateBanner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/banners/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the display order */
+        put: operations["adminOrderBanners"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/banners/{bannerID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a banner's text, target, dates or switch */
+        put: operations["adminUpdateBanner"];
+        post?: never;
+        /** Delete a banner and its picture */
+        delete: operations["adminDeleteBanner"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/banners/{bannerID}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload the banner picture (JPEG, PNG or WebP up to 10 MB); stored as a 1200 px JPEG */
+        put: operations["adminSetBannerImage"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -589,6 +693,75 @@ export interface components {
             /** Format: date-time */
             reviewed_at: string | null;
         };
+        /** @enum {string} */
+        CollectionKey: "top_rated" | "fast" | "pure_veg" | "budget";
+        /** @enum {string} */
+        BannerTargetKind: "restaurant" | "cuisine" | "collection" | "search";
+        Banner: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            subtitle: string;
+            image_url: string;
+            target_kind: components["schemas"]["BannerTargetKind"];
+            /** @description Restaurant id, cuisine, collection key or search words */
+            target: string;
+            /** Format: date-time */
+            starts_at: string | null;
+            /** Format: date-time */
+            ends_at: string | null;
+        };
+        AdminBanner: components["schemas"]["Banner"] & {
+            is_active: boolean;
+            /** @description Active and inside its dates */
+            live_now: boolean;
+        };
+        BannerInput: {
+            title: string;
+            subtitle?: string;
+            target_kind: components["schemas"]["BannerTargetKind"];
+            target: string;
+            /** Format: date-time */
+            starts_at?: string | null;
+            /** Format: date-time */
+            ends_at?: string | null;
+            is_active: boolean;
+        };
+        HomeFeed: {
+            zone: components["schemas"]["ZoneInfo"];
+            banners: components["schemas"]["Banner"][];
+            cuisines: {
+                name: string;
+                count: number;
+            }[];
+            /** @description Rows with at least 2 restaurants, up to 10 each */
+            collections: {
+                key: components["schemas"]["CollectionKey"];
+                restaurants: components["schemas"]["RestaurantSummary"][];
+            }[];
+        };
+        DishHit: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string;
+            price_paise: number;
+            is_veg: boolean;
+            is_available: boolean;
+            image_url: string;
+            /** @description Has sizes or add-ons */
+            has_options: boolean;
+        };
+        SearchResult: {
+            query: string;
+            restaurants: components["schemas"]["RestaurantSummary"][];
+            /** @description Grouped by restaurant, best match first, orderable restaurants first; up to 5 dishes each */
+            dishes: {
+                restaurant: components["schemas"]["RestaurantSummary"];
+                dishes: components["schemas"]["DishHit"][];
+            }[];
+            zone: components["schemas"]["ZoneInfo"];
+        };
         RestaurantSummary: {
             /** Format: uuid */
             id: string;
@@ -813,12 +986,20 @@ export interface components {
     };
     parameters: {
         ApplicationID: string;
+        Lat: number;
+        Lng: number;
+        BannerID: string;
         RestaurantID: string;
         CategoryID: string;
         ItemID: string;
         DocumentKind: "fssai_licence" | "pan_card" | "cancelled_cheque" | "gst_certificate" | "shop_photo";
     };
     requestBodies: {
+        Banner: {
+            content: {
+                "application/json": components["schemas"]["BannerInput"];
+            };
+        };
         Category: {
             content: {
                 "application/json": components["schemas"]["CategoryInput"];
@@ -852,12 +1033,24 @@ export interface operations {
     listNearbyRestaurants: {
         parameters: {
             query: {
-                lat: number;
-                lng: number;
+                lat: components["parameters"]["Lat"];
+                lng: components["parameters"]["Lng"];
                 radius_m?: number;
                 limit?: number;
                 /** @description Name (fuzzy) or cuisine */
                 q?: string;
+                /** @description relevance (default: rating with few-ratings damping, minus 0.1 per km), distance, rating, eta, cost_low, cost_high */
+                sort?: "relevance" | "distance" | "rating" | "eta" | "cost_low" | "cost_high";
+                min_rating?: number;
+                /** @description Minutes */
+                max_eta?: number;
+                /** @description Cost for two */
+                max_cost_paise?: number;
+                /** @description 1 = pure veg only */
+                veg?: "0" | "1" | "true" | "false";
+                cuisine?: string;
+                /** @description A home collection's filters (top_rated, fast, pure_veg, budget); other filters add to it */
+                collection?: components["schemas"]["CollectionKey"];
             };
             header?: never;
             path?: never;
@@ -873,6 +1066,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         restaurants: components["schemas"]["RestaurantSummary"][];
+                        /** @description Matching restaurants before the limit */
+                        total: number;
                         zone: components["schemas"]["ZoneInfo"];
                     };
                 };
@@ -1193,6 +1388,184 @@ export interface operations {
             };
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    getHomeFeed: {
+        parameters: {
+            query: {
+                lat: components["parameters"]["Lat"];
+                lng: components["parameters"]["Lng"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Feed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeFeed"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    search: {
+        parameters: {
+            query: {
+                lat: components["parameters"]["Lat"];
+                lng: components["parameters"]["Lng"];
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Results */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResult"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    adminListBanners: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Banners */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        banners: components["schemas"]["AdminBanner"][];
+                    };
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    adminCreateBanner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Banner"];
+        responses: {
+            201: components["responses"]["Created"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    adminOrderBanners: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["IDs"];
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    adminUpdateBanner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bannerID: components["parameters"]["BannerID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Banner"];
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    adminDeleteBanner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bannerID: components["parameters"]["BannerID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    adminSetBannerImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bannerID: components["parameters"]["BannerID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/*": string;
+            };
+        };
+        responses: {
+            /** @description Stored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        image_url: string;
+                    };
+                };
+            };
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
     getServiceability: {

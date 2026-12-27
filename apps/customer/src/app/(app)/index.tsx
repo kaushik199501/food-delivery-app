@@ -1,52 +1,150 @@
-import type { RestaurantSummary } from "@fd/api-client";
-import { formatDistance, formatMoney, formatOpensAt } from "@fd/i18n";
+import type { Banner, HomeFeed } from "@fd/api-client";
+import type { MessageKey } from "@fd/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, TextInput, View } from "react-native";
+import { useState } from "react";
+import { ActivityIndicator, FlatList, Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 
 import { CartBar, VegMark } from "@/components/food";
 import { LanguagePicker } from "@/components/LanguagePicker";
+import { MiniCard, openRestaurant, RestaurantCard } from "@/components/RestaurantCard";
 import { Button, Screen, T } from "@/components/ui";
-import { useI18n } from "@/lib/i18n";
 import { labelOf, useDeliveryPlace } from "@/lib/addresses";
+import { activeCount, bannerAction, filterQuery, type ListFilters, NO_FILTERS, SORTS } from "@/lib/discovery";
+import { useI18n } from "@/lib/i18n";
 import { api } from "@/lib/session";
 import { colors, fontFamily, fontSize, radius, space, touch } from "@/lib/theme";
 
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const id = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(id);
-  }, [value, ms]);
-  return v;
-}
-
-/** Home: where you are, a search box, a veg toggle, and restaurants nearest first. */
+/**
+ * Home: where you are, a search box, then the feed (offers, cuisines,
+ * collections) and every restaurant with filter chips. Open restaurants
+ * always come first.
+ */
 export default function Home() {
   const { t, locale } = useI18n();
   const { place: spot, loading: locating } = useDeliveryPlace();
-  const [query, setQuery] = useState("");
-  const [vegOnly, setVegOnly] = useState(false);
-  const q = useDebounced(query.trim(), 300);
+  const [filters, setFilters] = useState<ListFilters>(NO_FILTERS);
+  const [sorting, setSorting] = useState(false);
+  const at = [spot.lat.toFixed(3), spot.lng.toFixed(3)];
+  const semibold = { fontFamily: fontFamily(locale, "semibold") };
 
-  const restaurants = useQuery({
-    queryKey: ["restaurants", spot.lat.toFixed(3), spot.lng.toFixed(3), q],
+  const feed = useQuery({
+    queryKey: ["home", ...at],
+    queryFn: async (): Promise<HomeFeed> => {
+      const { data, error } = await api.catalog.GET("/v1/home", { params: { query: { lat: spot.lat, lng: spot.lng } } });
+      if (error) throw new Error(error.error.message);
+      return data;
+    },
+    enabled: !locating,
+    staleTime: 60_000,
+  });
+
+  const list = useQuery({
+    queryKey: ["restaurants", ...at, filters],
     queryFn: async () => {
       const { data, error } = await api.catalog.GET("/v1/restaurants", {
-        params: { query: { lat: spot.lat, lng: spot.lng, ...(q ? { q } : {}) } },
+        params: { query: { lat: spot.lat, lng: spot.lng, ...filterQuery(filters) } },
       });
       if (error) throw new Error(error.error.message);
       return data;
     },
     enabled: !locating,
+    placeholderData: (prev) => prev, // keep the old list while a filter changes
   });
 
-  const zone = restaurants.data?.zone;
-  // Open restaurants first; the server already sorts each group by distance.
-  const list = (restaurants.data?.restaurants ?? [])
-    .filter((r) => !vegOnly || r.is_pure_veg)
-    .sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)));
+  const zone = list.data?.zone ?? feed.data?.zone;
+  const filtering = activeCount(filters) > 0;
+  const set = (patch: Partial<ListFilters>) => setFilters((f) => ({ ...f, ...patch }));
+
+  function tapBanner(b: Banner) {
+    const a = bannerAction(b);
+    if (a.kind === "restaurant") openRestaurant(a.id);
+    else if (a.kind === "search") router.push({ pathname: "/search", params: { q: a.q } });
+    else setFilters(a.filters);
+  }
+
+  const header = (
+    <>
+      {zone?.status === "paused" ? (
+        <View style={styles.notice} accessibilityLiveRegion="polite">
+          <T style={semibold}>{t("zone.pausedTitle", { zone: zone.name ?? "" })}</T>
+          <T>{zone.reason ? t("zone.pausedBody", { reason: zone.reason }) : t("zone.pausedNoReason")}</T>
+        </View>
+      ) : null}
+
+      {!filtering && feed.data ? (
+        <>
+          {feed.data.banners.length ? (
+            <FlatList
+              horizontal
+              data={feed.data.banners}
+              keyExtractor={(b) => b.id}
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.row}
+              renderItem={({ item: b }) => (
+                <Pressable accessibilityRole="button" accessibilityLabel={`${b.title}. ${b.subtitle}`} onPress={() => tapBanner(b)} style={styles.banner}>
+                  {b.image_url ? <Image source={{ uri: b.image_url }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+                  <View style={[styles.bannerText, b.image_url ? styles.bannerShade : null]}>
+                    <T style={[styles.bannerTitle, semibold]} numberOfLines={2}>
+                      {b.title}
+                    </T>
+                    {b.subtitle ? (
+                      <T style={styles.bannerSub} numberOfLines={2}>
+                        {b.subtitle}
+                      </T>
+                    ) : null}
+                  </View>
+                </Pressable>
+              )}
+            />
+          ) : null}
+
+          {feed.data.cuisines.length ? (
+            <>
+              <T style={[styles.heading, semibold]}>{t("home.whatsOnYourMind")}</T>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+                {feed.data.cuisines.map((c) => (
+                  <Chip key={c.name} label={cuisineLabel(t, c.name)} onPress={() => set({ cuisine: c.name })} />
+                ))}
+              </ScrollView>
+            </>
+          ) : null}
+
+          {feed.data.collections.map((c) => (
+            <View key={c.key}>
+              <View style={styles.rowHead}>
+                <T style={[styles.heading, semibold]}>{t(`collection.${c.key}` as MessageKey)}</T>
+                <Button kind="link" title={t("home.seeAll")} onPress={() => set({ collection: c.key })} />
+              </View>
+              <FlatList
+                horizontal
+                data={c.restaurants}
+                keyExtractor={(r) => r.id}
+                renderItem={({ item }) => <MiniCard r={item} />}
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.row}
+              />
+            </View>
+          ))}
+        </>
+      ) : null}
+
+      <T style={[styles.heading, semibold]} accessibilityRole="header">
+        {filters.collection ? t(`collection.${filters.collection}` as MessageKey) : t("home.allRestaurants")}
+        {list.data ? ` (${list.data.total})` : ""}
+      </T>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} keyboardShouldPersistTaps="handled">
+        <Chip label={`${t("filter.sort")}: ${t(`sort.${filters.sort}` as MessageKey)} ▾`} on={filters.sort !== "relevance"} onPress={() => setSorting(true)} />
+        {filters.collection ? <Chip label={`${t(`collection.${filters.collection}` as MessageKey)} ✕`} on onPress={() => set({ collection: undefined })} /> : null}
+        {filters.cuisine ? <Chip label={`${cuisineLabel(t, filters.cuisine)} ✕`} on onPress={() => set({ cuisine: undefined })} /> : null}
+        <Chip label={t("filter.rating4")} on={filters.rating4} onPress={() => set({ rating4: !filters.rating4 })} />
+        <Chip label={t("filter.fast")} on={filters.fast} onPress={() => set({ fast: !filters.fast })} />
+        <Chip label={t("home.vegOnly")} on={filters.veg} veg onPress={() => set({ veg: !filters.veg })} />
+        <Chip label={t("filter.budget")} on={filters.budget} onPress={() => set({ budget: !filters.budget })} />
+        {filtering ? <Chip label={t("filter.clear", { count: activeCount(filters) })} onPress={() => setFilters(NO_FILTERS)} /> : null}
+      </ScrollView>
+    </>
+  );
 
   return (
     <Screen>
@@ -61,123 +159,102 @@ export default function Home() {
             {t("home.deliverTo")}
             {spot.kind === "saved" ? ` · ${labelOf(t, spot.address)}` : ""} ▾
           </T>
-          <T numberOfLines={1} style={{ fontFamily: fontFamily(locale, "semibold") }}>
+          <T numberOfLines={1} style={semibold}>
             {spot.label || "…"}
           </T>
         </Pressable>
+        <LanguagePicker />
         <Button kind="link" title={t("home.yourOrders")} onPress={() => router.push("/orders")} />
       </View>
       {!locating && spot.kind === "here" && !spot.fromDevice ? <T variant="muted">{t("home.locationDenied")}</T> : null}
 
-      <TextInput
-        value={query}
-        onChangeText={setQuery}
-        placeholder={t("home.search")}
-        placeholderTextColor={colors.textMuted}
-        accessibilityLabel={t("home.search")}
-        returnKeyType="search"
-        clearButtonMode="while-editing"
-        maxLength={60}
-        style={[styles.search, { fontFamily: fontFamily(locale) }]}
-      />
-      <View style={styles.filters}>
-        <Pressable
-          accessibilityRole="switch"
-          accessibilityState={{ checked: vegOnly }}
-          onPress={() => setVegOnly((v) => !v)}
-          style={[styles.chip, vegOnly && styles.chipOn]}
-        >
-          <VegMark veg />
-          <T style={vegOnly ? styles.chipTextOn : undefined}>{t("home.vegOnly")}</T>
-        </Pressable>
-        <View style={styles.flex} />
-        <LanguagePicker />
-      </View>
+      <Pressable accessibilityRole="search" onPress={() => router.push("/search")} style={styles.search}>
+        <T variant="muted">🔍 {t("search.placeholder")}</T>
+      </Pressable>
 
-      {restaurants.isPending ? (
+      {list.isPending ? (
         <ActivityIndicator style={styles.loader} color={colors.brand} size="large" />
-      ) : restaurants.isError ? (
+      ) : list.isError ? (
         <View style={styles.center}>
           <T>{t("common.error")}</T>
-          <Button kind="link" title={t("common.retry")} onPress={() => restaurants.refetch()} />
+          <Button kind="link" title={t("common.retry")} onPress={() => list.refetch()} />
         </View>
       ) : zone?.status === "outside" ? (
         <View style={styles.center}>
-          <T variant="title" style={styles.centerText}>{t("zone.outsideTitle")}</T>
-          <T variant="muted" style={styles.centerText}>{t("zone.outsideBody")}</T>
+          <T variant="title" style={styles.centerText}>
+            {t("zone.outsideTitle")}
+          </T>
+          <T variant="muted" style={styles.centerText}>
+            {t("zone.outsideBody")}
+          </T>
           <Button kind="link" title={t("address.change")} onPress={() => router.push({ pathname: "/addresses", params: { pick: "1" } })} />
         </View>
       ) : (
         <FlatList
-          data={list}
+          data={list.data?.restaurants ?? []}
           keyExtractor={(r) => r.id}
           renderItem={({ item }) => <RestaurantCard r={item} />}
           ItemSeparatorComponent={() => <View style={styles.sep} />}
-          ListHeaderComponent={
-            <>
-              {zone?.status === "paused" ? (
-                <View style={styles.banner} accessibilityLiveRegion="polite">
-                  <T style={{ fontFamily: fontFamily(locale, "semibold") }}>{t("zone.pausedTitle", { zone: zone.name ?? "" })}</T>
-                  <T>{zone.reason ? t("zone.pausedBody", { reason: zone.reason }) : t("zone.pausedNoReason")}</T>
-                </View>
-              ) : null}
-              {list.length ? <T variant="muted">{t("home.restaurantsNearby", { count: list.length })}</T> : null}
-            </>
+          ListHeaderComponent={header}
+          ListEmptyComponent={
+            <View style={styles.center}>
+              <T style={styles.centerText}>{filtering ? t("filter.none") : t("home.empty")}</T>
+              {filtering ? <Button kind="link" title={t("filter.clear", { count: activeCount(filters) })} onPress={() => setFilters(NO_FILTERS)} /> : null}
+            </View>
           }
-          ListEmptyComponent={<T style={styles.empty}>{q ? t("home.searchEmpty", { query: q }) : t("home.empty")}</T>}
-          refreshControl={<RefreshControl refreshing={restaurants.isRefetching} onRefresh={() => void restaurants.refetch()} />}
+          refreshControl={
+            <RefreshControl
+              refreshing={list.isRefetching && !list.isPlaceholderData}
+              onRefresh={() => {
+                void list.refetch();
+                void feed.refetch();
+              }}
+            />
+          }
           contentContainerStyle={styles.listPad}
-          keyboardShouldPersistTaps="handled"
           initialNumToRender={8}
           windowSize={7}
         />
       )}
+
+      <Modal visible={sorting} transparent animationType="fade" onRequestClose={() => setSorting(false)}>
+        <Pressable style={styles.scrim} onPress={() => setSorting(false)} accessibilityLabel={t("common.close")} />
+        <View style={styles.sheet}>
+          <T style={[styles.heading, semibold]}>{t("filter.sortBy")}</T>
+          {SORTS.map((s) => (
+            <Pressable
+              key={s}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: filters.sort === s }}
+              style={styles.sortRow}
+              onPress={() => {
+                set({ sort: s });
+                setSorting(false);
+              }}
+            >
+              <T style={filters.sort === s ? semibold : undefined}>{t(`sort.${s}` as MessageKey)}</T>
+              <T>{filters.sort === s ? "●" : "○"}</T>
+            </Pressable>
+          ))}
+        </View>
+      </Modal>
       <CartBar />
     </Screen>
   );
 }
 
-function isOpen(r: RestaurantSummary): boolean {
-  return r.is_accepting_orders && r.open_now;
+/** Known cuisines are translated; others show as they are, capitalised. */
+function cuisineLabel(t: (k: MessageKey) => string, c: string): string {
+  const key = `cuisine.${c.replace(/\s+/g, "_")}` as MessageKey;
+  const v = t(key);
+  return v === key ? c.charAt(0).toUpperCase() + c.slice(1) : v;
 }
 
-function RestaurantCard({ r }: { r: RestaurantSummary }) {
-  const { t, locale } = useI18n();
-  const closed = !isOpen(r);
+function Chip({ label, on, veg, onPress }: { label: string; on?: boolean; veg?: boolean; onPress: () => void }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={() => router.push({ pathname: "/restaurant/[id]", params: { id: r.id } })}
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed, closed && styles.closed]}
-    >
-      <View style={styles.cardTop}>
-        <T style={[styles.name, { fontFamily: fontFamily(locale, "semibold") }]} numberOfLines={1}>
-          {r.name}
-        </T>
-        {r.rating > 0 ? (
-          <View style={styles.rating}>
-            <T style={styles.ratingText}>{r.rating.toFixed(1)} ★</T>
-          </View>
-        ) : null}
-      </View>
-      <T variant="muted" numberOfLines={1}>
-        {r.cuisines.join(", ")} · {r.area}
-      </T>
-      <T variant="muted">
-        {t("restaurant.deliveryTime", { minutes: r.eta_minutes })} ·{" "}
-        {formatDistance(locale, r.distance_m)} · {t("restaurant.costForTwo", { amount: formatMoney(locale, r.avg_cost_for_two_paise) })}
-      </T>
-      {r.is_pure_veg ? (
-        <View style={styles.inline}>
-          <VegMark veg />
-          <T variant="muted">{t("home.vegOnly")}</T>
-        </View>
-      ) : null}
-      {closed ? (
-        <T variant="error">
-          {!r.open_now && r.opens_at ? `${t("open.closedNow")} · ${formatOpensAt(locale, r.opens_at)}` : t("restaurant.closed")}
-        </T>
-      ) : null}
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: !!on }} onPress={onPress} style={[styles.chip, on && styles.chipOn]}>
+      {veg ? <VegMark veg /> : null}
+      <T style={on ? styles.chipTextOn : undefined}>{label}</T>
     </Pressable>
   );
 }
@@ -185,41 +262,25 @@ function RestaurantCard({ r }: { r: RestaurantSummary }) {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   header: { flexDirection: "row", alignItems: "center", paddingTop: space.sm, gap: space.sm },
-  search: {
-    minHeight: touch,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    paddingHorizontal: space.md,
-    fontSize: fontSize.md,
-    color: colors.text,
-    marginTop: space.sm,
-  },
-  filters: { flexDirection: "row", alignItems: "center", gap: space.sm, paddingVertical: space.sm },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.xs,
-    minHeight: 40,
-    paddingHorizontal: space.md,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  chipOn: { borderColor: colors.veg, backgroundColor: "#E8F5EC" },
-  chipTextOn: { color: colors.veg },
+  search: { minHeight: touch, borderRadius: radius.md, backgroundColor: colors.surface, paddingHorizontal: space.md, justifyContent: "center", marginVertical: space.sm },
+  row: { gap: space.sm, paddingVertical: space.xs },
+  rowHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  heading: { fontSize: fontSize.lg, marginTop: space.md, marginBottom: space.xs },
+  banner: { width: 300, height: 140, borderRadius: radius.lg, overflow: "hidden", backgroundColor: colors.brand, justifyContent: "flex-end" },
+  bannerText: { padding: space.md, gap: 2 },
+  bannerShade: { backgroundColor: "rgba(0,0,0,0.38)" },
+  bannerTitle: { color: "#fff", fontSize: fontSize.lg },
+  bannerSub: { color: "#fff" },
+  chip: { flexDirection: "row", alignItems: "center", gap: space.xs, minHeight: 40, paddingHorizontal: space.md, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border },
+  chipOn: { borderColor: colors.brand, backgroundColor: "#FDECEE" },
+  chipTextOn: { color: colors.brandDark },
   loader: { marginTop: space.xl },
   center: { alignItems: "center", marginTop: space.xl, gap: space.sm },
-  empty: { textAlign: "center", marginTop: space.xl, color: colors.textMuted },
-  listPad: { paddingBottom: 96, gap: space.sm },
-  sep: { height: 1, backgroundColor: colors.border },
-  card: { paddingVertical: space.md, gap: 2 },
-  cardPressed: { backgroundColor: colors.surface },
-  closed: { opacity: 0.6 },
-  cardTop: { flexDirection: "row", alignItems: "center", gap: space.sm },
-  name: { flex: 1, fontSize: fontSize.lg },
-  rating: { backgroundColor: colors.veg, borderRadius: radius.sm, paddingHorizontal: 6, paddingVertical: 2 },
-  ratingText: { color: "#fff", fontSize: 13 },
-  inline: { flexDirection: "row", alignItems: "center", gap: space.xs },
   centerText: { textAlign: "center" },
-  banner: { backgroundColor: "#FFF7E6", borderColor: "#F5C56B", borderWidth: 1, borderRadius: radius.md, padding: space.md, gap: space.xs, marginBottom: space.sm },
+  listPad: { paddingBottom: 96 },
+  sep: { height: 1, backgroundColor: colors.border },
+  notice: { backgroundColor: "#FFF7E6", borderColor: "#F5C56B", borderWidth: 1, borderRadius: radius.md, padding: space.md, gap: space.xs, marginBottom: space.sm },
+  scrim: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)" },
+  sheet: { backgroundColor: colors.background, padding: space.md, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, paddingBottom: space.xl },
+  sortRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", minHeight: touch },
 });

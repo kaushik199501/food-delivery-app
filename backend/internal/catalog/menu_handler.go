@@ -50,7 +50,7 @@ func (h *MenuHandler) Routes(r chi.Router) {
 func MediaRoutes(r chi.Router, store blob.Store) {
 	r.Get("/media/*", func(w http.ResponseWriter, r *http.Request) {
 		key := chi.URLParam(r, "*")
-		if !strings.HasPrefix(key, "menu/") || !strings.HasSuffix(key, ".jpg") {
+		if !(strings.HasPrefix(key, "menu/") || strings.HasPrefix(key, "banners/")) || !strings.HasSuffix(key, ".jpg") {
 			http.NotFound(w, r)
 			return
 		}
@@ -203,4 +203,88 @@ func (h *MenuHandler) removePhoto(w http.ResponseWriter, r *http.Request) {
 	if ids, ok := h.ids(w, r, "itemID"); ok {
 		h.reply(w, 0, nil, h.m.RemovePhoto(r.Context(), ids[0], ids[1]))
 	}
+}
+
+// BannerHandler serves banner management to admins.
+type BannerHandler struct {
+	b        *BannerAdmin
+	verifier *auth.Verifier
+	reply    func(w http.ResponseWriter, status int, body any, err error)
+}
+
+// NewBannerHandler wires the admin banner endpoints.
+func NewBannerHandler(b *BannerAdmin, v *auth.Verifier, log *slog.Logger) *BannerHandler {
+	return &BannerHandler{b: b, verifier: v, reply: (&MenuHandler{log: log}).reply}
+}
+
+// Routes mounts /v1/admin/banners.
+func (h *BannerHandler) Routes(r chi.Router) {
+	r.Group(func(r chi.Router) {
+		r.Use(h.verifier.Middleware(auth.RoleAdmin))
+		r.Get("/v1/admin/banners", h.list)
+		r.Post("/v1/admin/banners", h.create)
+		r.Put("/v1/admin/banners/order", h.order)
+		r.Put("/v1/admin/banners/{bannerID}", h.update)
+		r.Delete("/v1/admin/banners/{bannerID}", h.delete)
+		r.Put("/v1/admin/banners/{bannerID}/image", h.setImage)
+	})
+}
+
+func bannerID(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	id, err := uuid.Parse(chi.URLParam(r, "bannerID"))
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "bannerID must be a UUID")
+	}
+	return id, err == nil
+}
+
+func (h *BannerHandler) list(w http.ResponseWriter, r *http.Request) {
+	list, err := h.b.List(r.Context())
+	h.reply(w, http.StatusOK, map[string]any{"banners": list}, err)
+}
+
+func (h *BannerHandler) create(w http.ResponseWriter, r *http.Request) {
+	var in BannerInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	id, err := h.b.Create(r.Context(), in)
+	h.reply(w, http.StatusCreated, map[string]uuid.UUID{"id": id}, err)
+}
+
+func (h *BannerHandler) update(w http.ResponseWriter, r *http.Request) {
+	id, ok := bannerID(w, r)
+	var in BannerInput
+	if !ok || !decodeJSON(w, r, &in) {
+		return
+	}
+	h.reply(w, 0, nil, h.b.Update(r.Context(), id, in))
+}
+
+func (h *BannerHandler) delete(w http.ResponseWriter, r *http.Request) {
+	if id, ok := bannerID(w, r); ok {
+		h.reply(w, 0, nil, h.b.Delete(r.Context(), id))
+	}
+}
+
+func (h *BannerHandler) order(w http.ResponseWriter, r *http.Request) {
+	var b orderBody
+	if !decodeJSON(w, r, &b) {
+		return
+	}
+	h.reply(w, 0, nil, h.b.Order(r.Context(), b.IDs))
+}
+
+func (h *BannerHandler) setImage(w http.ResponseWriter, r *http.Request) {
+	id, ok := bannerID(w, r)
+	if !ok {
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxPhotoUpload+1))
+	if err != nil || len(data) > MaxPhotoUpload {
+		h.reply(w, 0, nil, FieldErrors{"image": "size"})
+		return
+	}
+	url, err := h.b.SetImage(r.Context(), id, data)
+	h.reply(w, http.StatusOK, map[string]string{"image_url": url}, err)
 }

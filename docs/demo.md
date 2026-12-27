@@ -106,6 +106,12 @@ the rider app on another. Admin on a second browser tab.
     **+ Add dish**: name, veg or non-veg, spice, allergens, "only at certain times", two sizes and
     an "Extras" group. Save, open **Edit** and add a photo. The customer app shows it straight away
     (pull to refresh).
+13. **Finding food.** On the customer home screen swipe the banners, tap a cuisine chip, open
+    "Top rated near you" with **See all**, and try the filter chips (Rating 4.0+, Fast delivery,
+    Pure veg, Sort). Tap the search box and type `biriyani` (misspelt on purpose) or `chingri`:
+    dishes come up grouped by restaurant, and tapping one opens the menu at that dish. Your recent
+    searches are listed next time. In admin **Home banners** add a banner that opens Thakurbari
+    Kitchen with a picture: it shows in the app within a minute.
 
 ## When something goes wrong
 

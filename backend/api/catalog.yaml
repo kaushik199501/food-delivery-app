@@ -9,13 +9,23 @@ paths:
   /v1/restaurants:
     get:
       operationId: listNearbyRestaurants
-      summary: Restaurants near a point, nearest first
+      summary: Restaurants near a point, filtered and ranked (open first, then the chosen sort)
       parameters:
-        - { name: lat, in: query, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
-        - { name: lng, in: query, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+        - { $ref: "#/components/parameters/Lat" }
+        - { $ref: "#/components/parameters/Lng" }
         - { name: radius_m, in: query, schema: { type: number, minimum: 1, maximum: 15000, default: 7000 } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
         - { name: q, in: query, description: Name (fuzzy) or cuisine, schema: { type: string, maxLength: 60 } }
+        - name: sort
+          in: query
+          description: "relevance (default: rating with few-ratings damping, minus 0.1 per km), distance, rating, eta, cost_low, cost_high"
+          schema: { type: string, enum: [relevance, distance, rating, eta, cost_low, cost_high] }
+        - { name: min_rating, in: query, schema: { type: number, minimum: 0, maximum: 5 } }
+        - { name: max_eta, in: query, description: Minutes, schema: { type: integer, minimum: 5, maximum: 180 } }
+        - { name: max_cost_paise, in: query, description: Cost for two, schema: { type: integer, minimum: 100, maximum: 1000000 } }
+        - { name: veg, in: query, description: "1 = pure veg only", schema: { type: string, enum: ["0", "1", "true", "false"] } }
+        - { name: cuisine, in: query, schema: { type: string, maxLength: 40 } }
+        - { name: collection, in: query, description: "A home collection's filters (top_rated, fast, pure_veg, budget); other filters add to it", schema: { $ref: "#/components/schemas/CollectionKey" } }
       responses:
         "200":
           description: OK
@@ -24,11 +34,12 @@ paths:
               schema:
                 type: object
                 description: With zones set up, only restaurants in the customer's zone; none when the point is outside every zone.
-                required: [restaurants, zone]
+                required: [restaurants, total, zone]
                 properties:
                   restaurants:
                     type: array
                     items: { $ref: "#/components/schemas/RestaurantSummary" }
+                  total: { type: integer, description: Matching restaurants before the limit }
                   zone: { $ref: "#/components/schemas/ZoneInfo" }
         "400": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
@@ -197,6 +208,92 @@ paths:
         "204": { description: Removed }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/home:
+    get:
+      operationId: getHomeFeed
+      summary: Home feed for a point - live banners, cuisine chips, collections (rows of restaurants)
+      parameters: [{ $ref: "#/components/parameters/Lat" }, { $ref: "#/components/parameters/Lng" }]
+      responses:
+        "200":
+          description: Feed
+          content: { application/json: { schema: { $ref: "#/components/schemas/HomeFeed" } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/search:
+    get:
+      operationId: search
+      summary: Restaurants (name, cuisine) and dishes (word starts, contains, near spellings for 5+ letters) near a point
+      parameters:
+        - { $ref: "#/components/parameters/Lat" }
+        - { $ref: "#/components/parameters/Lng" }
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 60 } }
+      responses:
+        "200":
+          description: Results
+          content: { application/json: { schema: { $ref: "#/components/schemas/SearchResult" } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/admin/banners:
+    get:
+      operationId: adminListBanners
+      summary: Every home banner in display order (admins)
+      security: [{ bearer: [] }]
+      responses:
+        "200":
+          description: Banners
+          content: { application/json: { schema: { type: object, required: [banners], properties: { banners: { type: array, items: { $ref: "#/components/schemas/AdminBanner" } } } } } }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: adminCreateBanner
+      summary: Add a banner at the end
+      security: [{ bearer: [] }]
+      requestBody: { $ref: "#/components/requestBodies/Banner" }
+      responses:
+        "201": { $ref: "#/components/responses/Created" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /v1/admin/banners/order:
+    put:
+      operationId: adminOrderBanners
+      summary: Set the display order
+      security: [{ bearer: [] }]
+      requestBody: { $ref: "#/components/requestBodies/IDs" }
+      responses:
+        "204": { description: Saved }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/admin/banners/{bannerID}:
+    put:
+      operationId: adminUpdateBanner
+      summary: Change a banner's text, target, dates or switch
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/BannerID" }]
+      requestBody: { $ref: "#/components/requestBodies/Banner" }
+      responses:
+        "204": { description: Saved }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: adminDeleteBanner
+      summary: Delete a banner and its picture
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/BannerID" }]
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/admin/banners/{bannerID}/image:
+    put:
+      operationId: adminSetBannerImage
+      summary: Upload the banner picture (JPEG, PNG or WebP up to 10 MB); stored as a 1200 px JPEG
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/BannerID" }]
+      requestBody:
+        required: true
+        content:
+          image/*: { schema: { type: string, format: binary } }
+      responses:
+        "200":
+          description: Stored
+          content: { application/json: { schema: { type: object, required: [image_url], properties: { image_url: { type: string } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
   /v1/serviceability:
     get:
       operationId: getServiceability
@@ -469,6 +566,9 @@ components:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
   parameters:
     ApplicationID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    Lat: { name: lat, in: query, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
+    Lng: { name: lng, in: query, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+    BannerID: { name: bannerID, in: path, required: true, schema: { type: string, format: uuid } }
     RestaurantID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     CategoryID: { name: categoryID, in: path, required: true, schema: { type: string, format: uuid } }
     ItemID: { name: itemID, in: path, required: true, schema: { type: string, format: uuid } }
@@ -478,6 +578,9 @@ components:
       required: true
       schema: { type: string, enum: [fssai_licence, pan_card, cancelled_cheque, gst_certificate, shop_photo] }
   requestBodies:
+    Banner:
+      required: true
+      content: { application/json: { schema: { $ref: "#/components/schemas/BannerInput" } } }
     Category:
       required: true
       content: { application/json: { schema: { $ref: "#/components/schemas/CategoryInput" } } }
@@ -620,6 +723,85 @@ components:
         legal_name: { type: string }
         submitted_at: { type: [string, "null"], format: date-time }
         reviewed_at: { type: [string, "null"], format: date-time }
+    CollectionKey: { type: string, enum: [top_rated, fast, pure_veg, budget] }
+    BannerTargetKind: { type: string, enum: [restaurant, cuisine, collection, search] }
+    Banner:
+      type: object
+      required: [id, title, subtitle, image_url, target_kind, target, starts_at, ends_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        subtitle: { type: string }
+        image_url: { type: string }
+        target_kind: { $ref: "#/components/schemas/BannerTargetKind" }
+        target: { type: string, description: "Restaurant id, cuisine, collection key or search words" }
+        starts_at: { type: string, format: date-time, nullable: true }
+        ends_at: { type: string, format: date-time, nullable: true }
+    AdminBanner:
+      allOf:
+        - { $ref: "#/components/schemas/Banner" }
+        - type: object
+          required: [is_active, live_now]
+          properties:
+            is_active: { type: boolean }
+            live_now: { type: boolean, description: Active and inside its dates }
+    BannerInput:
+      type: object
+      required: [title, target_kind, target, is_active]
+      properties:
+        title: { type: string, minLength: 2, maxLength: 60 }
+        subtitle: { type: string, maxLength: 120 }
+        target_kind: { $ref: "#/components/schemas/BannerTargetKind" }
+        target: { type: string }
+        starts_at: { type: string, format: date-time, nullable: true }
+        ends_at: { type: string, format: date-time, nullable: true }
+        is_active: { type: boolean }
+    HomeFeed:
+      type: object
+      required: [zone, banners, cuisines, collections]
+      properties:
+        zone: { $ref: "#/components/schemas/ZoneInfo" }
+        banners: { type: array, items: { $ref: "#/components/schemas/Banner" } }
+        cuisines:
+          type: array
+          items: { type: object, required: [name, count], properties: { name: { type: string }, count: { type: integer } } }
+        collections:
+          type: array
+          description: Rows with at least 2 restaurants, up to 10 each
+          items:
+            type: object
+            required: [key, restaurants]
+            properties:
+              key: { $ref: "#/components/schemas/CollectionKey" }
+              restaurants: { type: array, items: { $ref: "#/components/schemas/RestaurantSummary" } }
+    DishHit:
+      type: object
+      required: [id, name, description, price_paise, is_veg, is_available, image_url, has_options]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string }
+        price_paise: { type: integer }
+        is_veg: { type: boolean }
+        is_available: { type: boolean }
+        image_url: { type: string }
+        has_options: { type: boolean, description: Has sizes or add-ons }
+    SearchResult:
+      type: object
+      required: [query, restaurants, dishes, zone]
+      properties:
+        query: { type: string }
+        restaurants: { type: array, items: { $ref: "#/components/schemas/RestaurantSummary" } }
+        dishes:
+          type: array
+          description: Grouped by restaurant, best match first, orderable restaurants first; up to 5 dishes each
+          items:
+            type: object
+            required: [restaurant, dishes]
+            properties:
+              restaurant: { $ref: "#/components/schemas/RestaurantSummary" }
+              dishes: { type: array, items: { $ref: "#/components/schemas/DishHit" } }
+        zone: { $ref: "#/components/schemas/ZoneInfo" }
     RestaurantSummary:
       type: object
       required: [id, slug, name, cuisines, area, avg_cost_for_two_paise, rating, rating_count,

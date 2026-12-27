@@ -91,6 +91,9 @@ func Seed(ctx context.Context, q *catalogdb.Queries) (int, error) {
 	if err := seedServiceability(ctx, q); err != nil {
 		return 0, err
 	}
+	if err := seedBanners(ctx, q); err != nil {
+		return 0, err
+	}
 	return len(restaurants), nil
 }
 
@@ -147,6 +150,24 @@ func seedMenuDepth(ctx context.Context, q *catalogdb.Queries, rid uuid.UUID, slu
 		}
 		if err := catalog.ReplaceDish(ctx, q, rid, it.ID, in); err != nil {
 			return fmt.Errorf("%s: %w", it.Name, err)
+		}
+	}
+	return nil
+}
+
+// seedBanners adds two home banners, only when there are none, so an admin's
+// own banners are never touched.
+func seedBanners(ctx context.Context, q *catalogdb.Queries) error {
+	have, err := q.ListBanners(ctx)
+	if err != nil || len(have) > 0 {
+		return err
+	}
+	for _, b := range []catalogdb.CreateBannerParams{
+		{Title: "Hungry? Fast picks", Subtitle: "Hot food at your door in 30 minutes", TargetKind: "collection", Target: "fast", IsActive: true},
+		{Title: "Biryani o'clock", Subtitle: "Kolkata biryani with the aloo, from the best handis", TargetKind: "cuisine", Target: "biryani", IsActive: true},
+	} {
+		if _, err := q.CreateBanner(ctx, b); err != nil {
+			return fmt.Errorf("banner %q: %w", b.Title, err)
 		}
 	}
 	return nil

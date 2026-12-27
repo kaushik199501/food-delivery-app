@@ -64,6 +64,20 @@ type CatalogApplication struct {
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CatalogBanner struct {
+	ID         uuid.UUID          `json:"id"`
+	Title      string             `json:"title"`
+	Subtitle   string             `json:"subtitle"`
+	ImageUrl   string             `json:"image_url"`
+	TargetKind string             `json:"target_kind"`
+	Target     string             `json:"target"`
+	StartsAt   pgtype.Timestamptz `json:"starts_at"`
+	EndsAt     pgtype.Timestamptz `json:"ends_at"`
+	IsActive   bool               `json:"is_active"`
+	SortOrder  int32              `json:"sort_order"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
 type CatalogMenuCategory struct {
 	ID             uuid.UUID   `json:"id"`
 	RestaurantID   uuid.UUID   `json:"restaurant_id"`
@@ -90,6 +104,7 @@ type CatalogMenuItem struct {
 	AvailableFrom  pgtype.Time        `json:"available_from"`
 	AvailableUntil pgtype.Time        `json:"available_until"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	Search         interface{}        `json:"search"`
 }
 
 type CatalogMenuVariant struct {

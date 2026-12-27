@@ -76,6 +76,7 @@ func TestCatalogSpecMatchesRoutes(t *testing.T) {
 	catalog.NewHandler(catalog.NewService(nil, cache.NewMemory(), time.Minute, discard), signer.Verifier(), discard).Routes(r)
 	catalog.NewOnboardingHandler(nil, signer.Verifier(), discard).Routes(r)
 	catalog.NewMenuHandler(nil, signer.Verifier(), discard).Routes(r)
+	catalog.NewBannerHandler(nil, signer.Verifier(), discard).Routes(r)
 	assertSame(t, specRoutes(t, "catalog.yaml"), routerRoutes(t, r))
 }
 

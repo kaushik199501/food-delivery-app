@@ -125,6 +125,29 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   (`MEDIA_S3_BUCKET`, `MEDIA_BASE_URL`, objects marked `immutable`). Dev: `MEDIA_DIR`, served by
   catalog at `/media/`. Customer and dashboard lists load photos lazily.
 
+### Search and discovery (#20)
+
+- Everything starts from one **candidate set**: restaurants within the radius (and the customer's
+  zone), at most 200, with open state and ETA, in a fixed 3–4 queries
+  (`internal/catalog/discovery.go`). Filters (`min_rating`, `max_eta`, `max_cost_paise`, `veg`,
+  `cuisine`, `collection`) and sorting run in memory on that set, so a new filter never adds a
+  query. Open restaurants always come first. The default sort, "relevance", is the rating pulled
+  towards 3.8 when few people rated (as if 20 more people gave 3.8) minus 0.1 per km.
+- **Dish search** (`GET /v1/search`): `menu_items.search` is a generated `tsvector` (simple config,
+  so English, Bengali and Hindi words all work) with a GIN index, plus a trigram index on the name.
+  A dish matches when a word starts with what was typed (`biry` → "biry:*"), contains it, or, for 5+
+  letters, is a near spelling (`word_similarity ≥ 0.45`: "biriyani" finds Biryani but "roll" doesn't
+  find Rosogolla). The typed text is reduced to letters, marks and digits before it reaches
+  `to_tsquery`. Results are grouped by restaurant (up to 5 dishes each), orderable first.
+- **Home feed** (`GET /v1/home`): live banners, cuisine chips with counts, and collections
+  (`top_rated`, `fast`, `pure_veg`, `budget`; each is a named filter, hidden below 2 restaurants).
+  Banners live in `catalog.banners` (admin-managed, optional dates, a tap opens a restaurant, a
+  collection, a cuisine or a search). The active list is cached for a minute and dropped on every
+  admin edit; the date window and "restaurant delivers here" are checked per request. Banner
+  pictures use the dish photo store (1200 px JPEG).
+- Cuisines are stored lower case (sign-up form lowercases them; migration 000011 fixed old rows).
+- Recent searches stay on the phone (SecureStore), never on the server.
+
 ### Running it all (#14)
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`
