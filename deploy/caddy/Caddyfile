@@ -18,7 +18,7 @@
 (backend) {
 	encode gzip
 
-	@identity path /v1/auth/* /v1/me /v1/me/* /v1/places/* /v1/admin/users /v1/admin/users/*
+	@identity path /v1/auth/* /v1/me /v1/me/* /v1/places/* /v1/admin/users /v1/admin/users/* /v1/admin/staff /v1/admin/staff/* /v1/admin/audit
 	handle @identity {
 		import service identity:8082
 	}

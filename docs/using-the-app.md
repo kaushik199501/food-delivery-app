@@ -126,19 +126,25 @@ Someone must be watching the admin panel for this to work.
 
 ## Admin: run the service
 
-Log in like a restaurant does, with an admin account.
+Log in like a restaurant does, with an admin account. Admins see everything; other staff see only
+the pages their role covers.
 
+- **Live map:** see riders online and deliveries under way.
 - **Orders:** find any order by its code or status, and open it to see the bill, the rider and
-  the time of every step. You can cancel it there, and see who pays before you confirm.
+  the time of every step. You can cancel it there, and see who pays before you confirm. Use
+  **Refund…** after delivery, or **Give to another rider…** before the food is picked up.
 - **Restaurants:** pause a restaurant, or switch its dishes on and off.
 - **Restaurant alerts:** call kitchens that didn't answer their orders, then tap **Handled**.
 - **Sign-ups:** check a new restaurant's details and documents, then approve it, ask for
   changes, or reject it with a reason.
 - **Delivery zones:** draw where you deliver on a map. Pause a zone or mark it slower,
-  with a reason such as heavy rain that customers see.
+  with a reason such as heavy rain that customers see. A slower zone can also charge a small extra fee.
 - **Riders:** see each rider's documents, zone and cash, record a deposit, set up bonuses, and
   answer **SOS** alerts.
 - **All users:** find a person, and disable or re-enable their account.
+- **Staff:** choose **Add a colleague**, tick the areas they work on, and send them the one-time
+  password it shows.
+- **Audit log:** see who changed what, including attempts that were refused.
 - **Home banners** and **Coupons:** choose what customers see first, and create offers paid for
   by you or by a restaurant.
 - **Payments:** see every payment and refund, and a daily check against the payment gateway.
@@ -153,7 +159,7 @@ Log in like a restaurant does, with an admin account.
 - **Settings:** change fees, delivery distance, rider pay, and the rules for complaints, ratings
   and tips. Switch on a surge fee when it's busy. Changes apply within 30 seconds.
 
-Accounts for admins, riders and extra restaurant staff are created with a command. See
+The first admin, riders and extra restaurant staff are created with a command. See
 [deploy-aws.md, step 6](deploy-aws.md#6-create-the-logins) on a server, or the
 [README](../README.md#log-in-identity) on your computer.
 
