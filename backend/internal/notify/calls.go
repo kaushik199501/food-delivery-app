@@ -25,10 +25,18 @@ type MaskedCall struct {
 	Until  time.Time `json:"until"`
 }
 
-var errNoCall = &Error{http.StatusConflict, "call_unavailable", "calls are open while a rider is on the order"}
+var (
+	errNoCall   = &Error{http.StatusConflict, "call_unavailable", "calls are open while a rider is on the order"}
+	errCallsOff = &Error{http.StatusConflict, "calls_off", "calls aren't set up yet; send a chat message instead"}
+)
 
 // StartCall connects a customer with their rider or the rider with the customer.
+// Without NOTIFY_MASKED_NUMBER there is no line to dial, so calls are off
+// (never fall back to a made-up number: it may belong to someone).
 func (s *Service) StartCall(ctx context.Context, c Caller, orderID uuid.UUID) (*MaskedCall, error) {
+	if s.cfg.MaskedNumber == "" {
+		return nil, errCallsOff
+	}
 	o, err := s.q.GetOrder(ctx, orderID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNotFound

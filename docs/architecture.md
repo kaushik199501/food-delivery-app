@@ -343,7 +343,8 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   support), and the other side also gets a push.
 - **Masked calls**: `POST /v1/notify/calls` gives the customer or the assigned rider our shared
   number (`NOTIFY_MASKED_NUMBER`) and a 4-digit PIN that routes the call (`notify.calls`). It is a
-  stub until a telephony provider is chosen; the apps dial `number,,PIN#`.
+  stub until a telephony provider is chosen; the apps dial `number,,PIN#`. With no number set, calls
+  answer `calls_off` and the apps suggest chat (never a made-up number: it could be someone's).
 
 ### Running it all (#14)
 

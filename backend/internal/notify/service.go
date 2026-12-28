@@ -65,9 +65,6 @@ type Service struct {
 
 // NewService wires the service. pub may be nil (no live chat updates).
 func NewService(pool *pgxpool.Pool, push Pusher, text Texter, contacts Contacts, pub Publisher, cfg Config, log *slog.Logger) *Service {
-	if cfg.MaskedNumber == "" {
-		cfg.MaskedNumber = "+918047190000"
-	}
 	return &Service{pool: pool, q: notifydb.New(pool), push: push, text: text, contacts: contacts, pub: pub, cfg: cfg, log: log, now: time.Now}
 }
 

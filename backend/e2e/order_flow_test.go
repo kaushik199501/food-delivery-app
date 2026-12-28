@@ -255,12 +255,20 @@ func TestOrderEndToEnd(t *testing.T) {
 	var masked struct {
 		Number string `json:"number"`
 		PIN    string `json:"pin"`
+		Error  struct {
+			Code string `json:"code"`
+		} `json:"error"`
 	}
-	call(t, "POST", notifyURL+"/v1/notify/calls", customer, map[string]any{"order_id": order.ID}, &masked)
-	if masked.Number == "" || len(masked.PIN) != 4 {
-		t.Fatalf("masked call: %+v", masked)
+	code, b := send(t, "POST", notifyURL+"/v1/notify/calls", customer, map[string]any{"order_id": order.ID})
+	_ = json.Unmarshal(b, &masked)
+	switch {
+	case code == 200 && masked.Number != "" && len(masked.PIN) == 4:
+		step("chat hid the phone number; masked call gives %s with a PIN", masked.Number)
+	case code == 409 && masked.Error.Code == "calls_off":
+		step("chat hid the phone number; calls are off (NOTIFY_MASKED_NUMBER not set)")
+	default:
+		t.Fatalf("masked call: %d %s", code, b)
 	}
-	step("chat hid the phone number; masked call gives %s with a PIN", masked.Number)
 
 	var mine orderView
 	call(t, "GET", ordersURL+"/v1/orders/"+order.ID, customer, nil, &mine)
