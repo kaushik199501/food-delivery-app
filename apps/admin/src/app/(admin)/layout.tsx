@@ -14,6 +14,7 @@ const NAV = [
   { href: "/banners", label: "Home banners" },
   { href: "/coupons", label: "Coupons" },
   { href: "/payments", label: "Payments" },
+  { href: "/finance", label: "Finance" },
   { href: "/riders", label: "Riders" },
   { href: "/users", label: "All users" },
   { href: "/settings", label: "Settings" },

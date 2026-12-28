@@ -922,7 +922,9 @@ type Event struct {
 	RestaurantPenaltyPaise int64  `json:"restaurant_penalty_paise,omitempty"`
 	// Added in #24: customer_unreachable tells the ledger to pay the rider
 	// for a trip that ended at a closed door.
-	CancelReason  string    `json:"cancel_reason,omitempty"`
+	CancelReason string `json:"cancel_reason,omitempty"`
+	// Added in #25: GST on the food alone (section 9(5)), for GST returns.
+	FoodTaxPaise  int64     `json:"food_tax_paise"`
 	TotalPaise    int64     `json:"total_paise"`
 	PaymentMethod string    `json:"payment_method"`
 	PaymentStatus string    `json:"payment_status"`
@@ -934,7 +936,7 @@ func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.O
 		OrderID: o.ID, Code: o.Code, Status: o.Status, CustomerID: o.CustomerID, RestaurantID: o.RestaurantID,
 		RestaurantLat: o.RestaurantLat, RestaurantLng: o.RestaurantLng, DeliveryLat: o.DeliveryLat, DeliveryLng: o.DeliveryLng,
 		ItemsTotalPaise: o.ItemsTotalPaise, DeliveryFeePaise: o.DeliveryFeePaise, PlatformFeePaise: o.PlatformFeePaise,
-		TaxPaise: o.TaxPaise, TipPaise: o.TipPaise, DiscountPaise: o.DiscountPaise,
+		TaxPaise: o.TaxPaise, FoodTaxPaise: o.FoodTaxPaise, TipPaise: o.TipPaise, DiscountPaise: o.DiscountPaise,
 		SmallCartFeePaise: o.SmallCartFeePaise, SurgeFeePaise: o.SurgeFeePaise, RestaurantDiscountPaise: o.RestaurantDiscountPaise,
 		RefundTo: o.RefundTo, Fault: o.Fault, RefundPaise: o.RefundPaise, CancelReason: o.CancelReason,
 		RestaurantCompensated: o.RestaurantCompensated, RestaurantPenaltyPaise: o.RestaurantPenaltyPaise,

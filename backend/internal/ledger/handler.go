@@ -35,6 +35,10 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleAdmin))
 		r.Get("/v1/ledger/restaurants/{restaurantID}", h.restaurant)
+		// Settlements (#25): the restaurant's payouts, invoices and statements.
+		r.Get("/v1/ledger/restaurants/{restaurantID}/payouts", h.restaurantPayouts)
+		r.Get("/v1/ledger/payouts/{payoutID}/invoice.pdf", h.invoice)
+		r.Get("/v1/ledger/payouts/{payoutID}/lines.csv", h.payoutLines)
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware(auth.RoleAdmin))
@@ -43,6 +47,16 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/ledger/orders/{orderID}", h.order)
 		r.Get("/v1/ledger/trial-balance", h.trial)
 		r.Get("/v1/ledger/rejected-events", h.rejected)
+		r.Get("/v1/ledger/admin/payouts", h.adminPayouts)
+		r.Post("/v1/ledger/admin/payout-runs", h.runPayouts)
+		r.Post("/v1/ledger/admin/payouts/send", h.sendPayouts)
+		r.Post("/v1/ledger/admin/payouts/{payoutID}/send", h.sendPayout)
+		r.Post("/v1/ledger/admin/payouts/{payoutID}/mark-paid", h.markPaid)
+		r.Get("/v1/ledger/admin/summary", h.summary)
+		r.Get("/v1/ledger/admin/exports/sales.csv", h.exportSales)
+		r.Get("/v1/ledger/admin/exports/payouts.csv", h.exportPayouts)
+		r.Get("/v1/ledger/admin/finance", h.getFinance)
+		r.Put("/v1/ledger/admin/finance", h.putFinance)
 	})
 }
 
@@ -54,18 +68,31 @@ func (h *Handler) rider(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) restaurant(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r, "restaurantID")
+	id, ok := h.ownerOf(w, r)
 	if !ok {
-		return
-	}
-	c, _ := auth.FromContext(r.Context())
-	// Money is for owners, not every staff member.
-	if !c.Has(auth.RoleAdmin) && !c.HasScoped(auth.RoleRestaurantOwner, id) {
-		httpx.Fail(w, http.StatusForbidden, "forbidden", "you can't see this restaurant's money")
 		return
 	}
 	out, err := h.svc.Restaurant(r.Context(), id)
 	h.reply(w, out, err)
+}
+
+// ownerOf reads restaurantID and checks the caller may see its money: its
+// owner or an admin, not every staff member.
+func (h *Handler) ownerOf(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	id, ok := pathID(w, r, "restaurantID")
+	if !ok {
+		return uuid.Nil, false
+	}
+	if !canSeeMoney(r, id) {
+		httpx.Fail(w, http.StatusForbidden, "forbidden", "you can't see this restaurant's money")
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+func canSeeMoney(r *http.Request, restaurantID uuid.UUID) bool {
+	c, _ := auth.FromContext(r.Context())
+	return c.Has(auth.RoleAdmin) || c.HasScoped(auth.RoleRestaurantOwner, restaurantID)
 }
 
 func (h *Handler) accounts(w http.ResponseWriter, r *http.Request) {

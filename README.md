@@ -140,6 +140,14 @@ curl localhost:8084/v1/dispatch/rider/weeks -H "Authorization: Bearer $RT"
 ```sh
 # After a delivery: what the rider earned and the COD cash they hold
 curl localhost:8086/v1/ledger/rider -H "Authorization: Bearer $RT"
+# Owner: next payout so far and past weekly payouts; invoice PDF for one
+curl localhost:8086/v1/ledger/restaurants/<restaurant_id>/payouts -H "Authorization: Bearer $OWNER"
+curl -o invoice.pdf localhost:8086/v1/ledger/payouts/<payout_id>/invoice.pdf -H "Authorization: Bearer $OWNER"
+# Admin: make last week's payouts, send them, month GST/TDS summary, sales CSV
+curl -XPOST localhost:8086/v1/ledger/admin/payout-runs -H "Authorization: Bearer $ADMIN" -d '{}'
+curl -XPOST localhost:8086/v1/ledger/admin/payouts/send -H "Authorization: Bearer $ADMIN"
+curl "localhost:8086/v1/ledger/admin/summary?month=2027-01" -H "Authorization: Bearer $ADMIN"
+curl "localhost:8086/v1/ledger/admin/exports/sales.csv?from=2027-01-01&to=2027-01-31" -H "Authorization: Bearer $ADMIN"
 # Admin: every posting for one order, and the whole ledger's sum (always 0)
 curl localhost:8086/v1/ledger/orders/<order_id> -H "Authorization: Bearer $ADMIN"
 curl localhost:8086/v1/ledger/trial-balance -H "Authorization: Bearer $ADMIN"

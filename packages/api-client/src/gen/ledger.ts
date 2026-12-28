@@ -123,6 +123,211 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ledger/restaurants/{restaurantID}/payouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Payouts: running total for the next payout and past weekly payouts (owner or admin) */
+        get: operations["getRestaurantPayouts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledger/payouts/{payoutID}/invoice.pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Commission tax invoice and payout statement as a PDF (owner or admin) */
+        get: operations["getPayoutInvoice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledger/payouts/{payoutID}/lines.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The orders behind a payout, as CSV (owner or admin) */
+        get: operations["getPayoutLines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledger/admin/payouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Payouts by week and status (admin) */
+        get: operations["adminListPayouts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledger/admin/payout-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make the payouts for a finished week (default last week); each week once (admin) */
+        post: operations["runPayouts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledger/admin/payouts/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send every ready payout to the bank; retry=true also retries failed ones (admin) */
+        post: operations["sendPayouts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledger/admin/payouts/{payoutID}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send (or retry) one payout (admin) */
+        post: operations["sendPayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledger/admin/payouts/{payoutID}/mark-paid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a payout made outside the app by its bank reference (admin) */
+        post: operations["markPayoutPaid"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledger/admin/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A month's GST (food under 9(5), fees, commission) and TDS figures (admin) */
+        get: operations["getFinanceSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledger/admin/exports/sales.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every order line between two dates, as CSV (admin) */
+        get: operations["exportSales"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledger/admin/exports/payouts.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every payout and commission invoice dated between two dates, as CSV (admin) */
+        get: operations["exportPayouts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledger/admin/finance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Company details on invoices and tax withheld from payouts (admin) */
+        get: operations["getFinanceSettings"];
+        /** Change finance settings; fields left out keep their values (admin) */
+        put: operations["putFinanceSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -198,6 +403,171 @@ export interface components {
                 memo: string;
             }[];
         };
+        /** @enum {string} */
+        PayoutStatus: "ready" | "sending" | "paid" | "failed";
+        Payout: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            restaurant_id: string;
+            restaurant_name: string;
+            /** Format: date */
+            period_start: string;
+            /** Format: date */
+            period_end: string;
+            orders: number;
+            /** Format: int64 */
+            food_paise: number;
+            /** Format: int64 */
+            food_gst_paise: number;
+            /** Format: int64 */
+            commission_paise: number;
+            /** Format: int64 */
+            commission_gst_paise: number;
+            /**
+             * Format: int64
+             * @description Food paid for on failed orders, less penalties
+             */
+            adjustments_paise: number;
+            /** Format: int64 */
+            net_paise: number;
+            /** Format: int64 */
+            tds_paise: number;
+            /** Format: int64 */
+            tcs_paise: number;
+            /** Format: int64 */
+            pay_paise: number;
+            status: components["schemas"]["PayoutStatus"];
+            /** @description Bank UTR */
+            reference?: string;
+            failure?: string;
+            /** Format: date-time */
+            paid_at?: string;
+            invoice_no: string;
+            /** Format: date */
+            invoice_date: string;
+            bank_account_last4?: string;
+            has_pan: boolean;
+        };
+        UpcomingPayout: {
+            /** Format: date-time */
+            since?: string;
+            orders: number;
+            /** Format: int64 */
+            food_paise: number;
+            /** Format: int64 */
+            commission_paise: number;
+            /** Format: int64 */
+            commission_gst_paise: number;
+            /** Format: int64 */
+            adjustments_paise: number;
+            /** Format: int64 */
+            net_paise: number;
+            /** Format: int64 */
+            tds_paise: number;
+            /** Format: int64 */
+            tcs_paise: number;
+            /** Format: int64 */
+            pay_paise: number;
+            /** Format: date */
+            next_run_on: string;
+            has_pan: boolean;
+            bank_account_last4?: string;
+        };
+        RestaurantPayouts: {
+            upcoming: components["schemas"]["UpcomingPayout"];
+            payouts: components["schemas"]["Payout"][];
+        };
+        PayoutRun: {
+            /** Format: date */
+            period_start: string;
+            payouts: number;
+            /** Format: int64 */
+            pay_paise: number;
+            /** @description Restaurants whose week came to nothing or less */
+            carried: number;
+        };
+        PayoutSend: {
+            paid: number;
+            failed: number;
+            /** Format: int64 */
+            paid_paise: number;
+        };
+        FinanceSummary: {
+            month: string;
+            orders: number;
+            /** Format: int64 */
+            food_paise: number;
+            /** Format: int64 */
+            food_gst_paise: number;
+            /** Format: int64 */
+            fees_gst_paise: number;
+            /** Format: int64 */
+            commission_paise: number;
+            /** Format: int64 */
+            commission_gst_paise: number;
+            /** Format: int64 */
+            tds_paise: number;
+            /** Format: int64 */
+            tcs_paise: number;
+            payouts: number;
+            /** Format: int64 */
+            paid_paise: number;
+            /** Format: int64 */
+            total_gst_paise: number;
+        };
+        FinanceSettings: {
+            company_name: string;
+            address: string;
+            gstin: string;
+            pan: string;
+            /** @description GST state code, 19 = West Bengal */
+            state_code: string;
+            invoice_prefix: string;
+            sac: string;
+            /**
+             * Format: int64
+             * @description TDS on gross food sold with a PAN, in basis points (10 = 0.1%)
+             */
+            tds_bps: number;
+            /** Format: int64 */
+            tds_no_pan_bps: number;
+            /**
+             * Format: int64
+             * @description GST TCS; 0 because restaurant food is taxed under section 9(5)
+             */
+            tcs_bps: number;
+            /** @description Make last week's payouts every Monday from 06:00 India time */
+            auto_run: boolean;
+            /** @description Send them to the bank straight away */
+            auto_send: boolean;
+        };
+        FinanceSettingsInput: {
+            company_name?: string;
+            address?: string;
+            gstin?: string;
+            pan?: string;
+            /** @description GST state code, 19 = West Bengal */
+            state_code?: string;
+            invoice_prefix?: string;
+            sac?: string;
+            /**
+             * Format: int64
+             * @description TDS on gross food sold with a PAN, in basis points (10 = 0.1%)
+             */
+            tds_bps?: number;
+            /** Format: int64 */
+            tds_no_pan_bps?: number;
+            /**
+             * Format: int64
+             * @description GST TCS; 0 because restaurant food is taxed under section 9(5)
+             */
+            tcs_bps?: number;
+            /** @description Make last week's payouts every Monday from 06:00 India time */
+            auto_run?: boolean;
+            /** @description Send them to the bank straight away */
+            auto_send?: boolean;
+        };
     };
     responses: {
         /** @description Error */
@@ -210,7 +580,12 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        PayoutID: string;
+        From: string;
+        /** @description Inclusive; at most 92 days after from */
+        To: string;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -386,6 +761,327 @@ export interface operations {
                     };
                 };
             };
+        };
+    };
+    getRestaurantPayouts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Payouts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestaurantPayouts"];
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    getPayoutInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payoutID: components["parameters"]["PayoutID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PDF */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    getPayoutLines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payoutID: components["parameters"]["PayoutID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    adminListPayouts: {
+        parameters: {
+            query?: {
+                /** @description Any day of the week (Monday to Sunday) */
+                week?: string;
+                status?: components["schemas"]["PayoutStatus"];
+                restaurant_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Payouts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        payouts: components["schemas"]["Payout"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    runPayouts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Format: date */
+                    week?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutRun"];
+                };
+            };
+            409: components["responses"]["Error"];
+        };
+    };
+    sendPayouts: {
+        parameters: {
+            query?: {
+                retry?: "true" | "false";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutSend"];
+                };
+            };
+        };
+    };
+    sendPayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payoutID: components["parameters"]["PayoutID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutSend"];
+                };
+            };
+        };
+    };
+    markPayoutPaid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payoutID: components["parameters"]["PayoutID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reference: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Paid */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        status: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getFinanceSummary: {
+        parameters: {
+            query?: {
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinanceSummary"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    exportSales: {
+        parameters: {
+            query: {
+                from: components["parameters"]["From"];
+                /** @description Inclusive; at most 92 days after from */
+                to: components["parameters"]["To"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    exportPayouts: {
+        parameters: {
+            query: {
+                from: components["parameters"]["From"];
+                /** @description Inclusive; at most 92 days after from */
+                to: components["parameters"]["To"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    getFinanceSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinanceSettings"];
+                };
+            };
+        };
+    };
+    putFinanceSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinanceSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinanceSettings"];
+                };
+            };
+            400: components["responses"]["Error"];
         };
     };
 }

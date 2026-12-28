@@ -13,6 +13,66 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimPayouts = `-- name: ClaimPayouts :many
+UPDATE ledger.payouts SET status = 'sending', attempts = attempts + 1
+WHERE id IN (
+    SELECT id FROM ledger.payouts
+    WHERE status = ANY($1::text[]) AND ($2::uuid IS NULL OR id = $2::uuid)
+    ORDER BY created_at LIMIT 200 FOR UPDATE SKIP LOCKED
+)
+RETURNING id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, reference, failure, attempts, paid_at, invoice_no, invoice_date, billing, created_at
+`
+
+type ClaimPayoutsParams struct {
+	Statuses []string      `json:"statuses"`
+	ID       uuid.NullUUID `json:"id"`
+}
+
+// Ready (or failed, on retry) payouts to send; sending stops a second click.
+func (q *Queries) ClaimPayouts(ctx context.Context, arg ClaimPayoutsParams) ([]LedgerPayout, error) {
+	rows, err := q.db.Query(ctx, claimPayouts, arg.Statuses, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LedgerPayout{}
+	for rows.Next() {
+		var i LedgerPayout
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.PeriodStart,
+			&i.PeriodEnd,
+			&i.Orders,
+			&i.FoodPaise,
+			&i.FoodGstPaise,
+			&i.CommissionPaise,
+			&i.CommissionGstPaise,
+			&i.AdjustmentsPaise,
+			&i.NetPaise,
+			&i.TdsPaise,
+			&i.TcsPaise,
+			&i.PayPaise,
+			&i.Status,
+			&i.Reference,
+			&i.Failure,
+			&i.Attempts,
+			&i.PaidAt,
+			&i.InvoiceNo,
+			&i.InvoiceDate,
+			&i.Billing,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createEntry = `-- name: CreateEntry :one
 INSERT INTO ledger.entries (kind, order_id, memo)
 VALUES ($1, $2, $3)
@@ -34,6 +94,44 @@ func (q *Queries) CreateEntry(ctx context.Context, arg CreateEntryParams) (int64
 	return id, err
 }
 
+const gSTSummary = `-- name: GSTSummary :one
+SELECT coalesce(sum(food_paise) FILTER (WHERE kind = 'sale'), 0)::bigint AS food_paise,
+       coalesce(sum(food_gst_paise), 0)::bigint AS food_gst_paise,
+       coalesce(sum(fees_gst_paise), 0)::bigint AS fees_gst_paise,
+       coalesce(sum(commission_paise), 0)::bigint AS commission_paise,
+       coalesce(sum(commission_gst_paise), 0)::bigint AS commission_gst_paise,
+       count(*) FILTER (WHERE kind = 'sale')::int AS orders
+FROM ledger.restaurant_lines WHERE at >= $1 AND at < $2
+`
+
+type GSTSummaryParams struct {
+	FromAt time.Time `json:"from_at"`
+	ToAt   time.Time `json:"to_at"`
+}
+
+type GSTSummaryRow struct {
+	FoodPaise          int64 `json:"food_paise"`
+	FoodGstPaise       int64 `json:"food_gst_paise"`
+	FeesGstPaise       int64 `json:"fees_gst_paise"`
+	CommissionPaise    int64 `json:"commission_paise"`
+	CommissionGstPaise int64 `json:"commission_gst_paise"`
+	Orders             int32 `json:"orders"`
+}
+
+func (q *Queries) GSTSummary(ctx context.Context, arg GSTSummaryParams) (GSTSummaryRow, error) {
+	row := q.db.QueryRow(ctx, gSTSummary, arg.FromAt, arg.ToAt)
+	var i GSTSummaryRow
+	err := row.Scan(
+		&i.FoodPaise,
+		&i.FoodGstPaise,
+		&i.FeesGstPaise,
+		&i.CommissionPaise,
+		&i.CommissionGstPaise,
+		&i.Orders,
+	)
+	return i, err
+}
+
 const getAccountByID = `-- name: GetAccountByID :one
 SELECT id, code, kind, owner_type, owner_id, name, created_at FROM ledger.accounts WHERE id = $1
 `
@@ -51,6 +149,142 @@ func (q *Queries) GetAccountByID(ctx context.Context, id int64) (LedgerAccount, 
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const getPayout = `-- name: GetPayout :one
+SELECT id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, reference, failure, attempts, paid_at, invoice_no, invoice_date, billing, created_at FROM ledger.payouts WHERE id = $1
+`
+
+func (q *Queries) GetPayout(ctx context.Context, id uuid.UUID) (LedgerPayout, error) {
+	row := q.db.QueryRow(ctx, getPayout, id)
+	var i LedgerPayout
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.PeriodStart,
+		&i.PeriodEnd,
+		&i.Orders,
+		&i.FoodPaise,
+		&i.FoodGstPaise,
+		&i.CommissionPaise,
+		&i.CommissionGstPaise,
+		&i.AdjustmentsPaise,
+		&i.NetPaise,
+		&i.TdsPaise,
+		&i.TcsPaise,
+		&i.PayPaise,
+		&i.Status,
+		&i.Reference,
+		&i.Failure,
+		&i.Attempts,
+		&i.PaidAt,
+		&i.InvoiceNo,
+		&i.InvoiceDate,
+		&i.Billing,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getPayoutRun = `-- name: GetPayoutRun :one
+SELECT period_start, payouts, run_by, created_at FROM ledger.payout_runs WHERE period_start = $1
+`
+
+func (q *Queries) GetPayoutRun(ctx context.Context, periodStart pgtype.Date) (LedgerPayoutRun, error) {
+	row := q.db.QueryRow(ctx, getPayoutRun, periodStart)
+	var i LedgerPayoutRun
+	err := row.Scan(
+		&i.PeriodStart,
+		&i.Payouts,
+		&i.RunBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getSetting = `-- name: GetSetting :one
+
+SELECT value FROM ledger.settings WHERE key = $1
+`
+
+// Settlements (#25) ---------------------------------------------------------
+func (q *Queries) GetSetting(ctx context.Context, key string) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getSetting, key)
+	var value []byte
+	err := row.Scan(&value)
+	return value, err
+}
+
+const insertPayout = `-- name: InsertPayout :one
+INSERT INTO ledger.payouts (id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise,
+    adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, invoice_no, invoice_date, billing)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+    $10, $11, $12, $13, $14, $15, $16, $17)
+ON CONFLICT (restaurant_id, period_start) DO NOTHING
+RETURNING id
+`
+
+type InsertPayoutParams struct {
+	ID                 uuid.UUID   `json:"id"`
+	RestaurantID       uuid.UUID   `json:"restaurant_id"`
+	PeriodStart        pgtype.Date `json:"period_start"`
+	PeriodEnd          pgtype.Date `json:"period_end"`
+	Orders             int32       `json:"orders"`
+	FoodPaise          int64       `json:"food_paise"`
+	FoodGstPaise       int64       `json:"food_gst_paise"`
+	CommissionPaise    int64       `json:"commission_paise"`
+	CommissionGstPaise int64       `json:"commission_gst_paise"`
+	AdjustmentsPaise   int64       `json:"adjustments_paise"`
+	NetPaise           int64       `json:"net_paise"`
+	TdsPaise           int64       `json:"tds_paise"`
+	TcsPaise           int64       `json:"tcs_paise"`
+	PayPaise           int64       `json:"pay_paise"`
+	InvoiceNo          string      `json:"invoice_no"`
+	InvoiceDate        pgtype.Date `json:"invoice_date"`
+	Billing            []byte      `json:"billing"`
+}
+
+func (q *Queries) InsertPayout(ctx context.Context, arg InsertPayoutParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertPayout,
+		arg.ID,
+		arg.RestaurantID,
+		arg.PeriodStart,
+		arg.PeriodEnd,
+		arg.Orders,
+		arg.FoodPaise,
+		arg.FoodGstPaise,
+		arg.CommissionPaise,
+		arg.CommissionGstPaise,
+		arg.AdjustmentsPaise,
+		arg.NetPaise,
+		arg.TdsPaise,
+		arg.TcsPaise,
+		arg.PayPaise,
+		arg.InvoiceNo,
+		arg.InvoiceDate,
+		arg.Billing,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertPayoutRun = `-- name: InsertPayoutRun :one
+INSERT INTO ledger.payout_runs (period_start, payouts, run_by) VALUES ($1, 0, $2)
+ON CONFLICT (period_start) DO NOTHING
+RETURNING period_start
+`
+
+type InsertPayoutRunParams struct {
+	PeriodStart pgtype.Date   `json:"period_start"`
+	RunBy       uuid.NullUUID `json:"run_by"`
+}
+
+func (q *Queries) InsertPayoutRun(ctx context.Context, arg InsertPayoutRunParams) (pgtype.Date, error) {
+	row := q.db.QueryRow(ctx, insertPayoutRun, arg.PeriodStart, arg.RunBy)
+	var period_start pgtype.Date
+	err := row.Scan(&period_start)
+	return period_start, err
 }
 
 type InsertPostingsParams struct {
@@ -78,6 +312,87 @@ func (q *Queries) InsertRejectedEvent(ctx context.Context, arg InsertRejectedEve
 		arg.Payload,
 	)
 	return err
+}
+
+const insertRestaurantLine = `-- name: InsertRestaurantLine :exec
+INSERT INTO ledger.restaurant_lines (restaurant_id, order_id, order_code, kind, at, food_paise, food_gst_paise, fees_gst_paise, commission_paise, commission_gst_paise, net_paise)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+ON CONFLICT (kind, order_id) DO NOTHING
+`
+
+type InsertRestaurantLineParams struct {
+	RestaurantID       uuid.UUID `json:"restaurant_id"`
+	OrderID            uuid.UUID `json:"order_id"`
+	OrderCode          string    `json:"order_code"`
+	Kind               string    `json:"kind"`
+	At                 time.Time `json:"at"`
+	FoodPaise          int64     `json:"food_paise"`
+	FoodGstPaise       int64     `json:"food_gst_paise"`
+	FeesGstPaise       int64     `json:"fees_gst_paise"`
+	CommissionPaise    int64     `json:"commission_paise"`
+	CommissionGstPaise int64     `json:"commission_gst_paise"`
+	NetPaise           int64     `json:"net_paise"`
+}
+
+func (q *Queries) InsertRestaurantLine(ctx context.Context, arg InsertRestaurantLineParams) error {
+	_, err := q.db.Exec(ctx, insertRestaurantLine,
+		arg.RestaurantID,
+		arg.OrderID,
+		arg.OrderCode,
+		arg.Kind,
+		arg.At,
+		arg.FoodPaise,
+		arg.FoodGstPaise,
+		arg.FeesGstPaise,
+		arg.CommissionPaise,
+		arg.CommissionGstPaise,
+		arg.NetPaise,
+	)
+	return err
+}
+
+const linesBetween = `-- name: LinesBetween :many
+SELECT id, restaurant_id, order_id, order_code, kind, at, food_paise, food_gst_paise, fees_gst_paise, commission_paise, commission_gst_paise, net_paise, payout_id FROM ledger.restaurant_lines WHERE at >= $1 AND at < $2 ORDER BY at, id LIMIT 100000
+`
+
+type LinesBetweenParams struct {
+	FromAt time.Time `json:"from_at"`
+	ToAt   time.Time `json:"to_at"`
+}
+
+// Finance export: every line in a date range (India time).
+func (q *Queries) LinesBetween(ctx context.Context, arg LinesBetweenParams) ([]LedgerRestaurantLine, error) {
+	rows, err := q.db.Query(ctx, linesBetween, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LedgerRestaurantLine{}
+	for rows.Next() {
+		var i LedgerRestaurantLine
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.OrderID,
+			&i.OrderCode,
+			&i.Kind,
+			&i.At,
+			&i.FoodPaise,
+			&i.FoodGstPaise,
+			&i.FeesGstPaise,
+			&i.CommissionPaise,
+			&i.CommissionGstPaise,
+			&i.NetPaise,
+			&i.PayoutID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAccountPostings = `-- name: ListAccountPostings :many
@@ -272,6 +587,71 @@ func (q *Queries) ListOwnerBalances(ctx context.Context, arg ListOwnerBalancesPa
 	return items, nil
 }
 
+const listPayouts = `-- name: ListPayouts :many
+SELECT id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, reference, failure, attempts, paid_at, invoice_no, invoice_date, billing, created_at FROM ledger.payouts
+WHERE ($1::date IS NULL OR period_start = $1::date)
+  AND ($2::text IS NULL OR status = $2::text)
+  AND ($3::uuid IS NULL OR restaurant_id = $3::uuid)
+ORDER BY period_start DESC, created_at DESC
+LIMIT $4
+`
+
+type ListPayoutsParams struct {
+	PeriodStart  pgtype.Date   `json:"period_start"`
+	Status       pgtype.Text   `json:"status"`
+	RestaurantID uuid.NullUUID `json:"restaurant_id"`
+	MaxRows      int32         `json:"max_rows"`
+}
+
+func (q *Queries) ListPayouts(ctx context.Context, arg ListPayoutsParams) ([]LedgerPayout, error) {
+	rows, err := q.db.Query(ctx, listPayouts,
+		arg.PeriodStart,
+		arg.Status,
+		arg.RestaurantID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LedgerPayout{}
+	for rows.Next() {
+		var i LedgerPayout
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.PeriodStart,
+			&i.PeriodEnd,
+			&i.Orders,
+			&i.FoodPaise,
+			&i.FoodGstPaise,
+			&i.CommissionPaise,
+			&i.CommissionGstPaise,
+			&i.AdjustmentsPaise,
+			&i.NetPaise,
+			&i.TdsPaise,
+			&i.TcsPaise,
+			&i.PayPaise,
+			&i.Status,
+			&i.Reference,
+			&i.Failure,
+			&i.Attempts,
+			&i.PaidAt,
+			&i.InvoiceNo,
+			&i.InvoiceDate,
+			&i.Billing,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRejectedEvents = `-- name: ListRejectedEvents :many
 SELECT id, topic, order_id, reason, payload, created_at FROM ledger.rejected_events ORDER BY created_at DESC LIMIT 100
 `
@@ -303,6 +683,382 @@ func (q *Queries) ListRejectedEvents(ctx context.Context) ([]LedgerRejectedEvent
 	return items, nil
 }
 
+const markPayoutFailed = `-- name: MarkPayoutFailed :exec
+UPDATE ledger.payouts SET status = 'failed', failure = $1 WHERE id = $2 AND status = 'sending'
+`
+
+type MarkPayoutFailedParams struct {
+	Failure string    `json:"failure"`
+	ID      uuid.UUID `json:"id"`
+}
+
+func (q *Queries) MarkPayoutFailed(ctx context.Context, arg MarkPayoutFailedParams) error {
+	_, err := q.db.Exec(ctx, markPayoutFailed, arg.Failure, arg.ID)
+	return err
+}
+
+const markPayoutPaid = `-- name: MarkPayoutPaid :one
+UPDATE ledger.payouts SET status = 'paid', reference = $1, failure = '', paid_at = now()
+WHERE id = $2 AND status IN ('sending', 'ready', 'failed')
+RETURNING id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, reference, failure, attempts, paid_at, invoice_no, invoice_date, billing, created_at
+`
+
+type MarkPayoutPaidParams struct {
+	Reference string    `json:"reference"`
+	ID        uuid.UUID `json:"id"`
+}
+
+func (q *Queries) MarkPayoutPaid(ctx context.Context, arg MarkPayoutPaidParams) (LedgerPayout, error) {
+	row := q.db.QueryRow(ctx, markPayoutPaid, arg.Reference, arg.ID)
+	var i LedgerPayout
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.PeriodStart,
+		&i.PeriodEnd,
+		&i.Orders,
+		&i.FoodPaise,
+		&i.FoodGstPaise,
+		&i.CommissionPaise,
+		&i.CommissionGstPaise,
+		&i.AdjustmentsPaise,
+		&i.NetPaise,
+		&i.TdsPaise,
+		&i.TcsPaise,
+		&i.PayPaise,
+		&i.Status,
+		&i.Reference,
+		&i.Failure,
+		&i.Attempts,
+		&i.PaidAt,
+		&i.InvoiceNo,
+		&i.InvoiceDate,
+		&i.Billing,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const nextInvoiceNumber = `-- name: NextInvoiceNumber :one
+INSERT INTO ledger.invoice_counters (fy, last) VALUES ($1, 1)
+ON CONFLICT (fy) DO UPDATE SET last = ledger.invoice_counters.last + 1
+RETURNING last
+`
+
+func (q *Queries) NextInvoiceNumber(ctx context.Context, fy string) (int32, error) {
+	row := q.db.QueryRow(ctx, nextInvoiceNumber, fy)
+	var last int32
+	err := row.Scan(&last)
+	return last, err
+}
+
+const openLines = `-- name: OpenLines :many
+SELECT id, restaurant_id, order_id, order_code, kind, at, food_paise, food_gst_paise, fees_gst_paise, commission_paise, commission_gst_paise, net_paise, payout_id FROM ledger.restaurant_lines WHERE restaurant_id = $1 AND payout_id IS NULL ORDER BY at DESC, id DESC LIMIT 200
+`
+
+func (q *Queries) OpenLines(ctx context.Context, restaurantID uuid.UUID) ([]LedgerRestaurantLine, error) {
+	rows, err := q.db.Query(ctx, openLines, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LedgerRestaurantLine{}
+	for rows.Next() {
+		var i LedgerRestaurantLine
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.OrderID,
+			&i.OrderCode,
+			&i.Kind,
+			&i.At,
+			&i.FoodPaise,
+			&i.FoodGstPaise,
+			&i.FeesGstPaise,
+			&i.CommissionPaise,
+			&i.CommissionGstPaise,
+			&i.NetPaise,
+			&i.PayoutID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openTotals = `-- name: OpenTotals :many
+SELECT restaurant_id,
+       count(*) FILTER (WHERE kind = 'sale')::int AS orders,
+       coalesce(sum(food_paise), 0)::bigint AS food_paise,
+       coalesce(sum(food_gst_paise), 0)::bigint AS food_gst_paise,
+       coalesce(sum(commission_paise), 0)::bigint AS commission_paise,
+       coalesce(sum(commission_gst_paise), 0)::bigint AS commission_gst_paise,
+       coalesce(sum(net_paise) FILTER (WHERE kind <> 'sale'), 0)::bigint AS adjustments_paise,
+       coalesce(sum(net_paise), 0)::bigint AS net_paise,
+       min(at)::timestamptz AS first_at
+FROM ledger.restaurant_lines
+WHERE payout_id IS NULL AND at < $1
+  AND ($2::uuid IS NULL OR restaurant_id = $2::uuid)
+GROUP BY restaurant_id
+ORDER BY restaurant_id
+`
+
+type OpenTotalsParams struct {
+	Before       time.Time     `json:"before"`
+	RestaurantID uuid.NullUUID `json:"restaurant_id"`
+}
+
+type OpenTotalsRow struct {
+	RestaurantID       uuid.UUID `json:"restaurant_id"`
+	Orders             int32     `json:"orders"`
+	FoodPaise          int64     `json:"food_paise"`
+	FoodGstPaise       int64     `json:"food_gst_paise"`
+	CommissionPaise    int64     `json:"commission_paise"`
+	CommissionGstPaise int64     `json:"commission_gst_paise"`
+	AdjustmentsPaise   int64     `json:"adjustments_paise"`
+	NetPaise           int64     `json:"net_paise"`
+	FirstAt            time.Time `json:"first_at"`
+}
+
+// Unsettled lines up to a moment, per restaurant: what a payout run pays.
+func (q *Queries) OpenTotals(ctx context.Context, arg OpenTotalsParams) ([]OpenTotalsRow, error) {
+	rows, err := q.db.Query(ctx, openTotals, arg.Before, arg.RestaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OpenTotalsRow{}
+	for rows.Next() {
+		var i OpenTotalsRow
+		if err := rows.Scan(
+			&i.RestaurantID,
+			&i.Orders,
+			&i.FoodPaise,
+			&i.FoodGstPaise,
+			&i.CommissionPaise,
+			&i.CommissionGstPaise,
+			&i.AdjustmentsPaise,
+			&i.NetPaise,
+			&i.FirstAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const payoutLines = `-- name: PayoutLines :many
+SELECT id, restaurant_id, order_id, order_code, kind, at, food_paise, food_gst_paise, fees_gst_paise, commission_paise, commission_gst_paise, net_paise, payout_id FROM ledger.restaurant_lines WHERE payout_id = $1 ORDER BY at, id
+`
+
+func (q *Queries) PayoutLines(ctx context.Context, payoutID uuid.NullUUID) ([]LedgerRestaurantLine, error) {
+	rows, err := q.db.Query(ctx, payoutLines, payoutID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LedgerRestaurantLine{}
+	for rows.Next() {
+		var i LedgerRestaurantLine
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.OrderID,
+			&i.OrderCode,
+			&i.Kind,
+			&i.At,
+			&i.FoodPaise,
+			&i.FoodGstPaise,
+			&i.FeesGstPaise,
+			&i.CommissionPaise,
+			&i.CommissionGstPaise,
+			&i.NetPaise,
+			&i.PayoutID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const payoutsBetween = `-- name: PayoutsBetween :many
+SELECT id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, reference, failure, attempts, paid_at, invoice_no, invoice_date, billing, created_at FROM ledger.payouts WHERE invoice_date >= $1 AND invoice_date <= $2 ORDER BY invoice_no
+`
+
+type PayoutsBetweenParams struct {
+	FromDate pgtype.Date `json:"from_date"`
+	ToDate   pgtype.Date `json:"to_date"`
+}
+
+func (q *Queries) PayoutsBetween(ctx context.Context, arg PayoutsBetweenParams) ([]LedgerPayout, error) {
+	rows, err := q.db.Query(ctx, payoutsBetween, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LedgerPayout{}
+	for rows.Next() {
+		var i LedgerPayout
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.PeriodStart,
+			&i.PeriodEnd,
+			&i.Orders,
+			&i.FoodPaise,
+			&i.FoodGstPaise,
+			&i.CommissionPaise,
+			&i.CommissionGstPaise,
+			&i.AdjustmentsPaise,
+			&i.NetPaise,
+			&i.TdsPaise,
+			&i.TcsPaise,
+			&i.PayPaise,
+			&i.Status,
+			&i.Reference,
+			&i.Failure,
+			&i.Attempts,
+			&i.PaidAt,
+			&i.InvoiceNo,
+			&i.InvoiceDate,
+			&i.Billing,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const putSetting = `-- name: PutSetting :exec
+INSERT INTO ledger.settings (key, value, updated_by, updated_at)
+VALUES ($1, $2, $3, now())
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()
+`
+
+type PutSettingParams struct {
+	Key       string        `json:"key"`
+	Value     []byte        `json:"value"`
+	UpdatedBy uuid.NullUUID `json:"updated_by"`
+}
+
+func (q *Queries) PutSetting(ctx context.Context, arg PutSettingParams) error {
+	_, err := q.db.Exec(ctx, putSetting, arg.Key, arg.Value, arg.UpdatedBy)
+	return err
+}
+
+const setPayoutRunCount = `-- name: SetPayoutRunCount :exec
+UPDATE ledger.payout_runs SET payouts = $1 WHERE period_start = $2
+`
+
+type SetPayoutRunCountParams struct {
+	Payouts     int32       `json:"payouts"`
+	PeriodStart pgtype.Date `json:"period_start"`
+}
+
+func (q *Queries) SetPayoutRunCount(ctx context.Context, arg SetPayoutRunCountParams) error {
+	_, err := q.db.Exec(ctx, setPayoutRunCount, arg.Payouts, arg.PeriodStart)
+	return err
+}
+
+const settleLines = `-- name: SettleLines :one
+WITH s AS (
+    UPDATE ledger.restaurant_lines SET payout_id = $1
+    WHERE restaurant_id = $2 AND payout_id IS NULL AND at < $3
+    RETURNING kind, food_paise, food_gst_paise, commission_paise, commission_gst_paise, net_paise
+)
+SELECT count(*) FILTER (WHERE kind = 'sale')::int AS orders,
+       coalesce(sum(food_paise), 0)::bigint AS food_paise,
+       coalesce(sum(food_gst_paise), 0)::bigint AS food_gst_paise,
+       coalesce(sum(commission_paise), 0)::bigint AS commission_paise,
+       coalesce(sum(commission_gst_paise), 0)::bigint AS commission_gst_paise,
+       coalesce(sum(net_paise) FILTER (WHERE kind <> 'sale'), 0)::bigint AS adjustments_paise,
+       coalesce(sum(net_paise), 0)::bigint AS net_paise,
+       count(*)::int AS lines
+FROM s
+`
+
+type SettleLinesParams struct {
+	PayoutID     uuid.NullUUID `json:"payout_id"`
+	RestaurantID uuid.UUID     `json:"restaurant_id"`
+	Before       time.Time     `json:"before"`
+}
+
+type SettleLinesRow struct {
+	Orders             int32 `json:"orders"`
+	FoodPaise          int64 `json:"food_paise"`
+	FoodGstPaise       int64 `json:"food_gst_paise"`
+	CommissionPaise    int64 `json:"commission_paise"`
+	CommissionGstPaise int64 `json:"commission_gst_paise"`
+	AdjustmentsPaise   int64 `json:"adjustments_paise"`
+	NetPaise           int64 `json:"net_paise"`
+	Lines              int32 `json:"lines"`
+}
+
+// Ties a restaurant's open lines to a payout and returns their totals in one
+// step, so a line booked meanwhile is either in both or in neither.
+func (q *Queries) SettleLines(ctx context.Context, arg SettleLinesParams) (SettleLinesRow, error) {
+	row := q.db.QueryRow(ctx, settleLines, arg.PayoutID, arg.RestaurantID, arg.Before)
+	var i SettleLinesRow
+	err := row.Scan(
+		&i.Orders,
+		&i.FoodPaise,
+		&i.FoodGstPaise,
+		&i.CommissionPaise,
+		&i.CommissionGstPaise,
+		&i.AdjustmentsPaise,
+		&i.NetPaise,
+		&i.Lines,
+	)
+	return i, err
+}
+
+const tDSSummary = `-- name: TDSSummary :one
+SELECT coalesce(sum(tds_paise), 0)::bigint AS tds_paise, coalesce(sum(tcs_paise), 0)::bigint AS tcs_paise,
+       coalesce(sum(pay_paise) FILTER (WHERE status = 'paid'), 0)::bigint AS paid_paise, count(*)::int AS payouts
+FROM ledger.payouts WHERE invoice_date >= $1 AND invoice_date <= $2
+`
+
+type TDSSummaryParams struct {
+	FromDate pgtype.Date `json:"from_date"`
+	ToDate   pgtype.Date `json:"to_date"`
+}
+
+type TDSSummaryRow struct {
+	TdsPaise  int64 `json:"tds_paise"`
+	TcsPaise  int64 `json:"tcs_paise"`
+	PaidPaise int64 `json:"paid_paise"`
+	Payouts   int32 `json:"payouts"`
+}
+
+func (q *Queries) TDSSummary(ctx context.Context, arg TDSSummaryParams) (TDSSummaryRow, error) {
+	row := q.db.QueryRow(ctx, tDSSummary, arg.FromDate, arg.ToDate)
+	var i TDSSummaryRow
+	err := row.Scan(
+		&i.TdsPaise,
+		&i.TcsPaise,
+		&i.PaidPaise,
+		&i.Payouts,
+	)
+	return i, err
+}
+
 const trialBalance = `-- name: TrialBalance :one
 SELECT coalesce(sum(amount_paise), 0)::bigint FROM ledger.postings
 `
@@ -313,6 +1069,15 @@ func (q *Queries) TrialBalance(ctx context.Context) (int64, error) {
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const unsettleLines = `-- name: UnsettleLines :exec
+UPDATE ledger.restaurant_lines SET payout_id = NULL WHERE payout_id = $1
+`
+
+func (q *Queries) UnsettleLines(ctx context.Context, payoutID uuid.NullUUID) error {
+	_, err := q.db.Exec(ctx, unsettleLines, payoutID)
+	return err
 }
 
 const upsertAccount = `-- name: UpsertAccount :one

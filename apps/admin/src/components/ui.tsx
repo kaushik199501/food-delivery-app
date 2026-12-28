@@ -27,6 +27,8 @@ const STATUS_TONE: Record<string, string> = {
   cancelled: "bad",
   active: "ok",
   disabled: "bad",
+  paid: "ok",
+  sending: "info",
 };
 
 export function Pill({ value, label }: { value: string; label?: string }) {

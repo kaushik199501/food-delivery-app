@@ -49,6 +49,10 @@ page reloads for 30 days through an httpOnly cookie.
 - **Hours**: your opening times for each day, up to 3 periods a day (a period can run past
   midnight). Copy Monday to every day, or set open 24 hours. Outside these hours customers see
   "Closed now · Opens at …" and can't order; the top bar shows a banner.
+- **Payouts** (owners only): the next Monday payout so far (food sold, commission and its GST,
+  failed-order payments and penalties, TDS, what reaches the bank), warnings when no bank account or
+  PAN is on file, and every past payout with its status, bank reference, commission invoice (PDF) and
+  the orders behind it (CSV).
 - **Taking orders** switch in the top bar pauses the restaurant for customers.
 - **Kitchen speed** next to it: "Busy: +10/20/30 min for an hour" keeps orders coming but tells customers food takes longer (`src/components/BusyControl.tsx`); a banner shows until when.
 

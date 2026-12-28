@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -43,6 +44,10 @@ type OrderEvent struct {
 	// Added in #24: customer_unreachable means the rider took the food to the
 	// door and nobody came; the trip is still paid.
 	CancelReason string `json:"cancel_reason"`
+	// Added in #25: GST on the food alone (paid by us under section 9(5)); the
+	// rest of TaxPaise is GST on our fees. Older events have 0.
+	FoodTaxPaise int64     `json:"food_tax_paise"`
+	At           time.Time `json:"at"`
 }
 
 // MoneyEvent is a rider money event from dispatch (topic dispatch.rider_money).
@@ -143,7 +148,12 @@ func (s *Service) HandleOrderEvent(ctx context.Context, e OrderEvent) error {
 		if sum := e.ItemsTotalPaise + e.DeliveryFeePaise + e.PlatformFeePaise + e.SmallCartFeePaise + e.SurgeFeePaise + e.TaxPaise + e.TipPaise - e.DiscountPaise; sum != e.TotalPaise || e.TotalPaise <= 0 {
 			return fmt.Errorf("%w: %s parts sum to %d, total %d", ErrBadEvent, e.OrderID, sum, e.TotalPaise)
 		}
-		if _, err := s.Post(ctx, KindOrderDelivered, e.OrderID, "Delivered "+e.Code, s.delivered(e)); err != nil {
+		rules, err := s.rulesFor(ctx, e.RestaurantID)
+		if err != nil {
+			return err
+		}
+		lines, sale := s.delivered(e, rules)
+		if _, err := s.PostWith(ctx, KindOrderDelivered, e.OrderID, "Delivered "+e.Code, lines, sale); err != nil {
 			return err
 		}
 		return s.payTrip(ctx, e, "Trip pay for "+e.Code)
@@ -207,19 +217,23 @@ func (s *Service) failed(ctx context.Context, e OrderEvent) error {
 		}
 	}
 	if e.RestaurantCompensated {
-		share := s.rules.SplitItems(e.ItemsTotalPaise - e.RestaurantDiscountPaise).RestaurantPaise
-		if _, err := s.Post(ctx, KindCompensation, e.OrderID, "Food made for failed order "+e.Code, []Line{
+		rules, err := s.rulesFor(ctx, e.RestaurantID)
+		if err != nil {
+			return err
+		}
+		share := rules.SplitItems(e.ItemsTotalPaise - e.RestaurantDiscountPaise).RestaurantPaise
+		if _, err := s.PostWith(ctx, KindCompensation, e.OrderID, "Food made for failed order "+e.Code, []Line{
 			dr(accCancellationCosts, share),
 			cr(accRestaurant(e.RestaurantID), share),
-		}); err != nil {
+		}, adjustment(e, "compensation", share)); err != nil {
 			return err
 		}
 	}
 	if p := e.RestaurantPenaltyPaise; p > 0 {
-		if _, err := s.Post(ctx, KindRestaurantPenalty, e.OrderID, "Penalty for cancelling "+e.Code, []Line{
+		if _, err := s.PostWith(ctx, KindRestaurantPenalty, e.OrderID, "Penalty for cancelling "+e.Code, []Line{
 			dr(accRestaurant(e.RestaurantID), p),
 			cr(accPenalties, p),
-		}); err != nil {
+		}, adjustment(e, "penalty", -p)); err != nil {
 			return err
 		}
 	}
@@ -265,13 +279,14 @@ func (r Rules) SplitItems(itemsPaise int64) Split {
 // "food" is the item total less the discount the restaurant pays for: a
 // restaurant-funded coupon lowers what the restaurant earns, and commission
 // is charged on what the restaurant actually sold for.
-func (s *Service) delivered(e OrderEvent) []Line {
-	sp := s.rules.SplitItems(e.ItemsTotalPaise - e.RestaurantDiscountPaise)
+func (s *Service) delivered(e OrderEvent, rules Rules) ([]Line, func(context.Context, *ledgerdb.Queries) error) {
+	food := e.ItemsTotalPaise - e.RestaurantDiscountPaise
+	sp := rules.SplitItems(food)
 	from := accPrepaid(e.CustomerID)
 	if e.PaymentMethod == "cod" {
 		from = accRiderCash(*e.RiderID)
 	}
-	return []Line{
+	lines := []Line{
 		dr(from, e.TotalPaise),
 		dr(accDiscounts, e.DiscountPaise-e.RestaurantDiscountPaise),
 		cr(accRestaurant(e.RestaurantID), sp.RestaurantPaise),
@@ -281,4 +296,34 @@ func (s *Service) delivered(e OrderEvent) []Line {
 		cr(accPlatformFees, e.PlatformFeePaise+e.SmallCartFeePaise),
 		cr(accRiderPayable(*e.RiderID), e.TipPaise),
 	}
+	foodGST := e.FoodTaxPaise
+	if foodGST == 0 && e.TaxPaise > 0 {
+		// Events from before #25: 5% of the food, never more than the tax.
+		foodGST = min(e.TaxPaise, pct(max(e.ItemsTotalPaise-e.DiscountPaise, 0), 500))
+	}
+	sale := func(ctx context.Context, q *ledgerdb.Queries) error {
+		return q.InsertRestaurantLine(ctx, ledgerdb.InsertRestaurantLineParams{
+			RestaurantID: e.RestaurantID, OrderID: e.OrderID, OrderCode: e.Code, Kind: "sale", At: eventTime(e),
+			FoodPaise: food, FoodGstPaise: foodGST, FeesGstPaise: e.TaxPaise - foodGST,
+			CommissionPaise: sp.CommissionPaise, CommissionGstPaise: sp.CommissionGSTPaise, NetPaise: sp.RestaurantPaise,
+		})
+	}
+	return lines, sale
+}
+
+// adjustment records a compensation (positive) or penalty (negative) on the
+// restaurant's next payout.
+func adjustment(e OrderEvent, kind string, net int64) func(context.Context, *ledgerdb.Queries) error {
+	return func(ctx context.Context, q *ledgerdb.Queries) error {
+		return q.InsertRestaurantLine(ctx, ledgerdb.InsertRestaurantLineParams{
+			RestaurantID: e.RestaurantID, OrderID: e.OrderID, OrderCode: e.Code, Kind: kind, At: eventTime(e), NetPaise: net,
+		})
+	}
+}
+
+func eventTime(e OrderEvent) time.Time {
+	if e.At.IsZero() {
+		return time.Now()
+	}
+	return e.At
 }

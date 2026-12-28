@@ -110,6 +110,11 @@ export default function DashLayout({ children }: { children: ReactNode }) {
           <Link href="/hours" aria-current={path === "/hours" ? "page" : undefined}>
             {t("rest.tab.hours")}
           </Link>
+          {isOwner(roles, current) && (
+            <Link href="/payouts" aria-current={path === "/payouts" ? "page" : undefined}>
+              {t("rest.tab.payouts")}
+            </Link>
+          )}
         </nav>
         <button
           className="switch"

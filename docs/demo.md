@@ -148,6 +148,14 @@ the rider app on another. Admin on a second browser tab.
     (Riders log in with a fresh number in the app go to **Your documents** first; a number ending
     0000 fails the simulated check.)
 
+18. **Payouts.** In admin **Finance** the week before this one already has payouts (made on Monday
+    at 6 am; for an older week press **Make payouts for this week**). Open an **Invoice**: a tax
+    invoice for the commission and the payout statement. Press **Send … to the bank**: demo
+    restaurants have no bank account, so it fails and says so; press **Mark paid…** and type any
+    reference like `UTR12345678`. On the dashboard (log in as the owner) open **Payouts**: the next
+    payout so far, and last week's payout with its invoice and order list. **GST, TDS and exports**
+    shows the month's tax figures and downloads CSVs for the accountant.
+
 ## When something goes wrong
 
 - `make demo` says a port is in use: something else is on 3000, 3001, 5432, 6379, 9092 or 8081-8086.

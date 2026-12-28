@@ -467,3 +467,19 @@ UPDATE catalog.banners SET image_url = @image_url WHERE id = @id;
 UPDATE catalog.banners b SET sort_order = o.n
 FROM unnest(@ids::uuid[]) WITH ORDINALITY AS o(id, n)
 WHERE b.id = o.id;
+
+-- name: RestaurantBilling :many
+-- What settlements need about restaurants (#25): names, tax ids, bank, and the
+-- commission agreed at sign-up. Restaurants added by staff have no application.
+SELECT r.id, r.name, r.address, r.area,
+       coalesce(a.legal_name, '')::text AS legal_name,
+       coalesce(a.gstin, '')::text AS gstin,
+       (coalesce(a.pan, '') <> '')::boolean AS has_pan,
+       coalesce(a.fssai_number, '')::text AS fssai_number,
+       coalesce(a.bank_holder_name, '')::text AS bank_holder_name,
+       coalesce(a.bank_account_last4, '')::text AS bank_account_last4,
+       coalesce(a.bank_ifsc, '')::text AS bank_ifsc,
+       a.commission_bps
+FROM catalog.restaurants r
+LEFT JOIN catalog.applications a ON a.restaurant_id = r.id AND a.status = 'approved'
+WHERE r.id = ANY(@ids::uuid[]);

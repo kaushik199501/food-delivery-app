@@ -204,6 +204,11 @@ func TestOnboardingFlow(t *testing.T) {
 	if err != nil || r.Name != "Mita's Kitchen" || r.IsAcceptingOrders || r.Slug != "mita-s-kitchen-kalighat" {
 		t.Fatalf("restaurant: %+v %v", r, err)
 	}
+	// Settlements (#25) read the approved application's billing details.
+	bl, err := NewService(catalogdb.New(tx), nil, time.Minute, slog.Default()).Billing(ctx, []uuid.UUID{*a.RestaurantID})
+	if err != nil || len(bl) != 1 || bl[0].LegalName == "" || !bl[0].HasPAN || bl[0].BankLast4 == "" || bl[0].CommissionBPS == nil || *bl[0].CommissionBPS != CommissionBps {
+		t.Fatalf("billing: %+v %v", bl, err)
+	}
 	if _, err := o.Decide(ctx, a.ID, admin, AppRejected, "too late now"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("reject after approval: %v", err)
 	}
