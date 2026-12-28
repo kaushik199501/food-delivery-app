@@ -267,7 +267,8 @@ docker compose up -d --wait
 Sign-up documents, doorstep and complaint photos (in their own bucket) and dish photos (on the server's disk) aren't part
 of these backups.
 Backups happen only when you deploy, which is fine for test data and not for real
-customers.
+customers. A restore also brings back accounts that people have deleted since the backup; see
+[Account erasures after a restore](runbooks/backup-restore.md#account-erasures-after-a-restore).
 
 **Use a bigger server.** `t3.medium` has 4 GB of memory and costs about $16 a month more.
 The server restarts once:
@@ -329,6 +330,9 @@ database between deploys. These need to be in place first:
   behind CloudFront, set with `MEDIA_S3_BUCKET` and `MEDIA_BASE_URL`; `catalog` refuses to
   start in production without them.
 - **A map provider.** The maps use OpenStreetMap's free tiles, which are for development only.
+- **Nightly backups and alerts.** Set up the nightly backup and weekly restore check in the
+  [backup runbook](runbooks/backup-restore.md). `monitoring/` has ready-made alert rules, but
+  the setup above doesn't collect metrics.
 - **Your decisions** on a payment gateway, a separate AWS account for production
   (recommended, so a dev mistake can't touch it), and automatic deploys.
 

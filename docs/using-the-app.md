@@ -58,6 +58,9 @@ For anything else, **Chat with support** is under **Your orders**.
 You get updates about your orders. Offers are off until you switch them on under
 **Notifications**, and you can stop them there at any time.
 
+**Your data and privacy,** also under **Your orders**, is where you download everything we hold about
+you, or delete your account.
+
 Past orders are under **Your orders**, where **Order again** repeats one at today's prices. The app starts in your phone's language: English,
 Bengali or Hindi.
 
@@ -145,6 +148,9 @@ the pages their role covers.
 - **Staff:** choose **Add a colleague**, tick the areas they work on, and send them the one-time
   password it shows.
 - **Audit log:** see who changed what, including attempts that were refused.
+- **Feature flags:** switch a feature on or off, for everyone or only some people or zones.
+- **Breach log:** write down a data leak as soon as it's found. It counts down the 72 hours you
+  have to report it to the Data Protection Board.
 - **Home banners** and **Coupons:** choose what customers see first, and create offers paid for
   by you or by a restaurant.
 - **Payments:** see every payment and refund, and a daily check against the payment gateway.

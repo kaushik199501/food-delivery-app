@@ -18,7 +18,7 @@
 (backend) {
 	encode gzip
 
-	@identity path /v1/auth/* /v1/me /v1/me/* /v1/places/* /v1/admin/users /v1/admin/users/* /v1/admin/staff /v1/admin/staff/* /v1/admin/audit
+	@identity path /v1/auth/* /v1/me /v1/me/* /v1/places/* /v1/admin/users /v1/admin/users/* /v1/admin/staff /v1/admin/staff/* /v1/admin/audit /v1/admin/breaches /v1/admin/breaches/*
 	handle @identity {
 		import service identity:8082
 	}
@@ -28,7 +28,7 @@
 		import service orders:8083
 	}
 
-	@catalog path /v1/restaurants /v1/restaurants/* /v1/serviceability /v1/zones /v1/home /v1/search /v1/partner/* /v1/admin/restaurants /v1/admin/zones /v1/admin/zones/* /v1/admin/applications /v1/admin/applications/* /v1/admin/banners /v1/admin/banners/* /media/*
+	@catalog path /v1/restaurants /v1/restaurants/* /v1/serviceability /v1/zones /v1/home /v1/search /v1/partner/* /v1/admin/restaurants /v1/admin/zones /v1/admin/zones/* /v1/admin/applications /v1/admin/applications/* /v1/admin/banners /v1/admin/banners/* /v1/flags /v1/admin/flags /v1/admin/flags/* /media/*
 	handle @catalog {
 		import service catalog:8081
 	}

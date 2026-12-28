@@ -192,6 +192,8 @@ services:
       PORT: "3000"
       IDENTITY_URL: http://identity:8082
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      APP_ENV: ${APP_ENV:?}
+      SENTRY_DSN: ${SENTRY_DSN:-}
     healthcheck: &webhealth { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"] }
 
   admin-web:
