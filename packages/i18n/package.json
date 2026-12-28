@@ -1,0 +1,19 @@
+{
+  "name": "@fd/i18n",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "UI strings in English, Bengali and Hindi, plus money and distance formatting",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@fd/config": "workspace:*",
+    "eslint": "^9.39.5",
+    "typescript": "5.9.3",
+    "vitest": "^4.1.2"
+  }
+}

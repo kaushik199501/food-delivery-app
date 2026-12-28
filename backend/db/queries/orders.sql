@@ -1,0 +1,436 @@
+-- name: InsertOrder :one
+INSERT INTO orders.orders (
+    code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, payment_expires_at,
+    items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise,
+    small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code,
+    payment_method, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m,
+    delivery_otp, pickup_otp, idempotency_key, eta_minutes, travel_minutes
+) VALUES (
+    @code, @customer_id, @restaurant_id, @restaurant_name, @restaurant_lat, @restaurant_lng, @status, @payment_expires_at,
+    @items_total_paise, @delivery_fee_paise, @platform_fee_paise, @tax_paise, @tip_paise, @discount_paise, @total_paise,
+    @small_cart_fee_paise, @surge_fee_paise, @surge_reason, @food_tax_paise, @restaurant_discount_paise, @coupon_code,
+    @payment_method, @delivery_address, @delivery_lat, @delivery_lng, @delivery_note, @distance_m,
+    @delivery_otp, @pickup_otp, @idempotency_key, @eta_minutes, @travel_minutes
+)
+ON CONFLICT (customer_id, idempotency_key) DO NOTHING
+RETURNING id;
+
+-- name: GetOrderIDByIdempotencyKey :one
+SELECT id FROM orders.orders WHERE customer_id = @customer_id AND idempotency_key = @idempotency_key;
+
+-- name: InsertOrderItems :copyfrom
+INSERT INTO orders.order_items (order_id, line_no, item_id, name, unit_price_paise, quantity, is_veg, options, variant_id, addon_ids)
+VALUES (@order_id, @line_no, @item_id, @name, @unit_price_paise, @quantity, @is_veg, @options, @variant_id, @addon_ids);
+
+-- name: GetOrder :one
+SELECT * FROM orders.orders WHERE id = @id;
+
+-- name: GetOrderForUpdate :one
+SELECT * FROM orders.orders WHERE id = @id FOR UPDATE;
+
+-- name: ListItemsForOrders :many
+-- Items for a page of orders in one query (no per-order lookups).
+SELECT * FROM orders.order_items WHERE order_id = ANY(@order_ids::uuid[]) ORDER BY order_id, line_no;
+
+-- name: ListCustomerOrders :many
+SELECT * FROM orders.orders
+WHERE customer_id = @customer_id
+  AND (sqlc.narg('before')::timestamptz IS NULL OR placed_at < sqlc.narg('before'))
+ORDER BY placed_at DESC
+LIMIT @max_results;
+
+-- name: ListRestaurantOpenOrders :many
+SELECT * FROM orders.orders
+WHERE restaurant_id = @restaurant_id AND status IN ('placed', 'accepted', 'ready')
+ORDER BY placed_at;
+
+-- name: ListRestaurantOrdersSince :many
+SELECT * FROM orders.orders
+WHERE restaurant_id = @restaurant_id AND placed_at >= @since AND status <> 'awaiting_payment'
+ORDER BY placed_at DESC
+LIMIT @max_results;
+
+-- name: ListRiderOpenOrders :many
+SELECT * FROM orders.orders
+WHERE rider_id = @rider_id AND status IN ('accepted', 'ready', 'picked_up')
+ORDER BY placed_at;
+
+-- name: ListStatusEvents :many
+SELECT * FROM orders.status_events WHERE order_id = @order_id ORDER BY id;
+
+-- name: UpdateOrderStatus :exec
+UPDATE orders.orders SET
+    status = @status,
+    prep_time_minutes = coalesce(sqlc.narg('prep_time_minutes'), prep_time_minutes),
+    cancel_reason = coalesce(sqlc.narg('cancel_reason'), cancel_reason),
+    payment_status = coalesce(sqlc.narg('payment_status'), payment_status),
+    refund_to = coalesce(sqlc.narg('refund_to'), refund_to),
+    fault = coalesce(sqlc.narg('fault'), fault),
+    refund_paise = coalesce(sqlc.narg('refund_paise'), refund_paise),
+    restaurant_compensated = coalesce(sqlc.narg('restaurant_compensated'), restaurant_compensated),
+    restaurant_penalty_paise = coalesce(sqlc.narg('restaurant_penalty_paise'), restaurant_penalty_paise),
+    payment_expires_at = CASE WHEN @status = 'awaiting_payment' THEN payment_expires_at END,
+    -- A paid order reaches the restaurant now, so its clock starts now.
+    placed_at = CASE WHEN status = 'awaiting_payment' AND @status = 'placed' THEN now() ELSE placed_at END,
+    accepted_at = CASE WHEN @status = 'accepted' THEN now() ELSE accepted_at END,
+    ready_at = CASE WHEN @status = 'ready' THEN now() ELSE ready_at END,
+    picked_up_at = CASE WHEN @status = 'picked_up' THEN now() ELSE picked_up_at END,
+    delivered_at = CASE WHEN @status = 'delivered' THEN now() ELSE delivered_at END,
+    closed_at = CASE WHEN @status IN ('rejected', 'cancelled') THEN now() ELSE closed_at END,
+    updated_at = now()
+WHERE id = @id;
+
+-- name: AssignRider :exec
+UPDATE orders.orders SET rider_id = @rider_id, updated_at = now() WHERE id = @id;
+
+-- name: InsertStatusEvent :exec
+INSERT INTO orders.status_events (order_id, from_status, to_status, actor_role, actor_id, note)
+VALUES (@order_id, sqlc.narg('from_status'), @to_status, @actor_role, sqlc.narg('actor_id'), @note);
+
+-- name: InsertOutbox :exec
+INSERT INTO orders.outbox (topic, key, payload) VALUES (@topic, @key, @payload);
+
+-- name: ClaimOutbox :many
+-- Locks a batch so several publishers never send the same row.
+SELECT id, topic, key, payload FROM orders.outbox
+WHERE published_at IS NULL
+ORDER BY id
+LIMIT @max_rows
+FOR UPDATE SKIP LOCKED;
+
+-- name: MarkOutboxPublished :exec
+UPDATE orders.outbox SET published_at = now() WHERE id = ANY(@ids::bigint[]);
+
+-- name: AdminListOrders :many
+-- Newest first, filtered by any of status, restaurant or exact order code.
+-- Asks for one row more than a page to tell whether there is a next page.
+SELECT * FROM orders.orders
+WHERE (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
+  AND (sqlc.narg('restaurant_id')::uuid IS NULL OR restaurant_id = sqlc.narg('restaurant_id'))
+  AND (sqlc.narg('code')::text IS NULL OR code = sqlc.narg('code'))
+ORDER BY placed_at DESC
+LIMIT @max_results OFFSET @skip;
+
+-- name: GetSetting :one
+SELECT value FROM orders.settings WHERE key = @key;
+
+-- name: PutSetting :exec
+INSERT INTO orders.settings (key, value, updated_by, updated_at)
+VALUES (@key, @value, @updated_by, now())
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now();
+
+-- ---------- coupons (#21) ----------
+
+-- name: GetCouponByCode :one
+SELECT * FROM orders.coupons WHERE code = @code;
+
+-- name: LockCoupon :one
+SELECT * FROM orders.coupons WHERE id = @id FOR UPDATE;
+
+-- name: ListOfferableCoupons :many
+-- Active coupons a cart at this restaurant could use, best known first.
+SELECT * FROM orders.coupons
+WHERE is_active AND is_public
+  AND (restaurant_id IS NULL OR restaurant_id = @restaurant_id)
+  AND (starts_at IS NULL OR starts_at <= now())
+  AND (ends_at IS NULL OR ends_at > now())
+ORDER BY restaurant_id NULLS LAST, created_at DESC
+LIMIT 50;
+
+-- name: ListLiveCoupons :many
+-- Every live coupon, for the public offers list (restaurant badges).
+SELECT * FROM orders.coupons
+WHERE is_active AND is_public
+  AND (starts_at IS NULL OR starts_at <= now())
+  AND (ends_at IS NULL OR ends_at > now())
+ORDER BY created_at DESC
+LIMIT 500;
+
+-- name: CouponUses :many
+-- Live uses (cancelled and rejected orders don't count) of the given coupons,
+-- in total and by this customer. One query for the whole offers list.
+SELECT r.coupon_id,
+       count(*)::int AS total,
+       (count(*) FILTER (WHERE r.customer_id = @customer_id))::int AS mine
+FROM orders.coupon_redemptions r
+JOIN orders.orders o ON o.id = r.order_id
+WHERE r.coupon_id = ANY(@coupon_ids::uuid[])
+  AND o.status NOT IN ('cancelled', 'rejected')
+GROUP BY r.coupon_id;
+
+-- name: CountLiveOrders :one
+-- Orders that weren't cancelled or rejected: 0 means a first order.
+SELECT count(*)::int FROM orders.orders
+WHERE customer_id = @customer_id AND status NOT IN ('cancelled', 'rejected');
+
+-- name: InsertRedemption :exec
+INSERT INTO orders.coupon_redemptions (order_id, coupon_id, customer_id, discount_paise)
+VALUES (@order_id, @coupon_id, @customer_id, @discount_paise);
+
+-- name: ListCoupons :many
+-- Admin list with use counts, newest first.
+SELECT c.*,
+       (SELECT count(*) FROM orders.coupon_redemptions r JOIN orders.orders o ON o.id = r.order_id
+        WHERE r.coupon_id = c.id AND o.status NOT IN ('cancelled', 'rejected'))::int AS uses,
+       (SELECT coalesce(sum(r.discount_paise), 0) FROM orders.coupon_redemptions r JOIN orders.orders o ON o.id = r.order_id
+        WHERE r.coupon_id = c.id AND o.status NOT IN ('cancelled', 'rejected'))::bigint AS discount_given_paise
+FROM orders.coupons c
+ORDER BY c.created_at DESC
+LIMIT 500;
+
+-- name: CreateCoupon :one
+INSERT INTO orders.coupons (
+    code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id,
+    per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by
+) VALUES (
+    @code, @title, @description, @kind, @value, @max_discount_paise, @min_order_paise, @funded_by, @restaurant_id,
+    @per_user_limit, @total_limit, @first_order_only, @is_public, @starts_at, @ends_at, @is_active, @created_by
+)
+RETURNING *;
+
+-- name: UpdateCoupon :one
+-- The code can't change once made: people may have it saved or printed.
+UPDATE orders.coupons SET
+    title = @title, description = @description, kind = @kind, value = @value,
+    max_discount_paise = @max_discount_paise, min_order_paise = @min_order_paise,
+    funded_by = @funded_by, restaurant_id = @restaurant_id, per_user_limit = @per_user_limit,
+    total_limit = @total_limit, first_order_only = @first_order_only, is_public = @is_public,
+    starts_at = @starts_at, ends_at = @ends_at, is_active = @is_active, updated_at = now()
+WHERE id = @id
+RETURNING *;
+
+-- ---------- payments (#22) ----------
+
+-- name: SwitchToCash :exec
+UPDATE orders.orders SET payment_method = 'cod', status = 'placed', payment_expires_at = NULL, placed_at = now(), updated_at = now()
+WHERE id = @id AND status = 'awaiting_payment';
+
+-- name: ListPaymentExpired :many
+SELECT id FROM orders.orders
+WHERE status = 'awaiting_payment' AND payment_expires_at < now()
+ORDER BY payment_expires_at
+LIMIT 50;
+
+-- ---------- safeguards (#23) ----------
+
+-- name: CustomerRefundsSince :one
+-- Refunds a customer has had since a time (monthly limits): cancelled orders
+-- and complaints. Uses orders_customer_refunds and tickets_customer_refunds.
+SELECT count(*)::int AS n, coalesce(sum(paise), 0)::bigint AS paise FROM (
+    SELECT o.refund_paise AS paise FROM orders.orders o
+    WHERE o.customer_id = @customer_id AND o.refund_paise > 0 AND o.closed_at >= @since
+    UNION ALL
+    SELECT t.refund_paise FROM orders.tickets t
+    WHERE t.customer_id = @customer_id AND t.refund_paise > 0 AND t.resolved_at >= @since
+) r;
+
+-- ---------- support tickets (#27) ----------
+
+-- name: CreateTicket :one
+INSERT INTO orders.tickets (order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, escalated_reason)
+VALUES (@order_id, @order_code, @customer_id, @restaurant_id, @rider_id, @issue, @items, @claimed_paise, @note, @photos, @escalated_reason)
+ON CONFLICT (order_id) DO NOTHING
+RETURNING *;
+
+-- name: GetTicket :one
+SELECT * FROM orders.tickets WHERE id = @id;
+
+-- name: GetTicketForOrder :one
+SELECT * FROM orders.tickets WHERE order_id = @order_id;
+
+-- name: LockTicket :one
+SELECT * FROM orders.tickets WHERE id = @id FOR UPDATE;
+
+-- name: ResolveTicket :one
+UPDATE orders.tickets
+SET status = @status, auto = @auto, refund_paise = @refund_paise, refund_to = @refund_to, fault = @fault,
+    restaurant_charge_paise = @restaurant_charge_paise, restaurant_status = @restaurant_status,
+    resolution_note = @resolution_note, agent_id = @agent_id, resolved_at = now(), updated_at = now()
+WHERE id = @id AND status = 'open'
+RETURNING *;
+
+-- name: SetTicketRestaurantStatus :one
+-- Moves the restaurant's side on: pending -> accepted/disputed (restaurant),
+-- disputed -> upheld/waived (support).
+UPDATE orders.tickets
+SET restaurant_status = @to_status,
+    restaurant_note = CASE WHEN @note::text <> '' THEN @note ELSE restaurant_note END,
+    updated_at = now()
+WHERE id = @id AND restaurant_status = @from_status
+RETURNING *;
+
+-- name: OpenTickets :many
+-- The support queue, oldest first. Uses tickets_queue.
+SELECT * FROM orders.tickets WHERE status = 'open' ORDER BY created_at LIMIT @max_rows OFFSET @skip;
+
+-- name: DisputedTickets :many
+-- Restaurants that disagree with a charge. Uses tickets_disputed.
+SELECT * FROM orders.tickets WHERE restaurant_status = 'disputed' ORDER BY updated_at LIMIT @max_rows OFFSET @skip;
+
+-- name: RecentTickets :many
+-- Everything, newest first. Uses tickets_recent.
+SELECT * FROM orders.tickets ORDER BY created_at DESC LIMIT @max_rows OFFSET @skip;
+
+-- name: RestaurantTickets :many
+-- Complaints about one restaurant's orders, newest first. Uses tickets_restaurant.
+SELECT * FROM orders.tickets WHERE restaurant_id = @restaurant_id ORDER BY created_at DESC LIMIT @max_rows OFFSET @skip;
+
+-- name: CountPendingRestaurantTickets :one
+SELECT count(*)::int FROM orders.tickets WHERE restaurant_id = @restaurant_id AND restaurant_status = 'pending';
+
+-- ---------- ratings and tips (#28) ----------
+
+-- name: GetRating :one
+SELECT * FROM orders.ratings WHERE order_id = @order_id;
+
+-- name: UpsertRating :one
+INSERT INTO orders.ratings (order_id, order_code, customer_id, restaurant_id, rider_id, food_stars, delivery_stars,
+                            food_tags, delivery_tags, review, review_status, flag_reason)
+VALUES (@order_id, @order_code, @customer_id, @restaurant_id, @rider_id, @food_stars, @delivery_stars,
+        @food_tags, @delivery_tags, @review, @review_status, @flag_reason)
+ON CONFLICT (order_id) DO UPDATE
+SET food_stars = EXCLUDED.food_stars, delivery_stars = EXCLUDED.delivery_stars, food_tags = EXCLUDED.food_tags,
+    delivery_tags = EXCLUDED.delivery_tags, review = EXCLUDED.review, review_status = EXCLUDED.review_status,
+    flag_reason = EXCLUDED.flag_reason, updated_at = now()
+RETURNING *;
+
+-- name: LockRestaurantRatings :exec
+-- Serialises aggregate updates for one restaurant (two ratings at once).
+SELECT pg_advisory_xact_lock(hashtextextended(@restaurant_id::text, 28));
+
+-- name: RestaurantRatingSummary :one
+SELECT coalesce(round(avg(food_stars), 1), 0)::float8 AS rating, count(*)::int AS rating_count,
+       count(*) FILTER (WHERE food_stars = 5)::int AS five,
+       count(*) FILTER (WHERE food_stars = 4)::int AS four,
+       count(*) FILTER (WHERE food_stars = 3)::int AS three,
+       count(*) FILTER (WHERE food_stars = 2)::int AS two,
+       count(*) FILTER (WHERE food_stars = 1)::int AS one
+FROM orders.ratings WHERE restaurant_id = @restaurant_id;
+
+-- name: PublishedReviews :many
+SELECT * FROM orders.ratings
+WHERE restaurant_id = @restaurant_id AND review_status = 'published'
+ORDER BY created_at DESC LIMIT @max_rows OFFSET @skip;
+
+-- name: RestaurantRatings :many
+-- Everything for the restaurant's own page except reviews a moderator hid.
+SELECT * FROM orders.ratings
+WHERE restaurant_id = @restaurant_id
+ORDER BY created_at DESC LIMIT @max_rows OFFSET @skip;
+
+-- name: SetRatingReply :one
+UPDATE orders.ratings SET reply = @reply, reply_at = now(), updated_at = now()
+WHERE order_id = @order_id AND review_status IN ('published', 'pending')
+RETURNING *;
+
+-- name: PendingReviews :many
+SELECT * FROM orders.ratings WHERE review_status = 'pending' ORDER BY created_at LIMIT @max_rows OFFSET @skip;
+
+-- name: HiddenReviews :many
+SELECT * FROM orders.ratings WHERE review_status = 'hidden' ORDER BY moderated_at DESC LIMIT @max_rows OFFSET @skip;
+
+-- name: ModerateReview :one
+UPDATE orders.ratings SET review_status = @review_status, moderated_by = @moderated_by, moderated_at = now(), updated_at = now()
+WHERE order_id = @order_id AND review_status <> 'none'
+RETURNING *;
+
+-- name: RiderRatingSummary :one
+-- The rider's average over their last 100 rated trips.
+SELECT coalesce(round(avg(delivery_stars), 1), 0)::float8 AS rating, count(*)::int AS rating_count
+FROM (SELECT delivery_stars FROM orders.ratings
+      WHERE rider_id = @rider_id AND delivery_stars IS NOT NULL
+      ORDER BY created_at DESC LIMIT 100) recent;
+
+-- name: GetTip :one
+SELECT * FROM orders.tips WHERE order_id = @order_id;
+
+-- name: LockTip :one
+SELECT * FROM orders.tips WHERE order_id = @order_id FOR UPDATE;
+
+-- name: UpsertPendingTip :one
+-- A new tip, or a changed amount or method for one not yet paid.
+INSERT INTO orders.tips (order_id, order_code, customer_id, rider_id, amount_paise, method)
+VALUES (@order_id, @order_code, @customer_id, @rider_id, @amount_paise, @method)
+ON CONFLICT (order_id) DO UPDATE SET amount_paise = EXCLUDED.amount_paise, method = EXCLUDED.method
+WHERE orders.tips.status = 'pending'
+RETURNING *;
+
+-- name: MarkTipPaid :one
+UPDATE orders.tips SET status = 'paid', method = @method, paid_at = now()
+WHERE order_id = @order_id AND status = 'pending'
+RETURNING *;
+
+-- name: RiderTipsSince :one
+SELECT coalesce(sum(amount_paise), 0)::bigint AS paise, count(*)::int AS tips
+FROM orders.tips WHERE rider_id = @rider_id AND status = 'paid' AND paid_at >= @since;
+
+-- Restaurant operations (#29)
+
+-- name: ListAcceptExpired :many
+SELECT id FROM orders.orders
+WHERE status = 'placed' AND placed_at < @before
+ORDER BY placed_at LIMIT 100;
+
+-- name: CountMissedSince :one
+-- Only orders rejected soon after the kitchen's time ran out count: a backlog
+-- swept after the orders service was down isn't the kitchen's fault.
+SELECT count(*)::int FROM orders.orders
+WHERE restaurant_id = @restaurant_id AND status = 'rejected' AND cancel_reason = 'no_response'
+  AND placed_at >= @since AND closed_at <= placed_at + make_interval(secs => @max_wait_seconds::float8);
+
+-- name: InsertRestaurantAlert :one
+INSERT INTO orders.restaurant_alerts (restaurant_id, restaurant_name, kind, misses)
+VALUES (@restaurant_id, @restaurant_name, @kind, @misses)
+RETURNING *;
+
+-- name: LatestRestaurantAlert :one
+SELECT * FROM orders.restaurant_alerts
+WHERE restaurant_id = @restaurant_id ORDER BY created_at DESC LIMIT 1;
+
+-- name: OpenRestaurantAlerts :many
+SELECT * FROM orders.restaurant_alerts WHERE resolved_at IS NULL
+ORDER BY created_at DESC LIMIT 200;
+
+-- name: ResolveRestaurantAlert :execrows
+UPDATE orders.restaurant_alerts SET resolved_at = now(), resolved_by = @resolved_by
+WHERE id = @id AND resolved_at IS NULL;
+
+-- name: SalesByDay :many
+-- One row per Kolkata day with any orders between from and to.
+SELECT (date_trunc('day', placed_at AT TIME ZONE 'Asia/Kolkata'))::date AS day,
+       count(*) FILTER (WHERE status = 'delivered')::int AS delivered,
+       count(*) FILTER (WHERE status = 'rejected')::int AS rejected,
+       count(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
+       coalesce(sum(items_total_paise - restaurant_discount_paise) FILTER (WHERE status = 'delivered'), 0)::bigint AS sales_paise
+FROM orders.orders
+WHERE restaurant_id = @restaurant_id AND placed_at >= @from_at AND placed_at < @to_at AND status <> 'awaiting_payment'
+GROUP BY 1 ORDER BY 1;
+
+-- name: SalesByHour :many
+-- Delivered orders by Kolkata hour of day (0-23), for spotting the rush.
+SELECT extract(hour FROM placed_at AT TIME ZONE 'Asia/Kolkata')::int AS hour,
+       count(*)::int AS orders
+FROM orders.orders
+WHERE restaurant_id = @restaurant_id AND placed_at >= @from_at AND placed_at < @to_at AND status = 'delivered'
+GROUP BY 1 ORDER BY 1;
+
+-- name: SalesTopDishes :many
+-- Grouped by the dish's name as ordered, so a dish re-created in the menu
+-- editor still counts as one best seller.
+SELECT (max(i.item_id::text))::uuid AS item_id, i.name, sum(i.quantity)::int AS quantity,
+       sum(i.unit_price_paise * i.quantity)::bigint AS sales_paise
+FROM orders.orders o JOIN orders.order_items i ON i.order_id = o.id
+WHERE o.restaurant_id = @restaurant_id AND o.placed_at >= @from_at AND o.placed_at < @to_at AND o.status = 'delivered'
+GROUP BY i.name ORDER BY 3 DESC, 4 DESC LIMIT 10;
+
+-- name: SalesTimes :one
+-- Average minutes to accept and to have the food ready, over delivered orders.
+SELECT coalesce(avg(extract(epoch FROM accepted_at - placed_at)) / 60, 0)::float8 AS accept_minutes,
+       coalesce(avg(extract(epoch FROM ready_at - accepted_at)) FILTER (WHERE ready_at IS NOT NULL) / 60, 0)::float8 AS prep_minutes,
+       count(*) FILTER (WHERE status = 'rejected' AND cancel_reason = 'no_response')::int AS missed
+FROM orders.orders
+WHERE restaurant_id = @restaurant_id AND placed_at >= @from_at AND placed_at < @to_at AND status IN ('delivered', 'rejected');
+
+-- name: LockRestaurantOps :exec
+-- Serialises miss counting for one restaurant (two orders timing out at once).
+SELECT pg_advisory_xact_lock(hashtextextended(@restaurant_id::text, 29));

@@ -162,3 +162,82 @@ var restaurants = []seedRestaurant{
 	{"tollygunge-adda-cafe", "Adda Cafe", "Coffee, bakes and long conversations", "Tollygunge Circular Road", "Tollygunge",
 		[]string{"cafe"}, 22.4980, 88.3460, 450, 4.2, 870, 10, false, cafeMenu},
 }
+
+// launchZone covers every seed restaurant: central and south Kolkata, Salt Lake,
+// New Town and Dum Dum. Created only when no zone exists yet.
+var launchZone = [][2]float64{{88.29, 22.48}, {88.48, 22.48}, {88.48, 22.64}, {88.29, 22.64}}
+
+// seedHours are opening hours by slug ("HH:MM-HH:MM", every day). A slug that
+// isn't listed is open all day: Thakurbari Kitchen stays open so the demo and
+// the end-to-end test work at any hour.
+var seedHours = map[string][]string{
+	"esplanade-nawabi-handi":     {"12:00-16:00", "19:00-23:30"},
+	"tangra-red-lantern":         {"12:00-15:30", "18:30-23:00"},
+	"gariahat-roll-corner":       {"16:00-01:00"},
+	"sector-v-byte-cafe":         {"08:00-20:00"},
+	"new-town-annapurna":         {"11:00-22:30"},
+	"ballygunge-ilish-ghar":      {"12:00-15:30", "19:00-22:30"},
+	"college-street-mitra-cabin": {"10:00-21:00"},
+	"behala-biryani-bari":        {"11:30-23:59"},
+	"dum-dum-dragon-wok":         {"12:00-23:00"},
+	"kasba-green-leaf":           {"07:30-22:00"},
+	"tollygunge-adda-cafe":       {"09:00-23:00"},
+}
+
+// Sizes, add-ons, food marks and serving times for a few seed dishes, so the
+// demo shows the customise sheet. Keyed by restaurant slug, then dish name.
+type seedAddon struct {
+	Name   string
+	Rupees int64
+	Veg    bool
+}
+
+type seedGroup struct {
+	Name     string
+	Min, Max int
+	Addons   []seedAddon
+}
+
+type seedSize struct {
+	Name   string
+	Rupees int64
+}
+
+type seedExtra struct {
+	Egg       bool
+	Spice     int
+	Allergens []string
+	Sizes     []seedSize
+	Groups    []seedGroup
+}
+
+var biryaniExtras = seedExtra{
+	Egg: true, Spice: 1,
+	Sizes: []seedSize{{"Half", 0}, {"Full", 0}}, // prices filled from the dish price
+	Groups: []seedGroup{{"Extras", 0, 3, []seedAddon{
+		{"Extra aloo", 20, true}, {"Extra egg", 25, false}, {"Raita", 40, true},
+	}}},
+}
+
+var seedExtras = map[string]map[string]seedExtra{
+	"park-street-thakurbari": {
+		"Fish Fry":            {Allergens: []string{"fish", "gluten", "mustard"}, Spice: 1},
+		"Kosha Mangsho":       {Spice: 3, Sizes: []seedSize{{"Half (2 pcs)", 220}, {"Full (4 pcs)", 380}}, Groups: []seedGroup{{"Add a side", 0, 2, []seedAddon{{"Luchi (4 pcs)", 60, true}, {"Basanti Pulao (half)", 90, true}}}}},
+		"Chingri Malai Curry": {Allergens: []string{"shellfish", "dairy"}},
+		"Shorshe Ilish":       {Allergens: []string{"fish", "mustard"}, Spice: 2},
+		"Mishti Doi":          {Allergens: []string{"dairy"}},
+		"Rosogolla (2 pcs)":   {Allergens: []string{"dairy"}},
+	},
+	"esplanade-nawabi-handi": {
+		"Kolkata Mutton Biryani":  biryaniExtras,
+		"Kolkata Chicken Biryani": biryaniExtras,
+	},
+	"gariahat-roll-corner": {
+		"Egg Roll": {Egg: true, Spice: 1, Groups: []seedGroup{{"Make it", 1, 1, []seedAddon{{"Single egg", 0, false}, {"Double egg", 20, false}}}}},
+	},
+}
+
+// seedServes limits whole sections to a time of day (Kolkata time).
+var seedServes = map[string]map[string][2]string{
+	"sector-v-byte-cafe": {"Bakes": {"08:00", "12:00"}},
+}

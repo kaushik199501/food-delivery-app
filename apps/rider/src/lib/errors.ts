@@ -1,0 +1,48 @@
+import type { MessageKey } from "@fd/i18n";
+
+type ErrorBody = { error?: { code?: string; message?: string } } | undefined;
+
+/** Maps API error codes to friendly, translated messages. */
+export function errorKey(body: unknown): MessageKey {
+  const code = (body as ErrorBody)?.error?.code;
+  switch (code) {
+    case "invalid_code":
+    case "too_many_attempts":
+      return "auth.otp.wrong";
+    case "resend_too_soon":
+    case "rate_limited":
+      return "auth.tooMany";
+    case "invalid_request":
+      return "auth.phone.invalid";
+    case "not_registered":
+      return "auth.notRegistered";
+    case "account_disabled":
+      return "auth.disabled";
+    case "offer_gone":
+      return "rider.offer.gone";
+    case "rider_busy":
+      return "rider.offer.busy";
+    case "wrong_otp":
+      return "rider.trip.wrongOtp";
+    case "invalid_transition":
+      return "rider.trip.changed";
+    case "kyc_needed":
+      return "rider.docs.needHint";
+    case "kyc_done":
+      return "rider.docs.changeHint";
+    case "kyc_unavailable":
+      return "rider.docs.unavailable";
+    case "too_far":
+      return "rider.door.tooFar";
+    case "not_picked_up":
+      return "rider.door.notPicked";
+    case "wait_more":
+      return "rider.door.waitMore";
+    case "invalid_photo":
+      return "rider.door.badPhoto";
+    case "trip_over":
+      return "rider.trip.changed";
+    default:
+      return "common.error";
+  }
+}

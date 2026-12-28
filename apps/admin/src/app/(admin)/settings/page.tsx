@@ -1,0 +1,550 @@
+"use client";
+
+import type { DispatchSettings, PricingSettings } from "@fd/api-client";
+import { useOne, useUpdate } from "@refinedev/core";
+import { useState, type FormEvent } from "react";
+
+import { ErrorNote } from "@/components/ui";
+
+type Field = {
+  key: string;
+  label: string;
+  hint?: string;
+  unit:
+    | "rupees"
+    | "km"
+    | "metres"
+    | "seconds"
+    | "minutes"
+    | "hours"
+    | "count"
+    | "percent"
+    | "text"
+    | "yesno";
+  optional?: boolean;
+};
+
+const PRICING: Field[] = [
+  {
+    key: "base_delivery_paise",
+    label: "Base delivery fee",
+    unit: "rupees",
+    hint: "Covers the first few km",
+  },
+  { key: "base_distance_km", label: "Base distance", unit: "km" },
+  {
+    key: "per_km_paise",
+    label: "Extra per km",
+    unit: "rupees",
+    hint: "After the base distance",
+  },
+  { key: "max_delivery_paise", label: "Delivery fee cap", unit: "rupees" },
+  {
+    key: "platform_fee_paise",
+    label: "Platform fee per order",
+    unit: "rupees",
+  },
+  {
+    key: "max_delivery_distance_m",
+    label: "Farthest delivery",
+    unit: "metres",
+    hint: "Restaurant to customer",
+  },
+  {
+    key: "small_cart_below_paise",
+    label: "Small cart below",
+    unit: "rupees",
+    hint: "Food totals under this pay the small-cart fee",
+  },
+  {
+    key: "small_cart_fee_paise",
+    label: "Small-cart fee",
+    unit: "rupees",
+    hint: "₹0 turns it off",
+  },
+];
+
+const SURGE_REASONS = [
+  { value: "rain", label: "Rain", shown: "Rain fee" },
+  {
+    value: "demand",
+    label: "Rush hour / high demand",
+    shown: "High demand fee",
+  },
+  { value: "late_night", label: "Late night", shown: "Late night fee" },
+] as const;
+
+/**
+ * The surge switch is its own panel: it is flipped often (when it starts
+ * raining), so it saves on its own without touching the other fees.
+ */
+function SurgePanel() {
+  const { query } = useOne<PricingSettings & { id: string }>({
+    resource: "settings",
+    id: "pricing",
+  });
+  const { mutate, mutation } = useUpdate();
+  const data = query.data?.data;
+  const [fee, setFee] = useState<string | null>(null);
+  const [reason, setReason] = useState<PricingSettings["surge_reason"] | null>(
+    null,
+  );
+  const [saved, setSaved] = useState("");
+  const on = !!data?.surge_on;
+  const feeValue =
+    fee ?? (data ? String((data.surge_fee_paise ?? 0) / 100) : "");
+  const reasonValue = reason ?? data?.surge_reason ?? "rain";
+
+  function save(surgeOn: boolean) {
+    setSaved("");
+    mutate(
+      {
+        resource: "settings",
+        id: "pricing",
+        values: {
+          surge_on: surgeOn,
+          surge_reason: reasonValue,
+          surge_fee_paise: Math.round(Number(feeValue) * 100),
+        },
+        mutationMode: "pessimistic",
+        successNotification: false,
+      },
+      {
+        onSuccess: () => {
+          setFee(null);
+          setReason(null);
+          setSaved(
+            surgeOn
+              ? "Surge fee is on for new orders (within 30 seconds)."
+              : "Surge fee is off.",
+          );
+        },
+      },
+    );
+  }
+
+  return (
+    <section className="panel">
+      <h2>
+        Surge fee{" "}
+        <span className={`pill ${on ? "pill-warn" : ""}`}>
+          {on ? "On" : "Off"}
+        </span>
+      </h2>
+      <p className="muted">
+        Switch on in rain or rush hours. Customers see it as its own line on the
+        bill, with the reason you pick.
+      </p>
+      <ErrorNote error={query.error ?? mutation.error} />
+      <div className="form-grid">
+        <label className="field">
+          <span>Extra per order</span>
+          <span className="with-unit">
+            <span className="unit">₹</span>
+            <input
+              inputMode="decimal"
+              value={feeValue}
+              onChange={(e) => setFee(e.target.value)}
+              required
+            />
+          </span>
+        </label>
+        <label className="field">
+          <span>Reason shown to customers</span>
+          <select
+            value={reasonValue}
+            onChange={(e) =>
+              setReason(e.target.value as PricingSettings["surge_reason"])
+            }
+          >
+            {SURGE_REASONS.map((r) => (
+              <option key={r.value} value={r.value}>
+                {r.label} (“{r.shown}”)
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="actions">
+        <button
+          type="button"
+          className={`btn ${on ? "" : "btn-primary"}`}
+          disabled={mutation.isPending || !data}
+          onClick={() => save(!on)}
+        >
+          {mutation.isPending ? "Saving…" : on ? "Switch off" : "Switch on"}
+        </button>
+        {on && (
+          <button
+            type="button"
+            className="btn"
+            disabled={mutation.isPending}
+            onClick={() => save(true)}
+          >
+            Save fee and reason
+          </button>
+        )}
+        {saved && <span className="ok-text">{saved}</span>}
+      </div>
+    </section>
+  );
+}
+
+const DISPATCH: Field[] = [
+  {
+    key: "offer_ttl_seconds",
+    label: "Time to accept an offer",
+    unit: "seconds",
+  },
+  { key: "riders_per_round", label: "Riders offered at a time", unit: "count" },
+  {
+    key: "base_payout_paise",
+    label: "Rider base pay per trip",
+    unit: "rupees",
+  },
+  { key: "per_km_paise", label: "Rider pay per km", unit: "rupees" },
+  { key: "min_payout_paise", label: "Minimum trip pay", unit: "rupees" },
+  { key: "max_payout_paise", label: "Maximum trip pay", unit: "rupees" },
+];
+
+// Money is stored in paise; people type rupees.
+const toInput = (f: Field, v: number | string) =>
+  f.unit === "rupees" ? String(Number(v) / 100) : String(v);
+const fromInput = (f: Field, s: string) =>
+  f.unit === "yesno"
+    ? s === "true"
+    : f.unit === "text"
+      ? s.trim()
+      : f.unit === "rupees"
+        ? Math.round(Number(s) * 100)
+        : Number(s);
+const SUFFIX = {
+  rupees: "₹",
+  km: "km",
+  metres: "m",
+  seconds: "s",
+  minutes: "min",
+  hours: "h",
+  count: "",
+  percent: "%",
+  text: "",
+  yesno: "",
+} as const;
+
+const RATINGS: Field[] = [
+  {
+    key: "rate_days",
+    label: "Days to rate an order",
+    unit: "count",
+    hint: "After delivery; customers can change their rating in this time",
+  },
+  {
+    key: "tip_days",
+    label: "Days to tip after delivery",
+    unit: "count",
+    hint: "0 turns tips after delivery off",
+  },
+  { key: "tip_max_paise", label: "Largest tip after delivery", unit: "rupees" },
+  {
+    key: "hold_reviews",
+    label: "Check every review before it shows",
+    unit: "yesno",
+    hint: "No: only reviews with contact details or rude words wait in Reviews",
+  },
+];
+
+const RESTAURANT_OPS: Field[] = [
+  {
+    key: "accept_minutes",
+    label: "Time for the kitchen to accept",
+    unit: "minutes",
+    hint: "An order nobody accepts in this time is rejected and the customer refunded in full. 0 turns this off.",
+  },
+  {
+    key: "alert_after",
+    label: "Missed orders before ops is alerted",
+    unit: "count",
+    hint: "Shows the restaurant in Restaurant alerts so someone can call them",
+  },
+  {
+    key: "pause_after",
+    label: "Missed orders before the restaurant is paused",
+    unit: "count",
+    hint: "Must be more than the alert. 0 never pauses. The kitchen switches itself back on.",
+  },
+  { key: "window_hours", label: "Count missed orders over", unit: "hours" },
+];
+
+const SUPPORT: Field[] = [
+  {
+    key: "complain_hours",
+    label: "Time to report food problems",
+    unit: "hours",
+    hint: "After delivery. Payment questions can be raised any time.",
+  },
+  {
+    key: "auto_refund",
+    label: "Refund small complaints automatically",
+    unit: "yesno",
+    hint: "Missing, wrong or spilled food, within the customer's monthly refund limits",
+  },
+  {
+    key: "auto_refund_max_paise",
+    label: "Largest automatic refund",
+    unit: "rupees",
+    hint: "Bigger claims go to a person",
+  },
+  {
+    key: "restaurant_charge_pct",
+    label: "Charged to the restaurant",
+    unit: "percent",
+    hint: "Of the food refunded, when the restaurant was at fault",
+  },
+  {
+    key: "reply_hours",
+    label: "We promise a reply within",
+    unit: "hours",
+    hint: "Shown to customers whose complaint goes to a person",
+  },
+];
+
+const RIDER_RULES: Field[] = [
+  {
+    key: "cash_limit_paise",
+    label: "Cash a rider may hold",
+    unit: "rupees",
+    hint: "At this much, the rider gets no cash orders until they deposit",
+  },
+  {
+    key: "unreachable_wait_minutes",
+    label: "Wait at a closed door",
+    unit: "minutes",
+    hint: "Before a rider can close a trip when the customer doesn't answer",
+  },
+  {
+    key: "unreachable_min_calls",
+    label: "Calls before closing",
+    unit: "count",
+  },
+  {
+    key: "return_within_m",
+    label: "Return food if restaurant within",
+    unit: "metres",
+    hint: "Further away, the rider discards it",
+  },
+  {
+    key: "at_door_m",
+    label: "Rider must be this close to the door",
+    unit: "metres",
+  },
+  {
+    key: "accident_cover_paise",
+    label: "Accident cover shown to riders",
+    unit: "rupees",
+  },
+  {
+    key: "hospital_cover_paise",
+    label: "Hospital cover shown to riders",
+    unit: "rupees",
+  },
+  {
+    key: "insurer_name",
+    label: "Insurer name",
+    unit: "text",
+    optional: true,
+    hint: "Leave empty until the policy is signed",
+  },
+  {
+    key: "insurance_helpline",
+    label: "Insurer helpline",
+    unit: "text",
+    optional: true,
+  },
+];
+
+const SAFEGUARDS: Field[] = [
+  {
+    key: "cancel_grace_seconds",
+    label: "Free-cancel time after placing",
+    unit: "seconds",
+    hint: "Even if the restaurant accepts at once. Before it accepts, customers can always cancel.",
+  },
+  {
+    key: "restaurant_fault_penalty_pct",
+    label: "Restaurant penalty",
+    unit: "percent",
+    hint: "Of the food, when a restaurant cancels an order it had accepted",
+  },
+  {
+    key: "monthly_refund_count",
+    label: "Refunds per customer a month",
+    unit: "count",
+    hint: "Automatic refunds stop here and go to a person",
+  },
+  {
+    key: "monthly_refund_paise",
+    label: "Refund amount per customer a month",
+    unit: "rupees",
+  },
+];
+
+function SettingsForm({
+  id,
+  title,
+  intro,
+  fields,
+}: {
+  id:
+    | "pricing"
+    | "dispatch"
+    | "safeguards"
+    | "rider_rules"
+    | "support"
+    | "ratings"
+    | "restaurant_ops";
+  title: string;
+  intro: string;
+  fields: Field[];
+}) {
+  const { query } = useOne<
+    (PricingSettings | DispatchSettings) & { id: string }
+  >({ resource: "settings", id });
+  const { mutate, mutation } = useUpdate();
+  // Only what the admin has typed; everything else shows the saved value.
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [saved, setSaved] = useState(false);
+  const data = query.data?.data as Record<string, number | string> | undefined;
+  const value = (f: Field) =>
+    edits[f.key] ?? (data ? toInput(f, data[f.key] ?? 0) : "");
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    setSaved(false);
+    const body = Object.fromEntries(
+      fields.map((f) => [f.key, fromInput(f, value(f))]),
+    );
+    mutate(
+      {
+        resource: "settings",
+        id,
+        values: body,
+        mutationMode: "pessimistic",
+        successNotification: false,
+      },
+      {
+        onSuccess: () => {
+          setEdits({});
+          setSaved(true);
+        },
+      },
+    );
+  }
+
+  return (
+    <form className="panel" id={id} onSubmit={submit}>
+      <h2>{title}</h2>
+      <p className="muted">{intro}</p>
+      <ErrorNote error={query.error ?? mutation.error} />
+      <div className="form-grid">
+        {fields.map((f) => (
+          <label key={f.key} className="field">
+            <span>{f.label}</span>
+            <span className="with-unit">
+              {f.unit === "rupees" && <span className="unit">₹</span>}
+              {f.unit === "yesno" ? (
+                <select
+                  value={value(f)}
+                  onChange={(e) => {
+                    setSaved(false);
+                    setEdits((v) => ({ ...v, [f.key]: e.target.value }));
+                  }}
+                >
+                  <option value="true">Yes</option>
+                  <option value="false">No</option>
+                </select>
+              ) : (
+                <input
+                  inputMode={f.unit === "text" ? "text" : "decimal"}
+                  value={value(f)}
+                  onChange={(e) => {
+                    setSaved(false);
+                    setEdits((v) => ({ ...v, [f.key]: e.target.value }));
+                  }}
+                  required={!f.optional}
+                />
+              )}
+              {f.unit !== "rupees" && SUFFIX[f.unit] && (
+                <span className="unit">{SUFFIX[f.unit]}</span>
+              )}
+            </span>
+            {f.hint && <small className="muted">{f.hint}</small>}
+          </label>
+        ))}
+      </div>
+      <div className="actions">
+        <button
+          className="btn btn-primary"
+          disabled={mutation.isPending || !data}
+        >
+          {mutation.isPending ? "Saving…" : "Save"}
+        </button>
+        {saved && (
+          <span className="ok-text">
+            Saved. New orders use these within 30 seconds.
+          </span>
+        )}
+      </div>
+    </form>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <>
+      <h1>Settings</h1>
+      <SettingsForm
+        id="pricing"
+        title="Customer fees"
+        intro="What customers pay on top of the food. Taxes are fixed by law and not editable here."
+        fields={PRICING}
+      />
+      <SurgePanel />
+      <SettingsForm
+        id="dispatch"
+        title="Rider offers and pay"
+        intro="How orders are offered to riders and what each trip pays."
+        fields={DISPATCH}
+      />
+      <SettingsForm
+        id="safeguards"
+        title="Cancellations and refunds"
+        intro="Who pays when an order fails: before the kitchen starts, the customer gets everything back. After it starts, a customer who cancels isn't refunded and the restaurant is paid for the food; if the restaurant cancels it pays a penalty; if a rider or we cause it, the customer gets everything back and we pay the restaurant for the food."
+        fields={SAFEGUARDS}
+      />
+      <SettingsForm
+        id="support"
+        title="Complaints"
+        intro="How customers' complaints after delivery are handled. Small ones are refunded at once; the rest wait in the Support desk."
+        fields={SUPPORT}
+      />
+      <SettingsForm
+        id="restaurant_ops"
+        title="Restaurants that don't answer"
+        intro="Customers shouldn't wait for a kitchen that isn't looking. Unanswered orders are rejected and refunded; a restaurant that keeps missing orders is flagged to ops first, then paused."
+        fields={RESTAURANT_OPS}
+      />
+      <SettingsForm
+        id="ratings"
+        title="Ratings and tips"
+        intro="How long customers can rate an order and tip the rider afterwards, and whether reviews wait for a check."
+        fields={RATINGS}
+      />
+      <SettingsForm
+        id="rider_rules"
+        title="Rider cash, closed doors and insurance"
+        intro="Cash limits, what a rider must do before closing a trip the customer didn't answer, and the insurance riders see in their help page."
+        fields={RIDER_RULES}
+      />
+    </>
+  );
+}

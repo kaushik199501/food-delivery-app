@@ -1,0 +1,48 @@
+import type { MessageKey } from "@fd/i18n";
+
+type ErrorBody = { error?: { code?: string; message?: string } } | undefined;
+
+/** Maps API error codes to friendly, translated messages. */
+export function errorKey(body: unknown): MessageKey {
+  const code = (body as ErrorBody)?.error?.code;
+  switch (code) {
+    case "invalid_code":
+    case "too_many_attempts":
+      return "auth.otp.wrong";
+    case "underage":
+      return "auth.signup.underage";
+    case "resend_too_soon":
+    case "rate_limited":
+      return "auth.tooMany";
+    case "invalid_request":
+      return "auth.phone.invalid";
+    case "not_registered":
+      return "auth.notRegistered";
+    case "account_disabled":
+      return "auth.disabled";
+    case "not_serviceable":
+      return "restaurant.notServiceable";
+    case "restaurant_closed":
+      return "cart.restaurantClosed";
+    case "zone_paused":
+      return "cart.zonePaused";
+    case "options_changed":
+      return "cart.optionsChanged";
+    case "item_unavailable":
+      return "cart.itemUnavailable";
+    case "coupon_invalid":
+      return "cart.couponInvalid";
+    case "wallet_low":
+      return "cart.walletLow";
+    case "payment_expired":
+      return "order.paymentExpired";
+    case "not_awaiting_payment":
+      return "order.alreadyPaid";
+    case "already_tipped":
+      return "tip.already";
+    case "too_late":
+      return "rate.closed";
+    default:
+      return "common.error";
+  }
+}

@@ -1,0 +1,287 @@
+openapi: 3.1.0
+info:
+  title: Notification service
+  version: 0.1.0
+  description: |
+    Push notifications, text messages (simulated until providers are chosen),
+    marketing campaigns to people who opted in, in-app chat and masked calls (#26).
+servers:
+  - url: http://localhost:8087
+security: [{ bearer: [] }]
+paths:
+  /v1/notify/unsubscribe:
+    get:
+      operationId: unsubscribe
+      summary: One-tap unsubscribe link from a marketing message (public, signed)
+      security: []
+      parameters:
+        - { name: u, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: c, in: query, required: true, schema: { type: string, enum: [push, sms, whatsapp, email, all] } }
+        - { name: s, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Confirmation page, content: { text/html: { schema: { type: string } } } }
+        "400": { description: Bad link, content: { text/html: { schema: { type: string } } } }
+  /v1/notify/devices:
+    post:
+      operationId: registerDevice
+      summary: Remember this phone's Expo push token (customer or rider)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Device" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Status" }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/notify/devices/forget:
+    post:
+      operationId: forgetDevice
+      summary: Stop pushes to this phone (on log out)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [token], properties: { token: { type: string } } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Status" }
+  /v1/notify/preferences:
+    get:
+      operationId: getNotificationPreferences
+      summary: What the person chose to receive (order updates on, offers off by default)
+      responses:
+        "200": { description: Preferences, content: { application/json: { schema: { $ref: "#/components/schemas/Preferences" } } } }
+    put:
+      operationId: putNotificationPreferences
+      summary: Change preferences; switching an offers channel on records consent
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PreferencesInput" } } }
+      responses:
+        "200": { description: Preferences, content: { application/json: { schema: { $ref: "#/components/schemas/Preferences" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/notify/my-data:
+    get:
+      operationId: notifyMyData
+      summary: "Download my data (notify part): choices, devices, messages sent to me and what I wrote in chats"
+      security: [{ bearer: [] }]
+      responses:
+        "200": { description: The data, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/notify/calls:
+    post:
+      operationId: startMaskedCall
+      summary: Call the rider (customer) or the customer (rider) without seeing their number
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [order_id], properties: { order_id: { type: string, format: uuid } } } } }
+      responses:
+        "200": { description: How to call, content: { application/json: { schema: { $ref: "#/components/schemas/MaskedCall" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/notify/chat/{thread}:
+    parameters:
+      - { name: thread, in: path, required: true, schema: { type: string }, description: "order:<order id>, support:<user id>, or support:me for your own" }
+    get:
+      operationId: readChat
+      summary: Messages in a conversation after an id
+      parameters: [{ name: after, in: query, schema: { type: integer, format: int64 } }]
+      responses:
+        "200": { description: Thread, content: { application/json: { schema: { $ref: "#/components/schemas/ChatThread" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: postChat
+      summary: Send a message (phone numbers are hidden in order chats)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [body], properties: { body: { type: string, maxLength: 1000 } } } } }
+      responses:
+        "201": { description: Sent, content: { application/json: { schema: { $ref: "#/components/schemas/ChatMessage" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /v1/notify/admin/support:
+    get:
+      operationId: supportInbox
+      summary: Support conversations, newest first (admin)
+      parameters: [{ name: status, in: query, schema: { type: string, enum: [open, closed] } }]
+      responses:
+        "200":
+          description: Threads
+          content:
+            application/json:
+              schema: { type: object, required: [threads], properties: { threads: { type: array, items: { $ref: "#/components/schemas/InboxThread" } } } }
+  /v1/notify/admin/support/{thread}/close:
+    post:
+      operationId: closeSupport
+      summary: Mark a support conversation done; it reopens when anyone writes (admin)
+      parameters: [{ name: thread, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Closed, content: { application/json: { schema: { type: object, required: [thread, status], properties: { thread: { type: string }, status: { type: string } } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/notify/admin/campaigns:
+    get:
+      operationId: listCampaigns
+      summary: Latest 50 marketing campaigns (admin)
+      responses:
+        "200":
+          description: Campaigns
+          content:
+            application/json:
+              schema: { type: object, required: [campaigns], properties: { campaigns: { type: array, items: { $ref: "#/components/schemas/Campaign" } } } }
+    post:
+      operationId: startCampaign
+      summary: Send a marketing message to everyone opted in to its channel, with an unsubscribe link (admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CampaignInput" } } }
+      responses:
+        "202": { description: Sending, content: { application/json: { schema: { $ref: "#/components/schemas/Campaign" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/notify/admin/audience:
+    get:
+      operationId: audienceSize
+      summary: How many people opted in to a channel (admin)
+      parameters: [{ name: channel, in: query, required: true, schema: { $ref: "#/components/schemas/Channel" } }]
+      responses:
+        "200": { description: Count, content: { application/json: { schema: { type: object, required: [channel, people], properties: { channel: { type: string }, people: { type: integer } } } } } }
+  /v1/notify/admin/messages:
+    get:
+      operationId: messageLog
+      summary: Every message sent or simulated, newest first, 100 a page (admin)
+      parameters:
+        - { name: user_id, in: query, schema: { type: string, format: uuid } }
+        - { name: before, in: query, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: Messages
+          content:
+            application/json:
+              schema: { type: object, required: [messages], properties: { messages: { type: array, items: { $ref: "#/components/schemas/LogEntry" } } } }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  responses:
+    Error:
+      description: Error
+      content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } }
+    Status:
+      description: Done
+      content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string } } } } }
+  schemas:
+    ErrorBody:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties: { code: { type: string }, message: { type: string } }
+    Locale: { type: string, enum: [en, bn, hi] }
+    Channel: { type: string, enum: [push, sms, whatsapp, email] }
+    Device:
+      type: object
+      required: [token, app, locale]
+      properties:
+        token: { type: string, description: "ExponentPushToken[...]" }
+        app: { type: string, enum: [customer, rider] }
+        platform: { type: string, enum: ["", android, ios, web] }
+        locale: { $ref: "#/components/schemas/Locale" }
+    Preferences:
+      type: object
+      required: [locale, order_push, order_sms, marketing_push, marketing_sms, marketing_whatsapp, marketing_email]
+      properties:
+        locale: { $ref: "#/components/schemas/Locale" }
+        order_push: { type: boolean }
+        order_sms: { type: boolean, description: "SMS when an order is cancelled and the app can't be reached" }
+        marketing_push: { type: boolean }
+        marketing_sms: { type: boolean }
+        marketing_whatsapp: { type: boolean }
+        marketing_email: { type: boolean }
+        consent_at: { type: string, format: date-time, description: When an offers channel was last switched on }
+    PreferencesInput:
+      type: object
+      properties:
+        locale: { $ref: "#/components/schemas/Locale" }
+        order_push: { type: boolean }
+        order_sms: { type: boolean }
+        marketing_push: { type: boolean }
+        marketing_sms: { type: boolean }
+        marketing_whatsapp: { type: boolean }
+        marketing_email: { type: boolean }
+    MaskedCall:
+      type: object
+      required: [number, pin, callee, until]
+      properties:
+        number: { type: string, description: Dial this }
+        pin: { type: string, description: Then type this }
+        callee: { type: string, enum: [customer, rider] }
+        until: { type: string, format: date-time }
+    ChatMessage:
+      type: object
+      required: [id, sender_role, mine, body, at]
+      properties:
+        id: { type: integer, format: int64 }
+        sender_role: { type: string, enum: [customer, rider, support] }
+        mine: { type: boolean }
+        body: { type: string }
+        at: { type: string, format: date-time }
+    ChatThread:
+      type: object
+      required: [thread, kind, can_write, messages]
+      properties:
+        thread: { type: string }
+        kind: { type: string, enum: [order, support] }
+        can_write: { type: boolean }
+        messages: { type: array, items: { $ref: "#/components/schemas/ChatMessage" } }
+    InboxThread:
+      type: object
+      required: [thread, user_id, user_role, status, last_message_at, last_sender, last_preview, waiting]
+      properties:
+        thread: { type: string }
+        user_id: { type: string, format: uuid }
+        user_role: { type: string, enum: [customer, rider] }
+        status: { type: string, enum: [open, closed] }
+        last_message_at: { type: string, format: date-time }
+        last_sender: { type: string }
+        last_preview: { type: string }
+        waiting: { type: boolean, description: The person wrote last }
+    CampaignText:
+      type: object
+      required: [title, body]
+      properties: { title: { type: string }, body: { type: string } }
+    CampaignInput:
+      type: object
+      required: [name, channel, content]
+      properties:
+        name: { type: string }
+        channel: { $ref: "#/components/schemas/Channel" }
+        content:
+          type: object
+          description: By language; English is required
+          properties:
+            en: { $ref: "#/components/schemas/CampaignText" }
+            bn: { $ref: "#/components/schemas/CampaignText" }
+            hi: { $ref: "#/components/schemas/CampaignText" }
+    Campaign:
+      type: object
+      required: [id, name, channel, content, status, recipients, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        channel: { $ref: "#/components/schemas/Channel" }
+        content: { type: object, additionalProperties: { $ref: "#/components/schemas/CampaignText" } }
+        status: { type: string, enum: [sending, sent] }
+        recipients: { type: integer }
+        created_at: { type: string, format: date-time }
+        sent_at: { type: string, format: date-time }
+    LogEntry:
+      type: object
+      required: [id, user_id, channel, kind, template, title, body, status, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        user_id: { type: string, format: uuid }
+        channel: { $ref: "#/components/schemas/Channel" }
+        kind: { type: string, enum: [order, chat, offer, marketing] }
+        template: { type: string }
+        title: { type: string }
+        body: { type: string }
+        status: { type: string, enum: [sent, simulated, failed, skipped] }
+        error: { type: string }
+        order_id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }

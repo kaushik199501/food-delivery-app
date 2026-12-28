@@ -1,0 +1,26 @@
+{
+  "name": "@fd/api-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Typed client for the backend services, generated from backend/api/*.yaml",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "generate": "openapi-typescript ../../backend/api/catalog.yaml -o src/gen/catalog.ts && openapi-typescript ../../backend/api/identity.yaml -o src/gen/identity.ts && openapi-typescript ../../backend/api/orders.yaml -o src/gen/orders.ts && openapi-typescript ../../backend/api/dispatch.yaml -o src/gen/dispatch.ts && openapi-typescript ../../backend/api/ledger.yaml -o src/gen/ledger.ts && openapi-typescript ../../backend/api/notify.yaml -o src/gen/notify.ts",
+    "typecheck": "tsc -p .",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "openapi-fetch": "^0.17.0"
+  },
+  "devDependencies": {
+    "@fd/config": "workspace:*",
+    "eslint": "^9.39.5",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "5.9.3",
+    "vitest": "^4.1.2"
+  }
+}

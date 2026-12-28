@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "Food Delivery",
+    "slug": "food-delivery-customer",
+    "scheme": "fdcustomer",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "in.fooddelivery.customer",
+      "adaptiveIcon": {
+        "backgroundColor": "#FFF4EC",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-localization",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "We use your location to show restaurants that deliver to you."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "We use the camera only when you photograph a problem with your order.",
+          "photosPermission": "We open your photos only when you pick one to show a problem with your order."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "default"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

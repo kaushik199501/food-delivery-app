@@ -1,0 +1,38 @@
+import type { AuditEvent } from "@fd/api-client";
+
+// Plain words for the most common staff changes, so the audit log reads like
+// a diary rather than a list of URLs. Anything not listed falls back to the
+// method and path.
+const RULES: [RegExp, string, string][] = [
+  [/^\/v1\/admin\/orders\/[^/]+\/cancel$/, "POST", "Cancelled an order"],
+  [/^\/v1\/admin\/orders\/[^/]+\/refund$/, "POST", "Refunded an order"],
+  [/^\/v1\/dispatch\/admin\/orders\/[^/]+\/reassign$/, "POST", "Gave a trip to another rider"],
+  [/^\/v1\/admin\/zones\/[^/]+\/incident$/, "PUT", "Changed a zone's incident"],
+  [/^\/v1\/admin\/zones/, "", "Changed delivery zones"],
+  [/^\/v1\/admin\/staff\/[^/]+\/roles$/, "PUT", "Changed a colleague's areas"],
+  [/^\/v1\/admin\/staff$/, "POST", "Added a colleague"],
+  [/^\/v1\/admin\/settings\//, "PUT", "Changed settings"],
+  [/^\/v1\/admin\/flags\//, "PUT", "Changed a feature flag"],
+  [/^\/v1\/admin\/flags\//, "DELETE", "Removed a feature flag"],
+  [/^\/v1\/admin\/breaches/, "", "Updated the breach log"],
+  [/^\/v1\/dispatch\/admin\/settings/, "PUT", "Changed dispatch settings"],
+  [/^\/v1\/admin\/coupons/, "", "Changed coupons"],
+  [/^\/v1\/admin\/banners/, "", "Changed home banners"],
+  [/^\/v1\/admin\/applications\/[^/]+\/(approve|reject)/, "POST", "Decided a restaurant sign-up"],
+  [/^\/v1\/admin\/tickets\/[^/]+/, "", "Handled a complaint"],
+  [/^\/v1\/admin\/reviews/, "", "Moderated a review"],
+  [/^\/v1\/admin\/payouts/, "", "Changed payouts"],
+  [/^\/v1\/admin\/restaurant-alerts\/[^/]+\/resolve$/, "POST", "Resolved a restaurant alert"],
+  [/^\/v1\/admin\/users\/[^/]+\/status$/, "PUT", "Changed an account's status"],
+  [/^\/v1\/dispatch\/admin\/riders\/[^/]+\/deposits$/, "POST", "Recorded a rider's cash deposit"],
+  [/^\/v1\/(dispatch\/)?admin\/riders/, "", "Changed a rider"],
+  [/^\/v1\/restaurants\/[^/]+\/menu/, "", "Edited a menu"],
+  [/^\/v1\/restaurants\/[^/]+/, "", "Changed a restaurant"],
+];
+
+export function describeAudit(e: Pick<AuditEvent, "method" | "path">): string {
+  for (const [re, method, text] of RULES) {
+    if (re.test(e.path) && (!method || method === e.method)) return text;
+  }
+  return `${e.method} ${e.path}`;
+}

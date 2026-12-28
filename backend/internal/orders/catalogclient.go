@@ -1,0 +1,121 @@
+package orders
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
+)
+
+// CatalogLine is one cart line priced by the catalog, with the size and
+// add-ons the customer chose.
+type CatalogLine struct {
+	ItemID         uuid.UUID   `json:"item_id"`
+	Name           string      `json:"name"`
+	Options        string      `json:"options"`
+	UnitPricePaise int64       `json:"unit_price_paise"`
+	IsVeg          bool        `json:"is_veg"`
+	VariantID      *uuid.UUID  `json:"variant_id"`
+	AddonIDs       []uuid.UUID `json:"addon_ids"`
+	// "", "unavailable" (gone, out of stock, not served now) or "options".
+	Problem string `json:"problem"`
+}
+
+// CatalogRestaurant is the part of a restaurant an order needs.
+type CatalogRestaurant struct {
+	ID                uuid.UUID `json:"id"`
+	Name              string    `json:"name"`
+	Lat               float64   `json:"lat"`
+	Lng               float64   `json:"lng"`
+	IsAcceptingOrders bool      `json:"is_accepting_orders"`
+	PrepTimeMinutes   int32     `json:"prep_time_minutes"`
+	// Extra minutes while the kitchen is in busy mode (0 otherwise).
+	BusyMinutes int32 `json:"busy_minutes"`
+}
+
+// PriceCheck is the catalog's answer for one cart.
+type PriceCheck struct {
+	Restaurant     CatalogRestaurant `json:"restaurant"`
+	Lines          []CatalogLine     `json:"lines"`
+	Serviceability *Serviceability   `json:"serviceability"`
+}
+
+// Serviceability is whether the restaurant can deliver to the address now.
+type Serviceability struct {
+	OpenNow bool       `json:"open_now"`
+	OpensAt *time.Time `json:"opens_at"`
+	Zone    struct {
+		Status string `json:"status"` // ok, outside, paused
+		Name   string `json:"name"`
+		Reason string `json:"reason"`
+		// Rain, high demand…: minutes added to every delivery in the zone.
+		DelayMinutes int    `json:"delay_minutes"`
+		DelayReason  string `json:"delay_reason"`
+		// An incident fee ops switched on for the zone (#30), added to the surge fee.
+		ExtraFeePaise int64 `json:"extra_fee_paise"`
+	} `json:"zone"`
+	SameZone bool `json:"same_zone"`
+}
+
+// Catalog prices carts. Orders never trust prices sent by the app.
+type Catalog interface {
+	PriceCheck(ctx context.Context, restaurantID uuid.UUID, lines []CartLine, to geo.Point) (*PriceCheck, error)
+}
+
+// ErrRestaurantNotFound means the catalog has no such restaurant.
+var ErrRestaurantNotFound = errors.New("orders: restaurant not found")
+
+// HTTPCatalog calls the catalog service's internal price-check endpoint.
+type HTTPCatalog struct {
+	BaseURL     string
+	InternalKey string
+	Client      *http.Client
+}
+
+func (c *HTTPCatalog) PriceCheck(ctx context.Context, restaurantID uuid.UUID, lines []CartLine, to geo.Point) (*PriceCheck, error) {
+	type choice struct {
+		ItemID    uuid.UUID   `json:"item_id"`
+		VariantID *uuid.UUID  `json:"variant_id,omitempty"`
+		AddonIDs  []uuid.UUID `json:"addon_ids,omitempty"`
+	}
+	cs := make([]choice, len(lines))
+	for i, l := range lines {
+		cs[i] = choice{ItemID: l.ItemID, VariantID: l.VariantID, AddonIDs: l.AddonIDs}
+	}
+	body, _ := json.Marshal(map[string]any{"restaurant_id": restaurantID, "lines": cs, "deliver_to": to})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/internal/v1/price-check", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(auth.InternalKeyHeader, c.InternalKey)
+	hc := c.Client
+	if hc == nil {
+		hc = &http.Client{Timeout: 5 * time.Second}
+	}
+	res, err := hc.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("catalog price check: %w", err)
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return nil, ErrRestaurantNotFound
+	default:
+		return nil, fmt.Errorf("catalog price check: status %d", res.StatusCode)
+	}
+	var pc PriceCheck
+	if err := json.NewDecoder(res.Body).Decode(&pc); err != nil {
+		return nil, err
+	}
+	return &pc, nil
+}

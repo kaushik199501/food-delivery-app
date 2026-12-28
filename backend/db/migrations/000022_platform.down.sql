@@ -1,0 +1,10 @@
+DELETE FROM payments.wallet_txns WHERE kind = 'forfeit';
+ALTER TABLE payments.wallet_txns DROP CONSTRAINT wallet_txns_kind_check;
+ALTER TABLE payments.wallet_txns ADD CONSTRAINT wallet_txns_kind_check CHECK (kind IN ('refund', 'support_refund', 'order_payment', 'tip', 'adjustment'));
+UPDATE identity.users SET status = 'disabled', phone = coalesce(phone, 'deleted-' || id::text) WHERE status = 'deleted';
+ALTER TABLE identity.users DROP CONSTRAINT users_check;
+ALTER TABLE identity.users ADD CONSTRAINT users_check CHECK (phone IS NOT NULL OR email IS NOT NULL);
+ALTER TABLE identity.users DROP CONSTRAINT users_status_check;
+ALTER TABLE identity.users ADD CONSTRAINT users_status_check CHECK (status IN ('active', 'disabled'));
+DROP SCHEMA IF EXISTS privacy CASCADE;
+DROP TABLE IF EXISTS catalog.flags;
