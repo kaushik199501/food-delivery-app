@@ -89,9 +89,12 @@ Bengali or Hindi.
 **Complaints** shows what customers reported and what comes off your next payout. For each one that
 needs your answer, tap **Accept**, or **Dispute** with your reason and the support team decides.
 
+**Answer every order.** One that nobody accepts within 8 minutes is cancelled and refunded. After 3
+misses in a day the restaurant is paused, until you switch **Taking orders** back on.
+
 **Reviews** shows your ratings. Tap **Reply** to answer a review; everyone can read the reply.
 
-Owners can see their weekly payout under **Payouts**, with the commission invoice and the list
+Owners can see sales, busy hours and best sellers under **Sales**, and their weekly payout under **Payouts**, with the commission invoice and the list
 of orders behind it.
 
 ## Rider: deliver
@@ -128,6 +131,7 @@ Log in like a restaurant does, with an admin account.
 - **Orders:** find any order by its code or status, and open it to see the bill, the rider and
   the time of every step. You can cancel it there, and see who pays before you confirm.
 - **Restaurants:** pause a restaurant, or switch its dishes on and off.
+- **Restaurant alerts:** call kitchens that didn't answer their orders, then tap **Handled**.
 - **Sign-ups:** check a new restaurant's details and documents, then approve it, ask for
   changes, or reject it with a reason.
 - **Delivery zones:** draw where you deliver on a map. Pause a zone or mark it slower,
@@ -162,5 +166,5 @@ Accounts for admins, riders and extra restaurant staff are created with a comman
 | Staff login is locked | After 5 wrong passwords, wait 15 minutes |
 | "No restaurants deliver here yet" | The samples cover Kolkata only. Turn off location for the app to use Park Street, or check that the delivery zone isn't paused |
 | The rider gets no offers | The rider must be online and near the restaurant, with no other delivery in progress. At the cash limit, they get no cash orders |
-| The restaurant shows as closed | Check its **Hours**. Then switch on **Taking orders** in the dashboard, or resume it in the admin panel |
+| The restaurant shows as closed | Check its **Hours**. It may also have been paused for missing orders. Switch on **Taking orders** in the dashboard, or resume it in the admin panel |
 | The restaurant hears nothing | Tap **Turn on sound** again after reloading the page |
