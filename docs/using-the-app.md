@@ -45,10 +45,13 @@ Groceries come after food.
    4-digit code on your screen.
 
 Once a rider is assigned, tap **Chat** or **Call** to reach them. Your numbers stay hidden from each
-other. 
+other.
 **If something was wrong with the food,** open the order and tap **Get help with this order**. Say
 what happened, pick the dishes, and add a photo if it asks. Small refunds are instant. For the
 rest, a person replies, and the answer appears on the same screen.
+
+**After it arrives,** tap **Rate this order** to give stars for the food and the delivery, write a
+review, and tip the rider. Your name isn't shown with the review.
 
 For anything else, **Chat with support** is under **Your orders**.
 
@@ -86,6 +89,8 @@ Bengali or Hindi.
 **Complaints** shows what customers reported and what comes off your next payout. For each one that
 needs your answer, tap **Accept**, or **Dispute** with your reason and the support team decides.
 
+**Reviews** shows your ratings. Tap **Reply** to answer a review; everyone can read the reply.
+
 Owners can see their weekly payout under **Payouts**, with the commission invoice and the list
 of orders behind it.
 
@@ -109,7 +114,8 @@ each other's numbers. To reach the team, open **Insurance and help** and tap **C
 If nobody comes to the door, tap **Customer not answering** and follow the steps. You are still
 paid for the trip.
 
-**See earnings and trips** shows your pay by week, the cash you're holding, and who owes whom.
+**See earnings and trips** shows your pay by week, tips, your rating, the cash you're holding, and who
+owes whom. The whole tip is yours.
 When your cash reaches the limit, deposit it at the hub or by UPI to get cash orders again.
 
 **In an emergency,** hold the red **SOS** button for one second. The team sees where you are.
@@ -134,12 +140,14 @@ Log in like a restaurant does, with an admin account.
 - **Payments:** see every payment and refund, and a daily check against the payment gateway.
 - **Support desk:** decide the complaints that need a person, and refund all, part or none of the
   order. Settle restaurants' disputes with **Give the charge back** or **Keep the charge**.
+- **Reviews:** publish or hide reviews that were held back, for example for a phone number or rude
+  words.
 - **Messages:** answer support chats from customers and riders, and tap **Mark done** when
   finished. Send an offer to the people who switched offers on, and see every message in the log.
 - **Finance:** restaurant payouts are made every Monday at 6 am for the week before. Check them,
   send them, and download invoices and tax reports for your accountant.
-- **Settings:** change fees, delivery distance, rider pay and complaint rules, and switch on a surge fee.
-  Changes apply within 30 seconds.
+- **Settings:** change fees, delivery distance, rider pay, and the rules for complaints, ratings
+  and tips. Switch on a surge fee when it's busy. Changes apply within 30 seconds.
 
 Accounts for admins, riders and extra restaurant staff are created with a command. See
 [deploy-aws.md, step 6](deploy-aws.md#6-create-the-logins) on a server, or the
