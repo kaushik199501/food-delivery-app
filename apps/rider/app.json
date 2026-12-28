@@ -21,7 +21,8 @@
         "ACCESS_FINE_LOCATION",
         "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
-        "FOREGROUND_SERVICE_LOCATION"
+        "FOREGROUND_SERVICE_LOCATION",
+        "CAMERA"
       ]
     },
     "plugins": [
@@ -37,7 +38,14 @@
           "isAndroidForegroundServiceEnabled": true
         }
       ],
-      "expo-task-manager"
+      "expo-task-manager",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "We use the camera only when you photograph a customer's door after they couldn't be reached.",
+          "photosPermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

@@ -6,4 +6,12 @@ export const config = {
   dispatchUrl: process.env.EXPO_PUBLIC_DISPATCH_URL ?? "http://10.0.2.2:8084",
   realtimeUrl: process.env.EXPO_PUBLIC_REALTIME_URL ?? "http://10.0.2.2:8085",
   ledgerUrl: process.env.EXPO_PUBLIC_LEDGER_URL ?? "http://10.0.2.2:8086",
+  /** The operations team's phone, shown on the SOS screen. Empty hides the button. */
+  supportPhone: process.env.EXPO_PUBLIC_SUPPORT_PHONE ?? "",
+  /**
+   * The masked-call number riders dial to reach a customer without seeing
+   * their number. Empty until the calling provider is chosen: the call
+   * button then only records the attempt.
+   */
+  maskedCallNumber: process.env.EXPO_PUBLIC_MASKED_CALL_NUMBER ?? "",
 };

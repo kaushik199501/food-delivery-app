@@ -26,6 +26,22 @@ export function errorKey(body: unknown): MessageKey {
       return "rider.trip.wrongOtp";
     case "invalid_transition":
       return "rider.trip.changed";
+    case "kyc_needed":
+      return "rider.docs.needHint";
+    case "kyc_done":
+      return "rider.docs.changeHint";
+    case "kyc_unavailable":
+      return "rider.docs.unavailable";
+    case "too_far":
+      return "rider.door.tooFar";
+    case "not_picked_up":
+      return "rider.door.notPicked";
+    case "wait_more":
+      return "rider.door.waitMore";
+    case "invalid_photo":
+      return "rider.door.badPhoto";
+    case "trip_over":
+      return "rider.trip.changed";
     default:
       return "common.error";
   }

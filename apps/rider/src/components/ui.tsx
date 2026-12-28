@@ -101,7 +101,56 @@ export function Field({ label, error, ...rest }: TextInputProps & { label: strin
   );
 }
 
+/** A pill you tap to choose one of a few options. */
+export function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  const { locale } = useI18n();
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ selected: on }}
+      onPress={onPress}
+      hitSlop={6}
+      style={[styles.chip, on && styles.chipOn]}
+    >
+      <Text style={[styles.chipText, { fontFamily: fontFamily(locale, on ? "semibold" : "regular") }, on && styles.chipTextOn]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** A bar that fills from 0 to 1, e.g. trips towards a bonus or cash towards the limit. */
+export function Progress({ value, warn, label }: { value: number; warn?: boolean; label: string }) {
+  const v = Math.max(0, Math.min(1, value));
+  return (
+    <View style={styles.track} accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: Math.round(v * 100) }}>
+      <View style={[styles.fill, { width: `${v * 100}%` }, warn && styles.fillWarn]} />
+    </View>
+  );
+}
+
+/** A coloured note: warn (amber) or info (grey). */
+export function Notice({ children, tone = "warn" }: { children: ReactNode; tone?: "warn" | "info" | "danger" }) {
+  return <View style={[styles.notice, tone === "info" && styles.noticeInfo, tone === "danger" && styles.noticeDanger]}>{children}</View>;
+}
+
 const styles = StyleSheet.create({
+  chip: {
+    minHeight: 44,
+    paddingHorizontal: space.md,
+    justifyContent: "center",
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+  },
+  chipOn: { borderColor: colors.brand, backgroundColor: "#E7F4EF" },
+  chipText: { fontSize: fontSize.md, color: colors.text },
+  chipTextOn: { color: colors.brandDark },
+  track: { height: 10, borderRadius: 5, backgroundColor: colors.surface, overflow: "hidden" },
+  fill: { height: 10, borderRadius: 5, backgroundColor: colors.brand },
+  fillWarn: { backgroundColor: "#D97706" },
+  notice: { backgroundColor: "#FFF4D6", borderRadius: radius.md, padding: space.md, gap: space.xs },
+  noticeInfo: { backgroundColor: colors.surface },
+  noticeDanger: { backgroundColor: "#FDE2E2" },
   screen: { flex: 1, backgroundColor: colors.background, paddingHorizontal: space.lg },
   title: { fontSize: fontSize.xl, color: colors.text, lineHeight: fontSize.xl * 1.35 },
   body: { fontSize: fontSize.md, color: colors.text, lineHeight: fontSize.md * 1.5 },

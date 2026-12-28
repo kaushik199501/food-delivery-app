@@ -7,9 +7,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 
 import { LanguagePicker } from "@/components/LanguagePicker";
-import { Button, Card, Screen, T } from "@/components/ui";
+import { SOSButton } from "@/components/SOSButton";
+import { Button, Card, Notice, Progress, Screen, T } from "@/components/ui";
 import { errorKey } from "@/lib/errors";
 import { useI18n } from "@/lib/i18n";
+import { useOutbox } from "@/lib/outbox";
 import { useRiderPushes } from "@/lib/realtime";
 import { api, logout, useSession } from "@/lib/session";
 import { colors, radius, space } from "@/lib/theme";
@@ -46,6 +48,22 @@ export default function Home() {
   });
   const online = home.data?.online ?? false;
   const busy = home.data?.busy_order_id;
+  const needsDocs = !!home.data && home.data.kyc_status !== "verified";
+  const overCash = !!home.data && home.data.cash_paise >= home.data.cash_limit_paise;
+  const queued = useOutbox((s) => s.queue.length);
+  const problems = useOutbox((s) => s.problems);
+  const dismiss = useOutbox((s) => s.dismiss);
+
+  const incentives = useQuery({
+    queryKey: ["incentives"],
+    queryFn: async () => {
+      const { data, error } = await api.dispatch.GET("/v1/dispatch/rider/incentives");
+      if (error || !data) throw new Error("incentives");
+      return data.incentives;
+    },
+    enabled: !needsDocs && !!home.data,
+    refetchInterval: 60_000,
+  });
 
   const offers = useQuery({
     queryKey: ["offers"],
@@ -97,7 +115,10 @@ export default function Home() {
       if (res !== "ok") setNotice(explain[res]);
       if (next && (res === "no_permission" || res === "no_fix")) qc.setQueryData(["home"], (h: typeof home.data) => (h ? { ...h, online: false } : h));
     },
-    onError: () => setNotice(t("common.offline")),
+    onError: (e: Error & { body?: unknown }) => {
+      qc.setQueryData(["home"], (h: typeof home.data) => (h ? { ...h, online: false } : h));
+      setNotice(e.body ? t(errorKey(e.body)) : t("common.offline"));
+    },
     onSettled: () => qc.invalidateQueries({ queryKey: ["home"] }),
   });
 
@@ -139,12 +160,32 @@ export default function Home() {
           <LanguagePicker />
         </View>
 
+        {needsDocs ? (
+          <Card accent>
+            <T variant="title">{t("rider.docs.needTitle")}</T>
+            <T variant="muted">{home.data?.kyc_status === "failed" ? t("rider.docs.needFailed") : t("rider.docs.needHint")}</T>
+            <Button title={t("rider.docs.open")} onPress={() => router.push("/documents")} />
+          </Card>
+        ) : null}
+
+        {problems.map((p) => (
+          <Notice key={p.orderId} tone="danger">
+            <T>{t("rider.queue.rejected", { code: p.code })}</T>
+            <Button kind="link" title={t("common.close")} onPress={() => dismiss(p.orderId)} />
+          </Notice>
+        ))}
+        {queued > 0 ? (
+          <Notice tone="info">
+            <T>{t("rider.queue.waiting", { count: queued })}</T>
+          </Notice>
+        ) : null}
+
         <Pressable
           accessibilityRole="switch"
           accessibilityState={{ checked: online, busy: toggle.isPending }}
           accessibilityLabel={online ? t("rider.online.on") : t("rider.online.off")}
           onPress={() => toggle.mutate(!online)}
-          disabled={toggle.isPending || home.isLoading || (!!busy && online)}
+          disabled={toggle.isPending || home.isLoading || needsDocs || (!!busy && online)}
           style={[styles.toggle, online ? styles.toggleOn : styles.toggleOff]}
         >
           <View style={[styles.knob, online && styles.knobOn]} />
@@ -209,6 +250,33 @@ export default function Home() {
           )
         ) : null}
 
+        {overCash ? (
+          <Notice>
+            <T>{t("rider.cash.overLimitShort")}</T>
+            <Button kind="link" title={t("rider.cash.open")} onPress={() => router.push("/cash")} />
+          </Notice>
+        ) : null}
+
+        {(incentives.data?.length ?? 0) > 0 ? (
+          <Card>
+            <T variant="muted">{t("rider.bonus.title")}</T>
+            {incentives.data?.map((b) => (
+              <View key={b.id} style={styles.bonus}>
+                <View style={styles.row}>
+                  <T style={styles.flex}>{b.title}</T>
+                  <T style={styles.bonusAmount}>+{money(b.bonus_paise)}</T>
+                </View>
+                <Progress value={(b.trips_done ?? 0) / b.trips_target} label={b.title} />
+                <T variant="muted">
+                  {b.earned
+                    ? t("rider.bonus.earned")
+                    : t("rider.bonus.progress", { done: b.trips_done ?? 0, target: b.trips_target, left: b.trips_target - (b.trips_done ?? 0) })}
+                </T>
+              </View>
+            ))}
+          </Card>
+        ) : null}
+
         <Card>
           <T variant="muted">{t("rider.today.title")}</T>
           <View style={styles.row}>
@@ -221,8 +289,30 @@ export default function Home() {
               <T variant="muted">{t("rider.today.trips")}</T>
             </View>
           </View>
+          {(home.data?.today_tips_paise ?? 0) + (home.data?.today_bonus_paise ?? 0) > 0 ? (
+            <T variant="muted">
+              {t("rider.today.extra", { tips: money(home.data?.today_tips_paise ?? 0), bonus: money(home.data?.today_bonus_paise ?? 0) })}
+            </T>
+          ) : null}
+          {(home.data?.cash_paise ?? 0) > 0 ? (
+            <View style={styles.cashLine}>
+              <T variant="muted">{t("rider.cash.holdingShort", { amount: money(home.data?.cash_paise ?? 0), limit: money(home.data?.cash_limit_paise ?? 0) })}</T>
+              <Progress value={(home.data?.cash_paise ?? 0) / (home.data?.cash_limit_paise || 1)} warn={overCash} label={t("rider.cash.title")} />
+            </View>
+          ) : null}
           <Button kind="link" title={t("rider.earnings.open")} onPress={() => router.push("/earnings")} />
         </Card>
+
+        <View style={styles.row}>
+          <View style={styles.flex}>
+            <Button kind="outline" title={t("rider.cash.open")} onPress={() => router.push("/cash")} />
+          </View>
+          <View style={styles.flex}>
+            <Button kind="outline" title={t("rider.help.open")} onPress={() => router.push("/help")} />
+          </View>
+        </View>
+        {!needsDocs ? <Button kind="link" title={t("rider.docs.mine")} onPress={() => router.push("/documents")} /> : null}
+        <SOSButton />
 
         <Button kind="link" title={t("auth.logout")} onPress={() => void logout()} />
       </ScrollView>
@@ -250,4 +340,7 @@ const styles = StyleSheet.create({
   timerLow: { backgroundColor: "#FDE2E2" },
   timerText: { fontSize: 18, fontWeight: "600" },
   big: { fontSize: 24, fontWeight: "600" },
+  bonus: { gap: space.xs },
+  bonusAmount: { fontWeight: "700" },
+  cashLine: { gap: space.xs },
 });
