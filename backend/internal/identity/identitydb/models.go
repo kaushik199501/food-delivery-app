@@ -634,6 +634,34 @@ type OrdersStatusEvent struct {
 	At         pgtype.Timestamptz `json:"at"`
 }
 
+type OrdersTicket struct {
+	ID                    uuid.UUID          `json:"id"`
+	OrderID               uuid.UUID          `json:"order_id"`
+	OrderCode             string             `json:"order_code"`
+	CustomerID            uuid.UUID          `json:"customer_id"`
+	RestaurantID          uuid.UUID          `json:"restaurant_id"`
+	RiderID               uuid.NullUUID      `json:"rider_id"`
+	Issue                 string             `json:"issue"`
+	Items                 []byte             `json:"items"`
+	ClaimedPaise          int64              `json:"claimed_paise"`
+	Note                  string             `json:"note"`
+	Photos                []string           `json:"photos"`
+	Status                string             `json:"status"`
+	Auto                  bool               `json:"auto"`
+	EscalatedReason       string             `json:"escalated_reason"`
+	RefundPaise           int64              `json:"refund_paise"`
+	RefundTo              string             `json:"refund_to"`
+	Fault                 string             `json:"fault"`
+	RestaurantChargePaise int64              `json:"restaurant_charge_paise"`
+	RestaurantStatus      string             `json:"restaurant_status"`
+	RestaurantNote        string             `json:"restaurant_note"`
+	ResolutionNote        string             `json:"resolution_note"`
+	AgentID               uuid.NullUUID      `json:"agent_id"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	ResolvedAt            pgtype.Timestamptz `json:"resolved_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+}
+
 type PaymentsPayment struct {
 	ID                uuid.UUID          `json:"id"`
 	OrderID           uuid.UUID          `json:"order_id"`
@@ -684,6 +712,7 @@ type PaymentsRefund struct {
 	LastError        string             `json:"last_error"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	ProcessedAt      pgtype.Timestamptz `json:"processed_at"`
+	Kind             string             `json:"kind"`
 }
 
 type PaymentsSimGateway struct {

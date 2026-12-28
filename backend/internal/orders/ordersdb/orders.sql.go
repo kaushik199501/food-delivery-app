@@ -176,6 +176,17 @@ func (q *Queries) CountLiveOrders(ctx context.Context, customerID uuid.UUID) (in
 	return column_1, err
 }
 
+const countPendingRestaurantTickets = `-- name: CountPendingRestaurantTickets :one
+SELECT count(*)::int FROM orders.tickets WHERE restaurant_id = $1 AND restaurant_status = 'pending'
+`
+
+func (q *Queries) CountPendingRestaurantTickets(ctx context.Context, restaurantID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countPendingRestaurantTickets, restaurantID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const couponUses = `-- name: CouponUses :many
 SELECT r.coupon_id,
        count(*)::int AS total,
@@ -297,11 +308,83 @@ func (q *Queries) CreateCoupon(ctx context.Context, arg CreateCouponParams) (Ord
 	return i, err
 }
 
+const createTicket = `-- name: CreateTicket :one
+
+INSERT INTO orders.tickets (order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, escalated_reason)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+ON CONFLICT (order_id) DO NOTHING
+RETURNING id, order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, status, auto, escalated_reason, refund_paise, refund_to, fault, restaurant_charge_paise, restaurant_status, restaurant_note, resolution_note, agent_id, created_at, resolved_at, updated_at
+`
+
+type CreateTicketParams struct {
+	OrderID         uuid.UUID     `json:"order_id"`
+	OrderCode       string        `json:"order_code"`
+	CustomerID      uuid.UUID     `json:"customer_id"`
+	RestaurantID    uuid.UUID     `json:"restaurant_id"`
+	RiderID         uuid.NullUUID `json:"rider_id"`
+	Issue           string        `json:"issue"`
+	Items           []byte        `json:"items"`
+	ClaimedPaise    int64         `json:"claimed_paise"`
+	Note            string        `json:"note"`
+	Photos          []string      `json:"photos"`
+	EscalatedReason string        `json:"escalated_reason"`
+}
+
+// ---------- support tickets (#27) ----------
+func (q *Queries) CreateTicket(ctx context.Context, arg CreateTicketParams) (OrdersTicket, error) {
+	row := q.db.QueryRow(ctx, createTicket,
+		arg.OrderID,
+		arg.OrderCode,
+		arg.CustomerID,
+		arg.RestaurantID,
+		arg.RiderID,
+		arg.Issue,
+		arg.Items,
+		arg.ClaimedPaise,
+		arg.Note,
+		arg.Photos,
+		arg.EscalatedReason,
+	)
+	var i OrdersTicket
+	err := row.Scan(
+		&i.ID,
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RiderID,
+		&i.Issue,
+		&i.Items,
+		&i.ClaimedPaise,
+		&i.Note,
+		&i.Photos,
+		&i.Status,
+		&i.Auto,
+		&i.EscalatedReason,
+		&i.RefundPaise,
+		&i.RefundTo,
+		&i.Fault,
+		&i.RestaurantChargePaise,
+		&i.RestaurantStatus,
+		&i.RestaurantNote,
+		&i.ResolutionNote,
+		&i.AgentID,
+		&i.CreatedAt,
+		&i.ResolvedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const customerRefundsSince = `-- name: CustomerRefundsSince :one
 
-SELECT count(*)::int AS n, coalesce(sum(refund_paise), 0)::bigint AS paise
-FROM orders.orders
-WHERE customer_id = $1 AND refund_paise > 0 AND closed_at >= $2
+SELECT count(*)::int AS n, coalesce(sum(paise), 0)::bigint AS paise FROM (
+    SELECT o.refund_paise AS paise FROM orders.orders o
+    WHERE o.customer_id = $1 AND o.refund_paise > 0 AND o.closed_at >= $2
+    UNION ALL
+    SELECT t.refund_paise FROM orders.tickets t
+    WHERE t.customer_id = $1 AND t.refund_paise > 0 AND t.resolved_at >= $2
+) r
 `
 
 type CustomerRefundsSinceParams struct {
@@ -315,12 +398,69 @@ type CustomerRefundsSinceRow struct {
 }
 
 // ---------- safeguards (#23) ----------
-// Refunds a customer has had since a time (monthly limits). Uses orders_customer_refunds.
+// Refunds a customer has had since a time (monthly limits): cancelled orders
+// and complaints. Uses orders_customer_refunds and tickets_customer_refunds.
 func (q *Queries) CustomerRefundsSince(ctx context.Context, arg CustomerRefundsSinceParams) (CustomerRefundsSinceRow, error) {
 	row := q.db.QueryRow(ctx, customerRefundsSince, arg.CustomerID, arg.Since)
 	var i CustomerRefundsSinceRow
 	err := row.Scan(&i.N, &i.Paise)
 	return i, err
+}
+
+const disputedTickets = `-- name: DisputedTickets :many
+SELECT id, order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, status, auto, escalated_reason, refund_paise, refund_to, fault, restaurant_charge_paise, restaurant_status, restaurant_note, resolution_note, agent_id, created_at, resolved_at, updated_at FROM orders.tickets WHERE restaurant_status = 'disputed' ORDER BY updated_at LIMIT $2 OFFSET $1
+`
+
+type DisputedTicketsParams struct {
+	Skip    int32 `json:"skip"`
+	MaxRows int32 `json:"max_rows"`
+}
+
+// Restaurants that disagree with a charge. Uses tickets_disputed.
+func (q *Queries) DisputedTickets(ctx context.Context, arg DisputedTicketsParams) ([]OrdersTicket, error) {
+	rows, err := q.db.Query(ctx, disputedTickets, arg.Skip, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersTicket{}
+	for rows.Next() {
+		var i OrdersTicket
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrderID,
+			&i.OrderCode,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.RiderID,
+			&i.Issue,
+			&i.Items,
+			&i.ClaimedPaise,
+			&i.Note,
+			&i.Photos,
+			&i.Status,
+			&i.Auto,
+			&i.EscalatedReason,
+			&i.RefundPaise,
+			&i.RefundTo,
+			&i.Fault,
+			&i.RestaurantChargePaise,
+			&i.RestaurantStatus,
+			&i.RestaurantNote,
+			&i.ResolutionNote,
+			&i.AgentID,
+			&i.CreatedAt,
+			&i.ResolvedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getCouponByCode = `-- name: GetCouponByCode :one
@@ -504,6 +644,80 @@ func (q *Queries) GetSetting(ctx context.Context, key string) ([]byte, error) {
 	var value []byte
 	err := row.Scan(&value)
 	return value, err
+}
+
+const getTicket = `-- name: GetTicket :one
+SELECT id, order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, status, auto, escalated_reason, refund_paise, refund_to, fault, restaurant_charge_paise, restaurant_status, restaurant_note, resolution_note, agent_id, created_at, resolved_at, updated_at FROM orders.tickets WHERE id = $1
+`
+
+func (q *Queries) GetTicket(ctx context.Context, id uuid.UUID) (OrdersTicket, error) {
+	row := q.db.QueryRow(ctx, getTicket, id)
+	var i OrdersTicket
+	err := row.Scan(
+		&i.ID,
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RiderID,
+		&i.Issue,
+		&i.Items,
+		&i.ClaimedPaise,
+		&i.Note,
+		&i.Photos,
+		&i.Status,
+		&i.Auto,
+		&i.EscalatedReason,
+		&i.RefundPaise,
+		&i.RefundTo,
+		&i.Fault,
+		&i.RestaurantChargePaise,
+		&i.RestaurantStatus,
+		&i.RestaurantNote,
+		&i.ResolutionNote,
+		&i.AgentID,
+		&i.CreatedAt,
+		&i.ResolvedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getTicketForOrder = `-- name: GetTicketForOrder :one
+SELECT id, order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, status, auto, escalated_reason, refund_paise, refund_to, fault, restaurant_charge_paise, restaurant_status, restaurant_note, resolution_note, agent_id, created_at, resolved_at, updated_at FROM orders.tickets WHERE order_id = $1
+`
+
+func (q *Queries) GetTicketForOrder(ctx context.Context, orderID uuid.UUID) (OrdersTicket, error) {
+	row := q.db.QueryRow(ctx, getTicketForOrder, orderID)
+	var i OrdersTicket
+	err := row.Scan(
+		&i.ID,
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RiderID,
+		&i.Issue,
+		&i.Items,
+		&i.ClaimedPaise,
+		&i.Note,
+		&i.Photos,
+		&i.Status,
+		&i.Auto,
+		&i.EscalatedReason,
+		&i.RefundPaise,
+		&i.RefundTo,
+		&i.Fault,
+		&i.RestaurantChargePaise,
+		&i.RestaurantStatus,
+		&i.RestaurantNote,
+		&i.ResolutionNote,
+		&i.AgentID,
+		&i.CreatedAt,
+		&i.ResolvedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const insertOrder = `-- name: InsertOrder :one
@@ -1305,6 +1519,43 @@ func (q *Queries) LockCoupon(ctx context.Context, id uuid.UUID) (OrdersCoupon, e
 	return i, err
 }
 
+const lockTicket = `-- name: LockTicket :one
+SELECT id, order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, status, auto, escalated_reason, refund_paise, refund_to, fault, restaurant_charge_paise, restaurant_status, restaurant_note, resolution_note, agent_id, created_at, resolved_at, updated_at FROM orders.tickets WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockTicket(ctx context.Context, id uuid.UUID) (OrdersTicket, error) {
+	row := q.db.QueryRow(ctx, lockTicket, id)
+	var i OrdersTicket
+	err := row.Scan(
+		&i.ID,
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RiderID,
+		&i.Issue,
+		&i.Items,
+		&i.ClaimedPaise,
+		&i.Note,
+		&i.Photos,
+		&i.Status,
+		&i.Auto,
+		&i.EscalatedReason,
+		&i.RefundPaise,
+		&i.RefundTo,
+		&i.Fault,
+		&i.RestaurantChargePaise,
+		&i.RestaurantStatus,
+		&i.RestaurantNote,
+		&i.ResolutionNote,
+		&i.AgentID,
+		&i.CreatedAt,
+		&i.ResolvedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const markOutboxPublished = `-- name: MarkOutboxPublished :exec
 UPDATE orders.outbox SET published_at = now() WHERE id = ANY($1::bigint[])
 `
@@ -1312,6 +1563,62 @@ UPDATE orders.outbox SET published_at = now() WHERE id = ANY($1::bigint[])
 func (q *Queries) MarkOutboxPublished(ctx context.Context, ids []int64) error {
 	_, err := q.db.Exec(ctx, markOutboxPublished, ids)
 	return err
+}
+
+const openTickets = `-- name: OpenTickets :many
+SELECT id, order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, status, auto, escalated_reason, refund_paise, refund_to, fault, restaurant_charge_paise, restaurant_status, restaurant_note, resolution_note, agent_id, created_at, resolved_at, updated_at FROM orders.tickets WHERE status = 'open' ORDER BY created_at LIMIT $2 OFFSET $1
+`
+
+type OpenTicketsParams struct {
+	Skip    int32 `json:"skip"`
+	MaxRows int32 `json:"max_rows"`
+}
+
+// The support queue, oldest first. Uses tickets_queue.
+func (q *Queries) OpenTickets(ctx context.Context, arg OpenTicketsParams) ([]OrdersTicket, error) {
+	rows, err := q.db.Query(ctx, openTickets, arg.Skip, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersTicket{}
+	for rows.Next() {
+		var i OrdersTicket
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrderID,
+			&i.OrderCode,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.RiderID,
+			&i.Issue,
+			&i.Items,
+			&i.ClaimedPaise,
+			&i.Note,
+			&i.Photos,
+			&i.Status,
+			&i.Auto,
+			&i.EscalatedReason,
+			&i.RefundPaise,
+			&i.RefundTo,
+			&i.Fault,
+			&i.RestaurantChargePaise,
+			&i.RestaurantStatus,
+			&i.RestaurantNote,
+			&i.ResolutionNote,
+			&i.AgentID,
+			&i.CreatedAt,
+			&i.ResolvedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const putSetting = `-- name: PutSetting :exec
@@ -1329,6 +1636,241 @@ type PutSettingParams struct {
 func (q *Queries) PutSetting(ctx context.Context, arg PutSettingParams) error {
 	_, err := q.db.Exec(ctx, putSetting, arg.Key, arg.Value, arg.UpdatedBy)
 	return err
+}
+
+const recentTickets = `-- name: RecentTickets :many
+SELECT id, order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, status, auto, escalated_reason, refund_paise, refund_to, fault, restaurant_charge_paise, restaurant_status, restaurant_note, resolution_note, agent_id, created_at, resolved_at, updated_at FROM orders.tickets ORDER BY created_at DESC LIMIT $2 OFFSET $1
+`
+
+type RecentTicketsParams struct {
+	Skip    int32 `json:"skip"`
+	MaxRows int32 `json:"max_rows"`
+}
+
+// Everything, newest first. Uses tickets_recent.
+func (q *Queries) RecentTickets(ctx context.Context, arg RecentTicketsParams) ([]OrdersTicket, error) {
+	rows, err := q.db.Query(ctx, recentTickets, arg.Skip, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersTicket{}
+	for rows.Next() {
+		var i OrdersTicket
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrderID,
+			&i.OrderCode,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.RiderID,
+			&i.Issue,
+			&i.Items,
+			&i.ClaimedPaise,
+			&i.Note,
+			&i.Photos,
+			&i.Status,
+			&i.Auto,
+			&i.EscalatedReason,
+			&i.RefundPaise,
+			&i.RefundTo,
+			&i.Fault,
+			&i.RestaurantChargePaise,
+			&i.RestaurantStatus,
+			&i.RestaurantNote,
+			&i.ResolutionNote,
+			&i.AgentID,
+			&i.CreatedAt,
+			&i.ResolvedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const resolveTicket = `-- name: ResolveTicket :one
+UPDATE orders.tickets
+SET status = $1, auto = $2, refund_paise = $3, refund_to = $4, fault = $5,
+    restaurant_charge_paise = $6, restaurant_status = $7,
+    resolution_note = $8, agent_id = $9, resolved_at = now(), updated_at = now()
+WHERE id = $10 AND status = 'open'
+RETURNING id, order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, status, auto, escalated_reason, refund_paise, refund_to, fault, restaurant_charge_paise, restaurant_status, restaurant_note, resolution_note, agent_id, created_at, resolved_at, updated_at
+`
+
+type ResolveTicketParams struct {
+	Status                string        `json:"status"`
+	Auto                  bool          `json:"auto"`
+	RefundPaise           int64         `json:"refund_paise"`
+	RefundTo              string        `json:"refund_to"`
+	Fault                 string        `json:"fault"`
+	RestaurantChargePaise int64         `json:"restaurant_charge_paise"`
+	RestaurantStatus      string        `json:"restaurant_status"`
+	ResolutionNote        string        `json:"resolution_note"`
+	AgentID               uuid.NullUUID `json:"agent_id"`
+	ID                    uuid.UUID     `json:"id"`
+}
+
+func (q *Queries) ResolveTicket(ctx context.Context, arg ResolveTicketParams) (OrdersTicket, error) {
+	row := q.db.QueryRow(ctx, resolveTicket,
+		arg.Status,
+		arg.Auto,
+		arg.RefundPaise,
+		arg.RefundTo,
+		arg.Fault,
+		arg.RestaurantChargePaise,
+		arg.RestaurantStatus,
+		arg.ResolutionNote,
+		arg.AgentID,
+		arg.ID,
+	)
+	var i OrdersTicket
+	err := row.Scan(
+		&i.ID,
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RiderID,
+		&i.Issue,
+		&i.Items,
+		&i.ClaimedPaise,
+		&i.Note,
+		&i.Photos,
+		&i.Status,
+		&i.Auto,
+		&i.EscalatedReason,
+		&i.RefundPaise,
+		&i.RefundTo,
+		&i.Fault,
+		&i.RestaurantChargePaise,
+		&i.RestaurantStatus,
+		&i.RestaurantNote,
+		&i.ResolutionNote,
+		&i.AgentID,
+		&i.CreatedAt,
+		&i.ResolvedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const restaurantTickets = `-- name: RestaurantTickets :many
+SELECT id, order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, status, auto, escalated_reason, refund_paise, refund_to, fault, restaurant_charge_paise, restaurant_status, restaurant_note, resolution_note, agent_id, created_at, resolved_at, updated_at FROM orders.tickets WHERE restaurant_id = $1 ORDER BY created_at DESC LIMIT $3 OFFSET $2
+`
+
+type RestaurantTicketsParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	Skip         int32     `json:"skip"`
+	MaxRows      int32     `json:"max_rows"`
+}
+
+// Complaints about one restaurant's orders, newest first. Uses tickets_restaurant.
+func (q *Queries) RestaurantTickets(ctx context.Context, arg RestaurantTicketsParams) ([]OrdersTicket, error) {
+	rows, err := q.db.Query(ctx, restaurantTickets, arg.RestaurantID, arg.Skip, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersTicket{}
+	for rows.Next() {
+		var i OrdersTicket
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrderID,
+			&i.OrderCode,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.RiderID,
+			&i.Issue,
+			&i.Items,
+			&i.ClaimedPaise,
+			&i.Note,
+			&i.Photos,
+			&i.Status,
+			&i.Auto,
+			&i.EscalatedReason,
+			&i.RefundPaise,
+			&i.RefundTo,
+			&i.Fault,
+			&i.RestaurantChargePaise,
+			&i.RestaurantStatus,
+			&i.RestaurantNote,
+			&i.ResolutionNote,
+			&i.AgentID,
+			&i.CreatedAt,
+			&i.ResolvedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setTicketRestaurantStatus = `-- name: SetTicketRestaurantStatus :one
+UPDATE orders.tickets
+SET restaurant_status = $1,
+    restaurant_note = CASE WHEN $2::text <> '' THEN $2 ELSE restaurant_note END,
+    updated_at = now()
+WHERE id = $3 AND restaurant_status = $4
+RETURNING id, order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, status, auto, escalated_reason, refund_paise, refund_to, fault, restaurant_charge_paise, restaurant_status, restaurant_note, resolution_note, agent_id, created_at, resolved_at, updated_at
+`
+
+type SetTicketRestaurantStatusParams struct {
+	ToStatus   string    `json:"to_status"`
+	Note       string    `json:"note"`
+	ID         uuid.UUID `json:"id"`
+	FromStatus string    `json:"from_status"`
+}
+
+// Moves the restaurant's side on: pending -> accepted/disputed (restaurant),
+// disputed -> upheld/waived (support).
+func (q *Queries) SetTicketRestaurantStatus(ctx context.Context, arg SetTicketRestaurantStatusParams) (OrdersTicket, error) {
+	row := q.db.QueryRow(ctx, setTicketRestaurantStatus,
+		arg.ToStatus,
+		arg.Note,
+		arg.ID,
+		arg.FromStatus,
+	)
+	var i OrdersTicket
+	err := row.Scan(
+		&i.ID,
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RiderID,
+		&i.Issue,
+		&i.Items,
+		&i.ClaimedPaise,
+		&i.Note,
+		&i.Photos,
+		&i.Status,
+		&i.Auto,
+		&i.EscalatedReason,
+		&i.RefundPaise,
+		&i.RefundTo,
+		&i.Fault,
+		&i.RestaurantChargePaise,
+		&i.RestaurantStatus,
+		&i.RestaurantNote,
+		&i.ResolutionNote,
+		&i.AgentID,
+		&i.CreatedAt,
+		&i.ResolvedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const switchToCash = `-- name: SwitchToCash :exec

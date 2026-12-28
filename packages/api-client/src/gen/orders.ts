@@ -434,6 +434,177 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/orders/{id}/help": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the help screen can offer for this order, and its complaint if there is one (customer) */
+        get: operations["orderHelp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orders/{id}/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report a problem; refunded at once when the rules allow, otherwise a person decides (customer) */
+        post: operations["openTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tickets/{ticketID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One complaint (its customer, restaurant or staff) */
+        get: operations["getTicket"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tickets/{ticketID}/photos/{n}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A complaint photo, counted from 0 (JPEG) */
+        get: operations["ticketPhoto"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Complaints about this restaurant's orders, newest first (restaurant) */
+        get: operations["restaurantTickets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tickets/{ticketID}/respond": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept a complaint charge, or dispute it with a reason (restaurant) */
+        post: operations["respondToTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The support desk: open (oldest first), disputed, or all (newest first) (admin) */
+        get: operations["adminTickets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tickets/{ticketID}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refund (up to what was paid) or turn down an open complaint (admin) */
+        post: operations["decideTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/tickets/{ticketID}/dispute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide a restaurant's dispute; waive gives the charge back on its next payout (admin) */
+        post: operations["settleDispute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/support": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Complaint window, automatic refunds and the restaurant's share (admin) */
+        get: operations["adminGetSupportRules"];
+        /** Change the complaint rules (fields left out keep their value) (admin) */
+        put: operations["adminPutSupportRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/payments": {
         parameters: {
             query?: never;
@@ -602,6 +773,103 @@ export interface components {
             restaurant_fault_penalty_pct: number;
             monthly_refund_count: number;
             monthly_refund_paise: number;
+        };
+        /** @enum {string} */
+        Issue: "missing_items" | "wrong_items" | "damaged" | "quality" | "not_delivered" | "payment" | "other";
+        TicketItem: {
+            line_no: number;
+            name: string;
+            quantity: number;
+            unit_price_paise: number;
+        };
+        TicketInput: {
+            issue: components["schemas"]["Issue"];
+            items?: {
+                line_no: number;
+                quantity: number;
+            }[];
+            note?: string;
+            /**
+             * @description Wallet (default, instant) or the original payment
+             * @enum {string}
+             */
+            refund_to?: "" | "wallet" | "source";
+        };
+        Ticket: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            order_id: string;
+            order_code: string;
+            /** Format: uuid */
+            restaurant_id: string;
+            /**
+             * Format: uuid
+             * @description Staff only
+             */
+            customer_id?: string;
+            issue: components["schemas"]["Issue"];
+            items: components["schemas"]["TicketItem"][];
+            /** @description What the reported items cost the customer */
+            claimed_paise: number;
+            note: string;
+            /** @description How many photos */
+            photos: number;
+            /** @enum {string} */
+            status: "open" | "resolved" | "rejected";
+            /** @description Refunded by the rules without a person */
+            auto: boolean;
+            /** @description Why a person must decide (staff only) */
+            escalated_reason?: string;
+            refund_paise: number;
+            /** @enum {string} */
+            refund_to?: "" | "wallet" | "source";
+            /** @enum {string} */
+            fault?: "" | "restaurant" | "rider" | "platform" | "customer" | "none";
+            /** @description Taken from the restaurant's next payout */
+            restaurant_charge_paise: number;
+            /** @enum {string} */
+            restaurant_status: "none" | "pending" | "accepted" | "disputed" | "upheld" | "waived";
+            restaurant_note?: string;
+            resolution_note?: string;
+            /**
+             * Format: date-time
+             * @description When support aims to answer an open complaint
+             */
+            reply_by?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            resolved_at?: string;
+            refund_use?: components["schemas"]["RefundUse"];
+        };
+        Help: {
+            /** @description What can be reported now (empty once a complaint exists) */
+            issues: components["schemas"]["Issue"][];
+            /**
+             * Format: date-time
+             * @description Food problems can be reported until then
+             */
+            complain_until?: string;
+            photo_issues: components["schemas"]["Issue"][];
+            reply_hours: number;
+            ticket?: components["schemas"]["Ticket"];
+        };
+        Decision: {
+            refund_paise: number;
+            /** @enum {string} */
+            refund_to?: "" | "wallet" | "source";
+            /** @enum {string} */
+            fault: "restaurant" | "rider" | "platform" | "customer" | "none";
+            /** @description Shown to the customer */
+            note: string;
+        };
+        SupportRules: {
+            complain_hours: number;
+            auto_refund: boolean;
+            auto_refund_max_paise: number;
+            restaurant_charge_pct: number;
+            reply_hours: number;
         };
         RefundUse: {
             count: number;
@@ -1620,6 +1888,302 @@ export interface operations {
                     "application/json": components["schemas"]["RefundUse"];
                 };
             };
+        };
+    };
+    orderHelp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Help */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Help"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    openTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @description TicketInput as JSON */
+                    ticket: string;
+                    photo?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Reported */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ticket"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticketID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Complaint */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ticket"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    ticketPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticketID: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Photo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    restaurantTickets: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Complaints */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        tickets: components["schemas"]["Ticket"][];
+                        has_more: boolean;
+                        /** @description Charges waiting for the restaurant to accept or dispute */
+                        awaiting_answer: number;
+                    };
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    respondToTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticketID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    accept: boolean;
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Answered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ticket"];
+                };
+            };
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    adminTickets: {
+        parameters: {
+            query?: {
+                view?: "open" | "disputed" | "all";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Complaints */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        tickets: components["schemas"]["Ticket"][];
+                        has_more: boolean;
+                    };
+                };
+            };
+        };
+    };
+    decideTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticketID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Decision"];
+            };
+        };
+        responses: {
+            /** @description Decided */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ticket"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    settleDispute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticketID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    waive: boolean;
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Decided */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ticket"];
+                };
+            };
+            409: components["responses"]["Error"];
+        };
+    };
+    adminGetSupportRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportRules"];
+                };
+            };
+        };
+    };
+    adminPutSupportRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupportRules"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportRules"];
+                };
+            };
+            400: components["responses"]["Error"];
         };
     };
     adminListPayments: {

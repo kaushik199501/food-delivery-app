@@ -24,6 +24,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/orders/ordersdb"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/payments"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/blob"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/settings"
@@ -73,6 +74,8 @@ type Service struct {
 	catalog Catalog
 	pricing *settings.Store[Pricing]
 	guards  *settings.Store[Safeguards]
+	support *settings.Store[SupportRules]
+	blobs   blob.Store // private files: complaint photos
 	badges  badgeCache
 	pay     *payments.Service
 	log     *slog.Logger
@@ -92,7 +95,8 @@ func NewService(pool *pgxpool.Pool, catalog Catalog, pricing Pricing, pay *payme
 	}
 	store := settings.New("pricing", backend, func() Pricing { return pricing }, 30*time.Second, log)
 	guards := settings.New("safeguards", backend, DefaultSafeguards, 30*time.Second, log)
-	svc := &Service{pool: pool, q: q, catalog: catalog, pricing: store, guards: guards, pay: pay, log: log}
+	support := settings.New("support", backend, DefaultSupportRules, 30*time.Second, log)
+	svc := &Service{pool: pool, q: q, catalog: catalog, pricing: store, guards: guards, support: support, pay: pay, log: log}
 	pay.SetOrders(svc)
 	return svc
 }

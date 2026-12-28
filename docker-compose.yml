@@ -130,6 +130,11 @@ services:
       seed: { condition: service_completed_successfully }
       kafka: { condition: service_healthy }
       catalog: { condition: service_healthy }
+    # Complaint photos (#27): BLOB_DIR here, the private KYC_S3_BUCKET in production.
+    environment:
+      <<: *backendenv
+      BLOB_DIR: /data/blobs
+    volumes: [blobs:/data/blobs]
     healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8083/readyz"] }
 
   dispatch:

@@ -46,9 +46,10 @@ ORDER BY captured_at;
 -- ---------- refunds ----------
 
 -- name: CreateRefund :one
-INSERT INTO payments.refunds (order_id, payment_id, customer_id, amount_paise, destination, status, reason, processed_at)
-VALUES (@order_id, @payment_id, @customer_id, @amount_paise, @destination, @status, @reason, @processed_at)
-ON CONFLICT (order_id) DO NOTHING
+-- At most one refund of each kind per order: the order's own (cancel) and one from support.
+INSERT INTO payments.refunds (order_id, kind, payment_id, customer_id, amount_paise, destination, status, reason, processed_at)
+VALUES (@order_id, @kind, @payment_id, @customer_id, @amount_paise, @destination, @status, @reason, @processed_at)
+ON CONFLICT (order_id, kind) DO NOTHING
 RETURNING *;
 
 -- name: ClaimPendingRefunds :many

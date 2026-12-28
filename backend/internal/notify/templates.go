@@ -32,6 +32,26 @@ var templates = map[string]map[string]text{
 		"bn": {"রেস্তোরাঁ অর্ডার {code} নিতে পারেনি", "দুঃখিত। {text}"},
 		"hi": {"रेस्टोरेंट ऑर्डर {code} नहीं ले सका", "माफ़ कीजिए। {text}"},
 	},
+	"ticket.refunded": {
+		"en": {"We've refunded you for order {code}", "{text}"},
+		"bn": {"অর্ডার {code}-এর জন্য টাকা ফেরত দেওয়া হয়েছে", "{text}"},
+		"hi": {"ऑर्डर {code} के लिए पैसे लौटा दिए गए", "{text}"},
+	},
+	"ticket.closed": {
+		"en": {"About your problem with order {code}", "{text}"},
+		"bn": {"অর্ডার {code}-এর সমস্যা নিয়ে", "{text}"},
+		"hi": {"ऑर्डर {code} की शिकायत के बारे में", "{text}"},
+	},
+	"refund.wallet": {
+		"en": {"", "{amount} is in your wallet now."},
+		"bn": {"", "{amount} এখন আপনার ওয়ালেটে।"},
+		"hi": {"", "{amount} अब आपके वॉलेट में है।"},
+	},
+	"refund.source": {
+		"en": {"", "{amount} goes back to your original payment in 3-5 working days."},
+		"bn": {"", "{amount} ৩-৫ কার্যদিবসে আপনার আগের পেমেন্টে ফেরত যাবে।"},
+		"hi": {"", "{amount} 3-5 कार्यदिवस में आपके पिछले भुगतान में वापस जाएगा।"},
+	},
 	"refund": {
 		"en": {"", "{amount} is on its way back to you."},
 		"bn": {"", "{amount} আপনাকে ফেরত পাঠানো হচ্ছে।"},

@@ -95,7 +95,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                /** @description order:<order id> or support:<user id> */
+                /** @description order:<order id>, support:<user id>, or support:me for your own */
                 thread: string;
             };
             cookie?: never;
@@ -514,7 +514,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description order:<order id> or support:<user id> */
+                /** @description order:<order id>, support:<user id>, or support:me for your own */
                 thread: string;
             };
             cookie?: never;
@@ -539,7 +539,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description order:<order id> or support:<user id> */
+                /** @description order:<order id>, support:<user id>, or support:me for your own */
                 thread: string;
             };
             cookie?: never;

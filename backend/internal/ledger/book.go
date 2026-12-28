@@ -106,7 +106,13 @@ func permanent(err error) bool {
 func (s *Service) HandleMessage(ctx context.Context, topic string, value []byte) error {
 	var e OrderEvent
 	var err error
-	if topic == TopicRiderMoney {
+	if topic == TopicTicket {
+		var t TicketEvent
+		if t, err = decodeTicket(value); err == nil {
+			e.OrderID = t.OrderID
+			err = s.HandleTicket(ctx, t)
+		}
+	} else if topic == TopicRiderMoney {
 		var m MoneyEvent
 		if err = json.Unmarshal(value, &m); err == nil {
 			e.OrderID = m.Ref
