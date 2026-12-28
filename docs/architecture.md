@@ -283,6 +283,34 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
 - Admin: Riders page tabs (Riders with deposit form, SOS, Bonuses, Logins); Settings → "Rider
   cash, closed doors and insurance".
 
+### Settlements and finance (#25)
+
+- **Restaurant lines** (`ledger.restaurant_lines`): every delivered order, compensation and penalty
+  writes one row in the same transaction as its journal entry: food sold (after the discount the
+  restaurant funded), GST on the food (5%, paid by us under section 9(5); orders now send
+  `food_tax_paise`), GST on our fees, commission and its GST, and the restaurant's net. Commission
+  uses the rate agreed at sign-up (`catalog.applications.commission_bps`, read through catalog's
+  internal `POST /internal/v1/restaurants/billing`, cached 10 minutes), else 20%.
+- **Weekly payout run** (`ledger/settle.go`): for a finished week (Monday to Sunday, India time) each
+  restaurant's open lines are tied to a payout with one `UPDATE … RETURNING` (so a line booked
+  meanwhile is in both or neither). Pay = net − TDS − TCS. TDS (income tax on e-commerce sales) is
+  0.1% of food sold with a PAN, 5% without; GST TCS is 0 because restaurant food is under 9(5) (both
+  admin settings). A week that comes to nothing or less is left open and carried to the next one.
+  The run happens every Monday from 06:00 IST (scheduler every 10 minutes; `ledger.payout_runs`
+  makes it once per week across instances) or from admin.
+- **Commission invoice**: each payout is a tax invoice for the commission (gapless numbers
+  `PREFIX/2627/000001` per financial year from `ledger.invoice_counters`; CGST + SGST, or IGST when
+  the restaurant's GSTIN is from another state). The PDF (`ledger/invoice.go`, go-pdf/fpdf with an
+  embedded DejaVu font for ₹) carries the payout statement too. Restaurant details are snapshotted
+  on the payout (`billing` JSON) so old invoices never change.
+- **Paying**: `Payer` interface; only `SimPayer` exists until a payout provider (RazorpayX,
+  Cashfree) is chosen: it refuses when there's no bank account on file or the account ends 0000.
+  Paid (by the provider, or by an admin with the UTR) books `restaurant_payout` in the same
+  transaction as the status change.
+- **Reports**: month summary (GST by kind, TDS, paid), sales and payouts CSV for the accountant
+  (formula-injection safe, at most 92 days). Finance settings are the ledger settings row
+  `finance` (company name, GSTIN, PAN, state code, invoice prefix, SAC, rates, auto run/send).
+
 ### Running it all (#14)
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`
@@ -439,12 +467,13 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   | `cancelled` with `customer_unreachable` and a rider | `rider_payout` | as for `delivered`: the rider is paid the trip |
   | `dispatch.rider_money` `cash_deposit` | `rider_cash_deposit` | Dr rider cash deposits (hub/bank), Cr rider cash |
   | `dispatch.rider_money` `incentive` | `rider_incentive` | Dr rider incentives (expense), Cr rider payable |
+  | weekly payout paid | `restaurant_payout` (order_id = payout id) | Dr restaurant payable (net), Cr bank (pay), Cr TDS payable, Cr TCS payable |
 
-- Commission: 20% of items plus 18% GST on it (`ledger.Rules`; per-restaurant contracts in #18).
+- Commission: 20% of items plus 18% GST on it (`ledger.Rules`), or the restaurant's contract rate from sign-up (#25).
   The order event carries the full bill so the ledger never calls orders.
 - Money events must not be skipped: if booking fails (e.g. dispatch is down), the consumer stops
   and the service exits; it retries from the same offset after restart.
 - Order GST is one account for now; the food (5%, section 9(5)) and fees (18%) split for GST
-  returns comes with settlements (#25), as do payouts. Rider cash deposits and bonuses are booked (#24).
+  returns is reported from `ledger.restaurant_lines` (#25); payouts are booked when paid. Rider cash deposits and bonuses are booked (#24).
 - Reads: rider earnings and cash in hand, restaurant payable (owner only), and for admins every
   account, statements, an order's postings and the trial balance (always 0).

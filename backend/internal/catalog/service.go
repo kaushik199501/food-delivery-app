@@ -46,6 +46,8 @@ type Querier interface {
 	ListHours(ctx context.Context, ids []uuid.UUID) ([]catalogdb.CatalogRestaurantHour, error)
 	ReplaceHours(ctx context.Context, arg catalogdb.ReplaceHoursParams) error
 	ValidShape(ctx context.Context, geojson string) (bool, error)
+	// Settlements (#25)
+	RestaurantBilling(ctx context.Context, ids []uuid.UUID) ([]catalogdb.RestaurantBillingRow, error)
 	// Menu depth (#19)
 	ListVariantsForRestaurant(ctx context.Context, restaurantID uuid.UUID) ([]catalogdb.CatalogMenuVariant, error)
 	ListAddonGroupsForRestaurant(ctx context.Context, restaurantID uuid.UUID) ([]catalogdb.CatalogAddonGroup, error)

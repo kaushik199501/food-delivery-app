@@ -82,6 +82,13 @@ a { color: inherit; }
 .meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 14px; color: var(--muted); margin-bottom: 10px; }
 .pill { border-radius: 999px; padding: 2px 10px; background: var(--bg); font-weight: 600; color: var(--ink); }
 .pill-cod { background: #fff4d6; }
+.pill-ok { background: #dcf3e2; color: #135c2c; }
+.pill-warn { background: #fde7cf; color: #8a4b00; }
+.money { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.money td { padding: 4px 0; }
+.money td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.money tr.total td { border-top: 1px solid var(--line); font-weight: 700; padding-top: 8px; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .note { background: #f1efe9; border-radius: 8px; padding: 8px 10px; font-size: 14px; margin-bottom: 10px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }

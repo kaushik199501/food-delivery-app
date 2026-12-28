@@ -40,7 +40,7 @@ func setup(t *testing.T) (*Service, *fakeTrips, *pgxpool.Pool) {
 	// Postings are append-only, so the test clears them with the trigger off.
 	if _, err := pool.Exec(ctx, `
 		ALTER TABLE ledger.postings DISABLE TRIGGER postings_append_only;
-		TRUNCATE ledger.postings, ledger.entries, ledger.accounts, ledger.rejected_events RESTART IDENTITY;
+		TRUNCATE ledger.postings, ledger.entries, ledger.accounts, ledger.rejected_events, ledger.restaurant_lines, ledger.payouts, ledger.payout_runs, ledger.invoice_counters, ledger.settings RESTART IDENTITY;
 		ALTER TABLE ledger.postings ENABLE TRIGGER postings_append_only;`); err != nil {
 		t.Fatal(err)
 	}

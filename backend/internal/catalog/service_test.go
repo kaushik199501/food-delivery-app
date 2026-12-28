@@ -362,3 +362,7 @@ func (noDiscovery) SearchDishes(context.Context, catalogdb.SearchDishesParams) (
 func (noDiscovery) ListLiveBanners(context.Context) ([]catalogdb.ListLiveBannersRow, error) {
 	return nil, nil
 }
+
+func (noDiscovery) RestaurantBilling(context.Context, []uuid.UUID) ([]catalogdb.RestaurantBillingRow, error) {
+	return nil, nil
+}

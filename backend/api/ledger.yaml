@@ -99,9 +99,137 @@ paths:
                         reason: { type: string }
                         payload: { type: object }
                         at: { type: string, format: date-time }
+  /v1/ledger/restaurants/{restaurantID}/payouts:
+    get:
+      operationId: getRestaurantPayouts
+      summary: "Payouts: running total for the next payout and past weekly payouts (owner or admin)"
+      parameters: [{ name: restaurantID, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: Payouts, content: { application/json: { schema: { $ref: "#/components/schemas/RestaurantPayouts" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/ledger/payouts/{payoutID}/invoice.pdf:
+    get:
+      operationId: getPayoutInvoice
+      summary: Commission tax invoice and payout statement as a PDF (owner or admin)
+      parameters: [{ $ref: "#/components/parameters/PayoutID" }]
+      responses:
+        "200": { description: PDF, content: { application/pdf: { schema: { type: string, format: binary } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/ledger/payouts/{payoutID}/lines.csv:
+    get:
+      operationId: getPayoutLines
+      summary: The orders behind a payout, as CSV (owner or admin)
+      parameters: [{ $ref: "#/components/parameters/PayoutID" }]
+      responses:
+        "200": { description: CSV, content: { text/csv: { schema: { type: string } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/ledger/admin/payouts:
+    get:
+      operationId: adminListPayouts
+      summary: Payouts by week and status (admin)
+      parameters:
+        - { name: week, in: query, schema: { type: string, format: date }, description: Any day of the week (Monday to Sunday) }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/PayoutStatus" } }
+        - { name: restaurant_id, in: query, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Payouts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [payouts]
+                properties: { payouts: { type: array, items: { $ref: "#/components/schemas/Payout" } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/ledger/admin/payout-runs:
+    post:
+      operationId: runPayouts
+      summary: Make the payouts for a finished week (default last week); each week once (admin)
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { week: { type: string, format: date } } }
+      responses:
+        "200": { description: Run, content: { application/json: { schema: { $ref: "#/components/schemas/PayoutRun" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/ledger/admin/payouts/send:
+    post:
+      operationId: sendPayouts
+      summary: Send every ready payout to the bank; retry=true also retries failed ones (admin)
+      parameters: [{ name: retry, in: query, schema: { type: string, enum: ["true", "false"] } }]
+      responses:
+        "200": { description: Result, content: { application/json: { schema: { $ref: "#/components/schemas/PayoutSend" } } } }
+  /v1/ledger/admin/payouts/{payoutID}/send:
+    post:
+      operationId: sendPayout
+      summary: Send (or retry) one payout (admin)
+      parameters: [{ $ref: "#/components/parameters/PayoutID" }]
+      responses:
+        "200": { description: Result, content: { application/json: { schema: { $ref: "#/components/schemas/PayoutSend" } } } }
+  /v1/ledger/admin/payouts/{payoutID}/mark-paid:
+    post:
+      operationId: markPayoutPaid
+      summary: Record a payout made outside the app by its bank reference (admin)
+      parameters: [{ $ref: "#/components/parameters/PayoutID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reference], properties: { reference: { type: string, minLength: 6, maxLength: 40 } } }
+      responses:
+        "200":
+          description: Paid
+          content:
+            application/json:
+              schema: { type: object, required: [id, status], properties: { id: { type: string, format: uuid }, status: { type: string } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/ledger/admin/summary:
+    get:
+      operationId: getFinanceSummary
+      summary: A month's GST (food under 9(5), fees, commission) and TDS figures (admin)
+      parameters: [{ name: month, in: query, schema: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" } }]
+      responses:
+        "200": { description: Summary, content: { application/json: { schema: { $ref: "#/components/schemas/FinanceSummary" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/ledger/admin/exports/sales.csv:
+    get:
+      operationId: exportSales
+      summary: Every order line between two dates, as CSV (admin)
+      parameters: [{ $ref: "#/components/parameters/From" }, { $ref: "#/components/parameters/To" }]
+      responses:
+        "200": { description: CSV, content: { text/csv: { schema: { type: string } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/ledger/admin/exports/payouts.csv:
+    get:
+      operationId: exportPayouts
+      summary: Every payout and commission invoice dated between two dates, as CSV (admin)
+      parameters: [{ $ref: "#/components/parameters/From" }, { $ref: "#/components/parameters/To" }]
+      responses:
+        "200": { description: CSV, content: { text/csv: { schema: { type: string } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/ledger/admin/finance:
+    get:
+      operationId: getFinanceSettings
+      summary: Company details on invoices and tax withheld from payouts (admin)
+      responses:
+        "200": { description: Settings, content: { application/json: { schema: { $ref: "#/components/schemas/FinanceSettings" } } } }
+    put:
+      operationId: putFinanceSettings
+      summary: Change finance settings; fields left out keep their values (admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/FinanceSettingsInput" } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/FinanceSettings" } } } }
+        "400": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    PayoutID: { name: payoutID, in: path, required: true, schema: { type: string, format: uuid } }
+    From: { name: from, in: query, required: true, schema: { type: string, format: date } }
+    To: { name: to, in: query, required: true, schema: { type: string, format: date }, description: "Inclusive; at most 92 days after from" }
   responses:
     Error:
       description: Error
@@ -165,3 +293,116 @@ components:
               entry_kind: { type: string }
               order_id: { type: string, format: uuid }
               memo: { type: string }
+    PayoutStatus: { type: string, enum: [ready, sending, paid, failed] }
+    Payout:
+      type: object
+      required: [id, restaurant_id, restaurant_name, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, invoice_no, invoice_date, has_pan]
+      properties:
+        id: { type: string, format: uuid }
+        restaurant_id: { type: string, format: uuid }
+        restaurant_name: { type: string }
+        period_start: { type: string, format: date }
+        period_end: { type: string, format: date }
+        orders: { type: integer }
+        food_paise: { type: integer, format: int64 }
+        food_gst_paise: { type: integer, format: int64 }
+        commission_paise: { type: integer, format: int64 }
+        commission_gst_paise: { type: integer, format: int64 }
+        adjustments_paise: { type: integer, format: int64, description: "Food paid for on failed orders, less penalties" }
+        net_paise: { type: integer, format: int64 }
+        tds_paise: { type: integer, format: int64 }
+        tcs_paise: { type: integer, format: int64 }
+        pay_paise: { type: integer, format: int64 }
+        status: { $ref: "#/components/schemas/PayoutStatus" }
+        reference: { type: string, description: Bank UTR }
+        failure: { type: string }
+        paid_at: { type: string, format: date-time }
+        invoice_no: { type: string }
+        invoice_date: { type: string, format: date }
+        bank_account_last4: { type: string }
+        has_pan: { type: boolean }
+    UpcomingPayout:
+      type: object
+      required: [orders, food_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, next_run_on, has_pan]
+      properties:
+        since: { type: string, format: date-time }
+        orders: { type: integer }
+        food_paise: { type: integer, format: int64 }
+        commission_paise: { type: integer, format: int64 }
+        commission_gst_paise: { type: integer, format: int64 }
+        adjustments_paise: { type: integer, format: int64 }
+        net_paise: { type: integer, format: int64 }
+        tds_paise: { type: integer, format: int64 }
+        tcs_paise: { type: integer, format: int64 }
+        pay_paise: { type: integer, format: int64 }
+        next_run_on: { type: string, format: date }
+        has_pan: { type: boolean }
+        bank_account_last4: { type: string }
+    RestaurantPayouts:
+      type: object
+      required: [upcoming, payouts]
+      properties:
+        upcoming: { $ref: "#/components/schemas/UpcomingPayout" }
+        payouts: { type: array, items: { $ref: "#/components/schemas/Payout" } }
+    PayoutRun:
+      type: object
+      required: [period_start, payouts, pay_paise, carried]
+      properties:
+        period_start: { type: string, format: date }
+        payouts: { type: integer }
+        pay_paise: { type: integer, format: int64 }
+        carried: { type: integer, description: Restaurants whose week came to nothing or less, carried to next week }
+    PayoutSend:
+      type: object
+      required: [paid, failed, paid_paise]
+      properties:
+        paid: { type: integer }
+        failed: { type: integer }
+        paid_paise: { type: integer, format: int64 }
+    FinanceSummary:
+      type: object
+      required: [month, orders, food_paise, food_gst_paise, fees_gst_paise, commission_paise, commission_gst_paise, tds_paise, tcs_paise, payouts, paid_paise, total_gst_paise]
+      properties:
+        month: { type: string }
+        orders: { type: integer }
+        food_paise: { type: integer, format: int64 }
+        food_gst_paise: { type: integer, format: int64 }
+        fees_gst_paise: { type: integer, format: int64 }
+        commission_paise: { type: integer, format: int64 }
+        commission_gst_paise: { type: integer, format: int64 }
+        tds_paise: { type: integer, format: int64 }
+        tcs_paise: { type: integer, format: int64 }
+        payouts: { type: integer }
+        paid_paise: { type: integer, format: int64 }
+        total_gst_paise: { type: integer, format: int64 }
+    FinanceSettings:
+      type: object
+      required: [company_name, address, gstin, pan, state_code, invoice_prefix, sac, tds_bps, tds_no_pan_bps, tcs_bps, auto_run, auto_send]
+      properties:
+        company_name: { type: string }
+        address: { type: string }
+        gstin: { type: string }
+        pan: { type: string }
+        state_code: { type: string, description: "GST state code, 19 = West Bengal" }
+        invoice_prefix: { type: string }
+        sac: { type: string }
+        tds_bps: { type: integer, format: int64, description: "TDS on gross food sold with a PAN, in basis points (10 = 0.1%)" }
+        tds_no_pan_bps: { type: integer, format: int64 }
+        tcs_bps: { type: integer, format: int64, description: "GST TCS; 0 because restaurant food is taxed under section 9(5)" }
+        auto_run: { type: boolean, description: "Make last week's payouts every Monday from 06:00 India time" }
+        auto_send: { type: boolean, description: "Send them to the bank straight away" }
+    FinanceSettingsInput:
+      type: object
+      properties:
+        company_name: { type: string }
+        address: { type: string }
+        gstin: { type: string }
+        pan: { type: string }
+        state_code: { type: string, description: "GST state code, 19 = West Bengal" }
+        invoice_prefix: { type: string }
+        sac: { type: string }
+        tds_bps: { type: integer, format: int64, description: "TDS on gross food sold with a PAN, in basis points (10 = 0.1%)" }
+        tds_no_pan_bps: { type: integer, format: int64 }
+        tcs_bps: { type: integer, format: int64, description: "GST TCS; 0 because restaurant food is taxed under section 9(5)" }
+        auto_run: { type: boolean, description: "Make last week's payouts every Monday from 06:00 India time" }
+        auto_send: { type: boolean, description: "Send them to the bank straight away" }

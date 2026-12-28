@@ -169,6 +169,25 @@ func (h *Handler) done(w http.ResponseWriter, err error, body any) {
 // InternalRoutes mounts service-to-service endpoints (guarded by the caller).
 func (h *Handler) InternalRoutes(r chi.Router) {
 	r.Post("/internal/v1/price-check", h.priceCheck)
+	r.Post("/internal/v1/restaurants/billing", h.billing)
+}
+
+// billing answers the ledger's settlement run (#25) for many restaurants at once.
+func (h *Handler) billing(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		IDs []uuid.UUID `json:"ids"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&b); err != nil || len(b.IDs) == 0 || len(b.IDs) > 5000 {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "1 to 5000 ids are required")
+		return
+	}
+	out, err := h.svc.Billing(r.Context(), b.IDs)
+	if err != nil {
+		h.log.Error("catalog: billing", "err", err)
+		httpx.Fail(w, http.StatusInternalServerError, "internal", "could not read billing details")
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"restaurants": out})
 }
 
 func (h *Handler) priceCheck(w http.ResponseWriter, r *http.Request) {

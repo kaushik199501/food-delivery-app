@@ -1567,6 +1567,71 @@ func (q *Queries) ReplaceHours(ctx context.Context, arg ReplaceHoursParams) erro
 	return err
 }
 
+const restaurantBilling = `-- name: RestaurantBilling :many
+SELECT r.id, r.name, r.address, r.area,
+       coalesce(a.legal_name, '')::text AS legal_name,
+       coalesce(a.gstin, '')::text AS gstin,
+       (coalesce(a.pan, '') <> '')::boolean AS has_pan,
+       coalesce(a.fssai_number, '')::text AS fssai_number,
+       coalesce(a.bank_holder_name, '')::text AS bank_holder_name,
+       coalesce(a.bank_account_last4, '')::text AS bank_account_last4,
+       coalesce(a.bank_ifsc, '')::text AS bank_ifsc,
+       a.commission_bps
+FROM catalog.restaurants r
+LEFT JOIN catalog.applications a ON a.restaurant_id = r.id AND a.status = 'approved'
+WHERE r.id = ANY($1::uuid[])
+`
+
+type RestaurantBillingRow struct {
+	ID               uuid.UUID   `json:"id"`
+	Name             string      `json:"name"`
+	Address          string      `json:"address"`
+	Area             string      `json:"area"`
+	LegalName        string      `json:"legal_name"`
+	Gstin            string      `json:"gstin"`
+	HasPan           bool        `json:"has_pan"`
+	FssaiNumber      string      `json:"fssai_number"`
+	BankHolderName   string      `json:"bank_holder_name"`
+	BankAccountLast4 string      `json:"bank_account_last4"`
+	BankIfsc         string      `json:"bank_ifsc"`
+	CommissionBps    pgtype.Int4 `json:"commission_bps"`
+}
+
+// What settlements need about restaurants (#25): names, tax ids, bank, and the
+// commission agreed at sign-up. Restaurants added by staff have no application.
+func (q *Queries) RestaurantBilling(ctx context.Context, ids []uuid.UUID) ([]RestaurantBillingRow, error) {
+	rows, err := q.db.Query(ctx, restaurantBilling, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RestaurantBillingRow{}
+	for rows.Next() {
+		var i RestaurantBillingRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Address,
+			&i.Area,
+			&i.LegalName,
+			&i.Gstin,
+			&i.HasPan,
+			&i.FssaiNumber,
+			&i.BankHolderName,
+			&i.BankAccountLast4,
+			&i.BankIfsc,
+			&i.CommissionBps,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const restaurantInZone = `-- name: RestaurantInZone :one
 SELECT EXISTS (
     SELECT 1 FROM catalog.zones z JOIN catalog.restaurants r ON r.id = $1

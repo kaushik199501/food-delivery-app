@@ -289,6 +289,20 @@ func TestOrderEndToEnd(t *testing.T) {
 	})
 	step("rider deposited ₹%.2f cash; dispatch and the ledger both show none left", float64(cash.CashPaise)/100)
 
+	// ---- The owner sees the order in their next payout (#25) ----
+	var payouts struct {
+		Upcoming struct {
+			Orders    int   `json:"orders"`
+			FoodPaise int64 `json:"food_paise"`
+			PayPaise  int64 `json:"pay_paise"`
+		} `json:"upcoming"`
+	}
+	call(t, "GET", ledgerURL+"/v1/ledger/restaurants/"+restaurantID.String()+"/payouts", owner, nil, &payouts)
+	if payouts.Upcoming.Orders < 1 || payouts.Upcoming.PayPaise <= 0 || payouts.Upcoming.PayPaise >= payouts.Upcoming.FoodPaise {
+		t.Fatalf("next payout: %+v", payouts.Upcoming)
+	}
+	step("owner's next payout counts the order: %d orders, ₹%.2f to the bank so far", payouts.Upcoming.Orders, float64(payouts.Upcoming.PayPaise)/100)
+
 	// Leave the rider offline so the demo riders get the next offers.
 	call(t, "POST", dispatchURL+"/v1/dispatch/rider/offline", rider, nil, nil)
 }

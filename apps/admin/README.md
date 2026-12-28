@@ -58,6 +58,15 @@ Only accounts with the admin role get in.
 - **Order detail → Cancel order…**: reason, who caused it, a preview of the refund and any
   restaurant compensation or penalty, refund destination, and the customer's refunds this month.
   **Settings → Cancellations and refunds** holds the free-cancel time, penalty and monthly limits.
+- **Finance**: **Restaurant payouts** by week (made automatically every Monday 6 am for last week, or
+  with **Make payouts for this week**): each restaurant's orders, food sold, commission + GST,
+  adjustments, TDS (5% when there's no PAN) and pay. **Send N to the bank** sends ready ones through
+  the payout provider (simulated for now: fails with the reason when there's no bank account or a
+  test account ending 0000); **Retry**, or **Mark paid…** with the UTR for money sent outside the app.
+  **Invoice** downloads the commission tax invoice PDF. **GST, TDS and exports**: a month's food GST
+  paid under section 9(5), GST on our fees and on commission, TDS withheld, and CSV downloads of sales
+  and payouts for the accountant. **Company and tax settings**: name, address, GSTIN, PAN, state
+  code, invoice prefix, SAC, TDS/TCS rates, automatic run and send.
 - **Payments**: every online payment attempt (paid, started, failed), every refund (to wallet or
   the original payment; waiting, sent, or failed after 10 tries), and the nightly **Daily check**
   against the gateway with each mismatch explained. Any day can be checked again on demand.

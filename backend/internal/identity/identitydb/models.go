@@ -342,6 +342,44 @@ type LedgerEntry struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type LedgerInvoiceCounter struct {
+	Fy   string `json:"fy"`
+	Last int32  `json:"last"`
+}
+
+type LedgerPayout struct {
+	ID                 uuid.UUID          `json:"id"`
+	RestaurantID       uuid.UUID          `json:"restaurant_id"`
+	PeriodStart        pgtype.Date        `json:"period_start"`
+	PeriodEnd          pgtype.Date        `json:"period_end"`
+	Orders             int32              `json:"orders"`
+	FoodPaise          int64              `json:"food_paise"`
+	FoodGstPaise       int64              `json:"food_gst_paise"`
+	CommissionPaise    int64              `json:"commission_paise"`
+	CommissionGstPaise int64              `json:"commission_gst_paise"`
+	AdjustmentsPaise   int64              `json:"adjustments_paise"`
+	NetPaise           int64              `json:"net_paise"`
+	TdsPaise           int64              `json:"tds_paise"`
+	TcsPaise           int64              `json:"tcs_paise"`
+	PayPaise           int64              `json:"pay_paise"`
+	Status             string             `json:"status"`
+	Reference          string             `json:"reference"`
+	Failure            string             `json:"failure"`
+	Attempts           int32              `json:"attempts"`
+	PaidAt             pgtype.Timestamptz `json:"paid_at"`
+	InvoiceNo          string             `json:"invoice_no"`
+	InvoiceDate        pgtype.Date        `json:"invoice_date"`
+	Billing            []byte             `json:"billing"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}
+
+type LedgerPayoutRun struct {
+	PeriodStart pgtype.Date        `json:"period_start"`
+	Payouts     int32              `json:"payouts"`
+	RunBy       uuid.NullUUID      `json:"run_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type LedgerPosting struct {
 	ID          int64              `json:"id"`
 	EntryID     int64              `json:"entry_id"`
@@ -357,6 +395,29 @@ type LedgerRejectedEvent struct {
 	Reason    string             `json:"reason"`
 	Payload   []byte             `json:"payload"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type LedgerRestaurantLine struct {
+	ID                 int64              `json:"id"`
+	RestaurantID       uuid.UUID          `json:"restaurant_id"`
+	OrderID            uuid.UUID          `json:"order_id"`
+	OrderCode          string             `json:"order_code"`
+	Kind               string             `json:"kind"`
+	At                 pgtype.Timestamptz `json:"at"`
+	FoodPaise          int64              `json:"food_paise"`
+	FoodGstPaise       int64              `json:"food_gst_paise"`
+	FeesGstPaise       int64              `json:"fees_gst_paise"`
+	CommissionPaise    int64              `json:"commission_paise"`
+	CommissionGstPaise int64              `json:"commission_gst_paise"`
+	NetPaise           int64              `json:"net_paise"`
+	PayoutID           uuid.NullUUID      `json:"payout_id"`
+}
+
+type LedgerSetting struct {
+	Key       string             `json:"key"`
+	Value     []byte             `json:"value"`
+	UpdatedBy uuid.NullUUID      `json:"updated_by"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
 type OrdersCoupon struct {

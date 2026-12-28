@@ -16,9 +16,12 @@
 //	restaurant:{id}:payable liability  owed to the restaurant
 //	rider:{id}:payable      liability  owed to the rider (trip pay and tips)
 //	rider:{id}:cash         asset      COD cash the rider collected for us
+//	platform:bank           asset      our bank account (payouts go out of it)
+//	platform:tds_payable    liability  income tax withheld from restaurant payouts
+//	platform:tcs_payable    liability  GST TCS withheld from restaurant payouts
 //
-// Payouts to restaurants and riders, and cash deposits, are settlement
-// entries (#24).
+// Rider cash deposits and bonuses arrive from dispatch (#24); weekly
+// restaurant payouts and commission invoices are in settle.go (#25).
 package ledger
 
 import (
@@ -27,12 +30,14 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/ledger/ledgerdb"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/settings"
 )
 
 // Entry kinds. One of each per order at most.
@@ -49,10 +54,12 @@ const (
 	// the deposit or bonus id (unique), so each is booked once.
 	KindCashDeposit    = "rider_cash_deposit"
 	KindRiderIncentive = "rider_incentive"
+	// Added in #25: a weekly restaurant payout (order_id holds the payout id).
+	KindRestaurantPayout = "restaurant_payout"
 )
 
-// Rules hold the commission terms. Launch defaults; per-restaurant
-// contracts replace them (#18).
+// Rules hold the commission terms. Launch defaults; a restaurant's own
+// contract (commission agreed at sign-up, #18) replaces the commission rate.
 type Rules struct {
 	CommissionBasisPoints    int64 // share of the item total
 	CommissionGSTBasisPoints int64 // GST the restaurant pays on our commission
@@ -78,12 +85,50 @@ type Service struct {
 	rules Rules
 	log   *slog.Logger
 
+	// Settlements (#25); see SetSettlements. Nil restaurants: default commission.
+	restaurants Restaurants
+	payer       Payer
+	finance     *settings.Store[Finance]
+
 	accounts sync.Map // code -> account id; accounts never change once created
 }
 
 // NewService wires the ledger.
 func NewService(pool *pgxpool.Pool, trips Trips, rules Rules, log *slog.Logger) *Service {
-	return &Service{pool: pool, q: ledgerdb.New(pool), trips: trips, rules: rules, log: log}
+	q := ledgerdb.New(pool)
+	fin := settings.New("finance", settings.Backend{
+		Get: q.GetSetting,
+		Put: func(ctx context.Context, key string, value []byte, by uuid.NullUUID) error {
+			return q.PutSetting(ctx, ledgerdb.PutSettingParams{Key: key, Value: value, UpdatedBy: by})
+		},
+	}, DefaultFinance, 30*time.Second, log)
+	return &Service{pool: pool, q: q, trips: trips, rules: rules, log: log, finance: fin, payer: SimPayer{}}
+}
+
+// SetSettlements connects restaurant billing details (catalog) and the bank
+// payout provider. Without them the default commission applies and payouts
+// go through the simulated bank.
+func (s *Service) SetSettlements(r Restaurants, p Payer) {
+	s.restaurants = r
+	if p != nil {
+		s.payer = p
+	}
+}
+
+// rulesFor returns the commission terms for a restaurant.
+func (s *Service) rulesFor(ctx context.Context, restaurantID uuid.UUID) (Rules, error) {
+	r := s.rules
+	if s.restaurants == nil {
+		return r, nil
+	}
+	b, err := s.restaurants.Billing(ctx, []uuid.UUID{restaurantID})
+	if err != nil {
+		return r, fmt.Errorf("ledger: commission for %s: %w", restaurantID, err)
+	}
+	if bi, ok := b[restaurantID]; ok && bi.CommissionBPS != nil {
+		r.CommissionBasisPoints = int64(*bi.CommissionBPS)
+	}
+	return r, nil
 }
 
 // Account describes one account in the chart.
@@ -119,6 +164,10 @@ var (
 	// #24: cash riders hand in, and the bonuses they earn.
 	accCashDeposits    = platform("rider_cash_deposits", "asset", "Cash handed in by riders")
 	accRiderIncentives = platform("rider_incentives", "expense", "Rider bonuses")
+	// #25: restaurant payouts leave the bank with tax withheld.
+	accBank       = platform("bank", "asset", "Bank account")
+	accTDSPayable = platform("tds_payable", "liability", "TDS withheld (income tax)")
+	accTCSPayable = platform("tcs_payable", "liability", "TCS withheld (GST)")
 )
 
 func accPrepaid(customer uuid.UUID) Account {
@@ -152,6 +201,37 @@ var ErrUnbalanced = errors.New("ledger: entry does not balance")
 // Post writes one entry. It returns false, nil if an entry of this kind
 // already exists for the order (a replayed event). Zero lines are dropped.
 func (s *Service) Post(ctx context.Context, kind string, orderID uuid.UUID, memo string, lines []Line) (bool, error) {
+	return s.PostWith(ctx, kind, orderID, memo, lines, nil)
+}
+
+// PostWith is Post plus after, which runs in the same transaction only when
+// the entry is new (settlement detail rows, #25).
+func (s *Service) PostWith(ctx context.Context, kind string, orderID uuid.UUID, memo string, lines []Line, after func(context.Context, *ledgerdb.Queries) error) (bool, error) {
+	posted := false
+	fresh := map[string]int64{}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var err error
+		posted, err = s.postTx(ctx, s.q.WithTx(tx), kind, orderID, memo, lines, fresh)
+		if err == nil && posted && after != nil {
+			err = after(ctx, s.q.WithTx(tx))
+		}
+		return err
+	})
+	if err == nil {
+		s.remember(fresh)
+	}
+	return posted && err == nil, err
+}
+
+// remember caches account ids, only from a committed transaction.
+func (s *Service) remember(fresh map[string]int64) {
+	for code, id := range fresh {
+		s.accounts.Store(code, id)
+	}
+}
+
+// postTx writes an entry inside the caller's transaction.
+func (s *Service) postTx(ctx context.Context, qtx *ledgerdb.Queries, kind string, orderID uuid.UUID, memo string, lines []Line, fresh map[string]int64) (bool, error) {
 	var sum int64
 	kept := lines[:0:0]
 	for _, l := range lines {
@@ -166,38 +246,25 @@ func (s *Service) Post(ctx context.Context, kind string, orderID uuid.UUID, memo
 	if len(kept) == 0 {
 		return false, nil
 	}
-	posted := false
-	fresh := map[string]int64{}
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		qtx := s.q.WithTx(tx)
-		entryID, err := qtx.CreateEntry(ctx, ledgerdb.CreateEntryParams{Kind: kind, OrderID: uuid.NullUUID{UUID: orderID, Valid: true}, Memo: memo})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		rows := make([]ledgerdb.InsertPostingsParams, len(kept))
-		for i, l := range kept {
-			id, err := s.accountID(ctx, qtx, l.Account, fresh)
-			if err != nil {
-				return err
-			}
-			rows[i] = ledgerdb.InsertPostingsParams{EntryID: entryID, AccountID: id, AmountPaise: l.Paise}
-		}
-		if _, err := qtx.InsertPostings(ctx, rows); err != nil {
-			return err
-		}
-		posted = true
-		return nil
-	})
-	if err == nil {
-		// Only cache ids from a committed transaction.
-		for code, id := range fresh {
-			s.accounts.Store(code, id)
-		}
+	entryID, err := qtx.CreateEntry(ctx, ledgerdb.CreateEntryParams{Kind: kind, OrderID: uuid.NullUUID{UUID: orderID, Valid: true}, Memo: memo})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
 	}
-	return posted, err
+	if err != nil {
+		return false, err
+	}
+	rows := make([]ledgerdb.InsertPostingsParams, len(kept))
+	for i, l := range kept {
+		id, err := s.accountID(ctx, qtx, l.Account, fresh)
+		if err != nil {
+			return false, err
+		}
+		rows[i] = ledgerdb.InsertPostingsParams{EntryID: entryID, AccountID: id, AmountPaise: l.Paise}
+	}
+	if _, err := qtx.InsertPostings(ctx, rows); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (s *Service) accountID(ctx context.Context, q *ledgerdb.Queries, a Account, fresh map[string]int64) (int64, error) {
