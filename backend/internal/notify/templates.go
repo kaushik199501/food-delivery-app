@@ -62,6 +62,11 @@ var templates = map[string]map[string]text{
 		"bn": {"", "বিস্তারিত অ্যাপে দেখুন।"},
 		"hi": {"", "जानकारी ऐप में देखें।"},
 	},
+	"tip.received": {
+		"en": {"You got a {amount} tip", "The customer of order {code} added a tip. It's in your earnings."},
+		"bn": {"আপনি {amount} টিপ পেয়েছেন", "অর্ডার {code}-এর গ্রাহক টিপ দিয়েছেন। এটা আপনার আয়ে যোগ হয়েছে।"},
+		"hi": {"आपको {amount} टिप मिली", "ऑर्डर {code} के ग्राहक ने टिप दी। यह आपकी कमाई में जुड़ गई।"},
+	},
 	"offer.new": {
 		"en": {"New delivery request", "Open the app to accept it before it goes to someone else."},
 		"bn": {"নতুন ডেলিভারির অনুরোধ", "অন্য কেউ নেওয়ার আগে অ্যাপ খুলে গ্রহণ করুন।"},

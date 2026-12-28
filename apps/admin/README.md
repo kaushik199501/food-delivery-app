@@ -74,6 +74,9 @@ Only accounts with the admin role get in.
   fault it was (the restaurant's share comes off its next payout) and write the note the customer
   sees. For a dispute, **Give the charge back** or **Keep the charge**. Rules are in **Settings →
   Complaints**.
+- **Reviews** (#28): reviews held back because they seem to have contact details or rude words
+  (or all of them, if Settings → Ratings and tips says so). **Publish** or **Hide**; hidden ones
+  can be published later. Stars count either way.
 - **Messages**: **Support chats** from customers and riders (open ones first, "waiting" when they
   wrote last; refreshes every 10 s). Reply, then **Mark done**; anyone writing again reopens it.
   **Send an offer**: name, channel (app notification, SMS, WhatsApp, email), text in English and

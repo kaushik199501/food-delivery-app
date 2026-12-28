@@ -82,7 +82,7 @@ func (s *Service) Pay(ctx context.Context, customerID, orderID uuid.UUID, return
 	if o.PaymentExpiresAt != nil && time.Now().After(*o.PaymentExpiresAt) {
 		return nil, newErr(http.StatusConflict, "payment_expired", "the time to pay for this order is over; please order again")
 	}
-	co, err := s.pay.Start(ctx, orderID, customerID, o.TotalPaise, returnURL)
+	co, err := s.pay.Start(ctx, payments.ForOrder, orderID, customerID, o.TotalPaise, returnURL)
 	if errors.Is(err, payments.ErrBadReturn) {
 		return nil, invalid("return_url is not an app link we can send people back to")
 	}

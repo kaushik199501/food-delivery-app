@@ -89,7 +89,7 @@ func run(log *slog.Logger) error {
 		MaskedNumber:      config.Env("NOTIFY_MASKED_NUMBER", ""),
 	}, log)
 
-	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "notify", notify.TopicOrderPlaced, notify.TopicOrderStatusChanged, notify.TopicOffersChanged, notify.TopicTicket)
+	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "notify", notify.TopicOrderPlaced, notify.TopicOrderStatusChanged, notify.TopicOffersChanged, notify.TopicTicket, notify.TopicTip)
 	if err != nil {
 		return err
 	}

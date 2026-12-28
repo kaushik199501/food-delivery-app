@@ -277,3 +277,89 @@ SELECT * FROM orders.tickets WHERE restaurant_id = @restaurant_id ORDER BY creat
 
 -- name: CountPendingRestaurantTickets :one
 SELECT count(*)::int FROM orders.tickets WHERE restaurant_id = @restaurant_id AND restaurant_status = 'pending';
+
+-- ---------- ratings and tips (#28) ----------
+
+-- name: GetRating :one
+SELECT * FROM orders.ratings WHERE order_id = @order_id;
+
+-- name: UpsertRating :one
+INSERT INTO orders.ratings (order_id, order_code, customer_id, restaurant_id, rider_id, food_stars, delivery_stars,
+                            food_tags, delivery_tags, review, review_status, flag_reason)
+VALUES (@order_id, @order_code, @customer_id, @restaurant_id, @rider_id, @food_stars, @delivery_stars,
+        @food_tags, @delivery_tags, @review, @review_status, @flag_reason)
+ON CONFLICT (order_id) DO UPDATE
+SET food_stars = EXCLUDED.food_stars, delivery_stars = EXCLUDED.delivery_stars, food_tags = EXCLUDED.food_tags,
+    delivery_tags = EXCLUDED.delivery_tags, review = EXCLUDED.review, review_status = EXCLUDED.review_status,
+    flag_reason = EXCLUDED.flag_reason, updated_at = now()
+RETURNING *;
+
+-- name: LockRestaurantRatings :exec
+-- Serialises aggregate updates for one restaurant (two ratings at once).
+SELECT pg_advisory_xact_lock(hashtextextended(@restaurant_id::text, 28));
+
+-- name: RestaurantRatingSummary :one
+SELECT coalesce(round(avg(food_stars), 1), 0)::float8 AS rating, count(*)::int AS rating_count,
+       count(*) FILTER (WHERE food_stars = 5)::int AS five,
+       count(*) FILTER (WHERE food_stars = 4)::int AS four,
+       count(*) FILTER (WHERE food_stars = 3)::int AS three,
+       count(*) FILTER (WHERE food_stars = 2)::int AS two,
+       count(*) FILTER (WHERE food_stars = 1)::int AS one
+FROM orders.ratings WHERE restaurant_id = @restaurant_id;
+
+-- name: PublishedReviews :many
+SELECT * FROM orders.ratings
+WHERE restaurant_id = @restaurant_id AND review_status = 'published'
+ORDER BY created_at DESC LIMIT @max_rows OFFSET @skip;
+
+-- name: RestaurantRatings :many
+-- Everything for the restaurant's own page except reviews a moderator hid.
+SELECT * FROM orders.ratings
+WHERE restaurant_id = @restaurant_id
+ORDER BY created_at DESC LIMIT @max_rows OFFSET @skip;
+
+-- name: SetRatingReply :one
+UPDATE orders.ratings SET reply = @reply, reply_at = now(), updated_at = now()
+WHERE order_id = @order_id AND review_status IN ('published', 'pending')
+RETURNING *;
+
+-- name: PendingReviews :many
+SELECT * FROM orders.ratings WHERE review_status = 'pending' ORDER BY created_at LIMIT @max_rows OFFSET @skip;
+
+-- name: HiddenReviews :many
+SELECT * FROM orders.ratings WHERE review_status = 'hidden' ORDER BY moderated_at DESC LIMIT @max_rows OFFSET @skip;
+
+-- name: ModerateReview :one
+UPDATE orders.ratings SET review_status = @review_status, moderated_by = @moderated_by, moderated_at = now(), updated_at = now()
+WHERE order_id = @order_id AND review_status <> 'none'
+RETURNING *;
+
+-- name: RiderRatingSummary :one
+-- The rider's average over their last 100 rated trips.
+SELECT coalesce(round(avg(delivery_stars), 1), 0)::float8 AS rating, count(*)::int AS rating_count
+FROM (SELECT delivery_stars FROM orders.ratings
+      WHERE rider_id = @rider_id AND delivery_stars IS NOT NULL
+      ORDER BY created_at DESC LIMIT 100) recent;
+
+-- name: GetTip :one
+SELECT * FROM orders.tips WHERE order_id = @order_id;
+
+-- name: LockTip :one
+SELECT * FROM orders.tips WHERE order_id = @order_id FOR UPDATE;
+
+-- name: UpsertPendingTip :one
+-- A new tip, or a changed amount or method for one not yet paid.
+INSERT INTO orders.tips (order_id, order_code, customer_id, rider_id, amount_paise, method)
+VALUES (@order_id, @order_code, @customer_id, @rider_id, @amount_paise, @method)
+ON CONFLICT (order_id) DO UPDATE SET amount_paise = EXCLUDED.amount_paise, method = EXCLUDED.method
+WHERE orders.tips.status = 'pending'
+RETURNING *;
+
+-- name: MarkTipPaid :one
+UPDATE orders.tips SET status = 'paid', method = @method, paid_at = now()
+WHERE order_id = @order_id AND status = 'pending'
+RETURNING *;
+
+-- name: RiderTipsSince :one
+SELECT coalesce(sum(amount_paise), 0)::bigint AS paise, count(*)::int AS tips
+FROM orders.tips WHERE rider_id = @rider_id AND status = 'paid' AND paid_at >= @since;

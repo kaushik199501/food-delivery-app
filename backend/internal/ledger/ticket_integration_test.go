@@ -61,3 +61,34 @@ func TestComplaintBooking(t *testing.T) {
 	}
 	trial(t, s)
 }
+
+// #28: a tip after delivery is all the rider's, booked once.
+func TestAfterDeliveryTip(t *testing.T) {
+	s, trips, pool := setup(t)
+	ctx := context.Background()
+	e := order("cod", trips.rider)
+	e.Status = "delivered"
+	if err := s.HandleOrderEvent(ctx, e); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := s.Rider(ctx, trips.rider)
+	b, _ := json.Marshal(TipEvent{OrderID: e.OrderID, Code: e.Code, CustomerID: e.CustomerID, RiderID: trips.rider, AmountPaise: 3000, Method: "wallet", At: time.Now()})
+	for range 2 {
+		if err := s.HandleMessage(ctx, TopicTip, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after, _ := s.Rider(ctx, trips.rider)
+	if after.EarnedPaise != before.EarnedPaise+3000 {
+		t.Fatalf("rider earned %d → %d", before.EarnedPaise, after.EarnedPaise)
+	}
+	bad, _ := json.Marshal(TipEvent{OrderID: e.OrderID, RiderID: trips.rider, AmountPaise: 100, Method: "cash"})
+	if err := s.HandleMessage(ctx, TopicTip, bad); err != nil {
+		t.Fatal(err)
+	}
+	var parked int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM ledger.rejected_events WHERE topic = $1`, TopicTip).Scan(&parked); err != nil || parked != 1 {
+		t.Fatalf("parked %d %v", parked, err)
+	}
+	trial(t, s)
+}

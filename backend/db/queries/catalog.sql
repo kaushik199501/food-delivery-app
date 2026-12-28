@@ -483,3 +483,8 @@ SELECT r.id, r.name, r.address, r.area,
 FROM catalog.restaurants r
 LEFT JOIN catalog.applications a ON a.restaurant_id = r.id AND a.status = 'approved'
 WHERE r.id = ANY(@ids::uuid[]);
+
+-- name: SetRestaurantRating :execrows
+-- From orders' order.rated events (#28): the average of every food rating.
+UPDATE catalog.restaurants SET rating = @rating, rating_count = @rating_count, updated_at = now()
+WHERE id = @id;

@@ -38,6 +38,10 @@ export function errorKey(body: unknown): MessageKey {
       return "order.paymentExpired";
     case "not_awaiting_payment":
       return "order.alreadyPaid";
+    case "already_tipped":
+      return "tip.already";
+    case "too_late":
+      return "rate.closed";
     default:
       return "common.error";
   }

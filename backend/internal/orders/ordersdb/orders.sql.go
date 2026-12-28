@@ -635,6 +635,38 @@ func (q *Queries) GetOrderIDByIdempotencyKey(ctx context.Context, arg GetOrderID
 	return id, err
 }
 
+const getRating = `-- name: GetRating :one
+
+SELECT order_id, order_code, customer_id, restaurant_id, rider_id, food_stars, delivery_stars, food_tags, delivery_tags, review, review_status, flag_reason, reply, reply_at, moderated_by, moderated_at, created_at, updated_at FROM orders.ratings WHERE order_id = $1
+`
+
+// ---------- ratings and tips (#28) ----------
+func (q *Queries) GetRating(ctx context.Context, orderID uuid.UUID) (OrdersRating, error) {
+	row := q.db.QueryRow(ctx, getRating, orderID)
+	var i OrdersRating
+	err := row.Scan(
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RiderID,
+		&i.FoodStars,
+		&i.DeliveryStars,
+		&i.FoodTags,
+		&i.DeliveryTags,
+		&i.Review,
+		&i.ReviewStatus,
+		&i.FlagReason,
+		&i.Reply,
+		&i.ReplyAt,
+		&i.ModeratedBy,
+		&i.ModeratedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getSetting = `-- name: GetSetting :one
 SELECT value FROM orders.settings WHERE key = $1
 `
@@ -718,6 +750,75 @@ func (q *Queries) GetTicketForOrder(ctx context.Context, orderID uuid.UUID) (Ord
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getTip = `-- name: GetTip :one
+SELECT order_id, order_code, customer_id, rider_id, amount_paise, method, status, created_at, paid_at FROM orders.tips WHERE order_id = $1
+`
+
+func (q *Queries) GetTip(ctx context.Context, orderID uuid.UUID) (OrdersTip, error) {
+	row := q.db.QueryRow(ctx, getTip, orderID)
+	var i OrdersTip
+	err := row.Scan(
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RiderID,
+		&i.AmountPaise,
+		&i.Method,
+		&i.Status,
+		&i.CreatedAt,
+		&i.PaidAt,
+	)
+	return i, err
+}
+
+const hiddenReviews = `-- name: HiddenReviews :many
+SELECT order_id, order_code, customer_id, restaurant_id, rider_id, food_stars, delivery_stars, food_tags, delivery_tags, review, review_status, flag_reason, reply, reply_at, moderated_by, moderated_at, created_at, updated_at FROM orders.ratings WHERE review_status = 'hidden' ORDER BY moderated_at DESC LIMIT $2 OFFSET $1
+`
+
+type HiddenReviewsParams struct {
+	Skip    int32 `json:"skip"`
+	MaxRows int32 `json:"max_rows"`
+}
+
+func (q *Queries) HiddenReviews(ctx context.Context, arg HiddenReviewsParams) ([]OrdersRating, error) {
+	rows, err := q.db.Query(ctx, hiddenReviews, arg.Skip, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersRating{}
+	for rows.Next() {
+		var i OrdersRating
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.OrderCode,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.RiderID,
+			&i.FoodStars,
+			&i.DeliveryStars,
+			&i.FoodTags,
+			&i.DeliveryTags,
+			&i.Review,
+			&i.ReviewStatus,
+			&i.FlagReason,
+			&i.Reply,
+			&i.ReplyAt,
+			&i.ModeratedBy,
+			&i.ModeratedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertOrder = `-- name: InsertOrder :one
@@ -1519,6 +1620,16 @@ func (q *Queries) LockCoupon(ctx context.Context, id uuid.UUID) (OrdersCoupon, e
 	return i, err
 }
 
+const lockRestaurantRatings = `-- name: LockRestaurantRatings :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 28))
+`
+
+// Serialises aggregate updates for one restaurant (two ratings at once).
+func (q *Queries) LockRestaurantRatings(ctx context.Context, restaurantID string) error {
+	_, err := q.db.Exec(ctx, lockRestaurantRatings, restaurantID)
+	return err
+}
+
 const lockTicket = `-- name: LockTicket :one
 SELECT id, order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, status, auto, escalated_reason, refund_paise, refund_to, fault, restaurant_charge_paise, restaurant_status, restaurant_note, resolution_note, agent_id, created_at, resolved_at, updated_at FROM orders.tickets WHERE id = $1 FOR UPDATE
 `
@@ -1556,6 +1667,27 @@ func (q *Queries) LockTicket(ctx context.Context, id uuid.UUID) (OrdersTicket, e
 	return i, err
 }
 
+const lockTip = `-- name: LockTip :one
+SELECT order_id, order_code, customer_id, rider_id, amount_paise, method, status, created_at, paid_at FROM orders.tips WHERE order_id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockTip(ctx context.Context, orderID uuid.UUID) (OrdersTip, error) {
+	row := q.db.QueryRow(ctx, lockTip, orderID)
+	var i OrdersTip
+	err := row.Scan(
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RiderID,
+		&i.AmountPaise,
+		&i.Method,
+		&i.Status,
+		&i.CreatedAt,
+		&i.PaidAt,
+	)
+	return i, err
+}
+
 const markOutboxPublished = `-- name: MarkOutboxPublished :exec
 UPDATE orders.outbox SET published_at = now() WHERE id = ANY($1::bigint[])
 `
@@ -1563,6 +1695,72 @@ UPDATE orders.outbox SET published_at = now() WHERE id = ANY($1::bigint[])
 func (q *Queries) MarkOutboxPublished(ctx context.Context, ids []int64) error {
 	_, err := q.db.Exec(ctx, markOutboxPublished, ids)
 	return err
+}
+
+const markTipPaid = `-- name: MarkTipPaid :one
+UPDATE orders.tips SET status = 'paid', method = $1, paid_at = now()
+WHERE order_id = $2 AND status = 'pending'
+RETURNING order_id, order_code, customer_id, rider_id, amount_paise, method, status, created_at, paid_at
+`
+
+type MarkTipPaidParams struct {
+	Method  string    `json:"method"`
+	OrderID uuid.UUID `json:"order_id"`
+}
+
+func (q *Queries) MarkTipPaid(ctx context.Context, arg MarkTipPaidParams) (OrdersTip, error) {
+	row := q.db.QueryRow(ctx, markTipPaid, arg.Method, arg.OrderID)
+	var i OrdersTip
+	err := row.Scan(
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RiderID,
+		&i.AmountPaise,
+		&i.Method,
+		&i.Status,
+		&i.CreatedAt,
+		&i.PaidAt,
+	)
+	return i, err
+}
+
+const moderateReview = `-- name: ModerateReview :one
+UPDATE orders.ratings SET review_status = $1, moderated_by = $2, moderated_at = now(), updated_at = now()
+WHERE order_id = $3 AND review_status <> 'none'
+RETURNING order_id, order_code, customer_id, restaurant_id, rider_id, food_stars, delivery_stars, food_tags, delivery_tags, review, review_status, flag_reason, reply, reply_at, moderated_by, moderated_at, created_at, updated_at
+`
+
+type ModerateReviewParams struct {
+	ReviewStatus string        `json:"review_status"`
+	ModeratedBy  uuid.NullUUID `json:"moderated_by"`
+	OrderID      uuid.UUID     `json:"order_id"`
+}
+
+func (q *Queries) ModerateReview(ctx context.Context, arg ModerateReviewParams) (OrdersRating, error) {
+	row := q.db.QueryRow(ctx, moderateReview, arg.ReviewStatus, arg.ModeratedBy, arg.OrderID)
+	var i OrdersRating
+	err := row.Scan(
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RiderID,
+		&i.FoodStars,
+		&i.DeliveryStars,
+		&i.FoodTags,
+		&i.DeliveryTags,
+		&i.Review,
+		&i.ReviewStatus,
+		&i.FlagReason,
+		&i.Reply,
+		&i.ReplyAt,
+		&i.ModeratedBy,
+		&i.ModeratedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const openTickets = `-- name: OpenTickets :many
@@ -1609,6 +1807,105 @@ func (q *Queries) OpenTickets(ctx context.Context, arg OpenTicketsParams) ([]Ord
 			&i.AgentID,
 			&i.CreatedAt,
 			&i.ResolvedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pendingReviews = `-- name: PendingReviews :many
+SELECT order_id, order_code, customer_id, restaurant_id, rider_id, food_stars, delivery_stars, food_tags, delivery_tags, review, review_status, flag_reason, reply, reply_at, moderated_by, moderated_at, created_at, updated_at FROM orders.ratings WHERE review_status = 'pending' ORDER BY created_at LIMIT $2 OFFSET $1
+`
+
+type PendingReviewsParams struct {
+	Skip    int32 `json:"skip"`
+	MaxRows int32 `json:"max_rows"`
+}
+
+func (q *Queries) PendingReviews(ctx context.Context, arg PendingReviewsParams) ([]OrdersRating, error) {
+	rows, err := q.db.Query(ctx, pendingReviews, arg.Skip, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersRating{}
+	for rows.Next() {
+		var i OrdersRating
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.OrderCode,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.RiderID,
+			&i.FoodStars,
+			&i.DeliveryStars,
+			&i.FoodTags,
+			&i.DeliveryTags,
+			&i.Review,
+			&i.ReviewStatus,
+			&i.FlagReason,
+			&i.Reply,
+			&i.ReplyAt,
+			&i.ModeratedBy,
+			&i.ModeratedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const publishedReviews = `-- name: PublishedReviews :many
+SELECT order_id, order_code, customer_id, restaurant_id, rider_id, food_stars, delivery_stars, food_tags, delivery_tags, review, review_status, flag_reason, reply, reply_at, moderated_by, moderated_at, created_at, updated_at FROM orders.ratings
+WHERE restaurant_id = $1 AND review_status = 'published'
+ORDER BY created_at DESC LIMIT $3 OFFSET $2
+`
+
+type PublishedReviewsParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	Skip         int32     `json:"skip"`
+	MaxRows      int32     `json:"max_rows"`
+}
+
+func (q *Queries) PublishedReviews(ctx context.Context, arg PublishedReviewsParams) ([]OrdersRating, error) {
+	rows, err := q.db.Query(ctx, publishedReviews, arg.RestaurantID, arg.Skip, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersRating{}
+	for rows.Next() {
+		var i OrdersRating
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.OrderCode,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.RiderID,
+			&i.FoodStars,
+			&i.DeliveryStars,
+			&i.FoodTags,
+			&i.DeliveryTags,
+			&i.Review,
+			&i.ReviewStatus,
+			&i.FlagReason,
+			&i.Reply,
+			&i.ReplyAt,
+			&i.ModeratedBy,
+			&i.ModeratedAt,
+			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -1760,6 +2057,93 @@ func (q *Queries) ResolveTicket(ctx context.Context, arg ResolveTicketParams) (O
 	return i, err
 }
 
+const restaurantRatingSummary = `-- name: RestaurantRatingSummary :one
+SELECT coalesce(round(avg(food_stars), 1), 0)::float8 AS rating, count(*)::int AS rating_count,
+       count(*) FILTER (WHERE food_stars = 5)::int AS five,
+       count(*) FILTER (WHERE food_stars = 4)::int AS four,
+       count(*) FILTER (WHERE food_stars = 3)::int AS three,
+       count(*) FILTER (WHERE food_stars = 2)::int AS two,
+       count(*) FILTER (WHERE food_stars = 1)::int AS one
+FROM orders.ratings WHERE restaurant_id = $1
+`
+
+type RestaurantRatingSummaryRow struct {
+	Rating      float64 `json:"rating"`
+	RatingCount int32   `json:"rating_count"`
+	Five        int32   `json:"five"`
+	Four        int32   `json:"four"`
+	Three       int32   `json:"three"`
+	Two         int32   `json:"two"`
+	One         int32   `json:"one"`
+}
+
+func (q *Queries) RestaurantRatingSummary(ctx context.Context, restaurantID uuid.UUID) (RestaurantRatingSummaryRow, error) {
+	row := q.db.QueryRow(ctx, restaurantRatingSummary, restaurantID)
+	var i RestaurantRatingSummaryRow
+	err := row.Scan(
+		&i.Rating,
+		&i.RatingCount,
+		&i.Five,
+		&i.Four,
+		&i.Three,
+		&i.Two,
+		&i.One,
+	)
+	return i, err
+}
+
+const restaurantRatings = `-- name: RestaurantRatings :many
+SELECT order_id, order_code, customer_id, restaurant_id, rider_id, food_stars, delivery_stars, food_tags, delivery_tags, review, review_status, flag_reason, reply, reply_at, moderated_by, moderated_at, created_at, updated_at FROM orders.ratings
+WHERE restaurant_id = $1
+ORDER BY created_at DESC LIMIT $3 OFFSET $2
+`
+
+type RestaurantRatingsParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	Skip         int32     `json:"skip"`
+	MaxRows      int32     `json:"max_rows"`
+}
+
+// Everything for the restaurant's own page except reviews a moderator hid.
+func (q *Queries) RestaurantRatings(ctx context.Context, arg RestaurantRatingsParams) ([]OrdersRating, error) {
+	rows, err := q.db.Query(ctx, restaurantRatings, arg.RestaurantID, arg.Skip, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersRating{}
+	for rows.Next() {
+		var i OrdersRating
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.OrderCode,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.RiderID,
+			&i.FoodStars,
+			&i.DeliveryStars,
+			&i.FoodTags,
+			&i.DeliveryTags,
+			&i.Review,
+			&i.ReviewStatus,
+			&i.FlagReason,
+			&i.Reply,
+			&i.ReplyAt,
+			&i.ModeratedBy,
+			&i.ModeratedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const restaurantTickets = `-- name: RestaurantTickets :many
 SELECT id, order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, status, auto, escalated_reason, refund_paise, refund_to, fault, restaurant_charge_paise, restaurant_status, restaurant_note, resolution_note, agent_id, created_at, resolved_at, updated_at FROM orders.tickets WHERE restaurant_id = $1 ORDER BY created_at DESC LIMIT $3 OFFSET $2
 `
@@ -1815,6 +2199,85 @@ func (q *Queries) RestaurantTickets(ctx context.Context, arg RestaurantTicketsPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const riderRatingSummary = `-- name: RiderRatingSummary :one
+SELECT coalesce(round(avg(delivery_stars), 1), 0)::float8 AS rating, count(*)::int AS rating_count
+FROM (SELECT delivery_stars FROM orders.ratings
+      WHERE rider_id = $1 AND delivery_stars IS NOT NULL
+      ORDER BY created_at DESC LIMIT 100) recent
+`
+
+type RiderRatingSummaryRow struct {
+	Rating      float64 `json:"rating"`
+	RatingCount int32   `json:"rating_count"`
+}
+
+// The rider's average over their last 100 rated trips.
+func (q *Queries) RiderRatingSummary(ctx context.Context, riderID uuid.NullUUID) (RiderRatingSummaryRow, error) {
+	row := q.db.QueryRow(ctx, riderRatingSummary, riderID)
+	var i RiderRatingSummaryRow
+	err := row.Scan(&i.Rating, &i.RatingCount)
+	return i, err
+}
+
+const riderTipsSince = `-- name: RiderTipsSince :one
+SELECT coalesce(sum(amount_paise), 0)::bigint AS paise, count(*)::int AS tips
+FROM orders.tips WHERE rider_id = $1 AND status = 'paid' AND paid_at >= $2
+`
+
+type RiderTipsSinceParams struct {
+	RiderID uuid.UUID  `json:"rider_id"`
+	Since   *time.Time `json:"since"`
+}
+
+type RiderTipsSinceRow struct {
+	Paise int64 `json:"paise"`
+	Tips  int32 `json:"tips"`
+}
+
+func (q *Queries) RiderTipsSince(ctx context.Context, arg RiderTipsSinceParams) (RiderTipsSinceRow, error) {
+	row := q.db.QueryRow(ctx, riderTipsSince, arg.RiderID, arg.Since)
+	var i RiderTipsSinceRow
+	err := row.Scan(&i.Paise, &i.Tips)
+	return i, err
+}
+
+const setRatingReply = `-- name: SetRatingReply :one
+UPDATE orders.ratings SET reply = $1, reply_at = now(), updated_at = now()
+WHERE order_id = $2 AND review_status IN ('published', 'pending')
+RETURNING order_id, order_code, customer_id, restaurant_id, rider_id, food_stars, delivery_stars, food_tags, delivery_tags, review, review_status, flag_reason, reply, reply_at, moderated_by, moderated_at, created_at, updated_at
+`
+
+type SetRatingReplyParams struct {
+	Reply   string    `json:"reply"`
+	OrderID uuid.UUID `json:"order_id"`
+}
+
+func (q *Queries) SetRatingReply(ctx context.Context, arg SetRatingReplyParams) (OrdersRating, error) {
+	row := q.db.QueryRow(ctx, setRatingReply, arg.Reply, arg.OrderID)
+	var i OrdersRating
+	err := row.Scan(
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RiderID,
+		&i.FoodStars,
+		&i.DeliveryStars,
+		&i.FoodTags,
+		&i.DeliveryTags,
+		&i.Review,
+		&i.ReviewStatus,
+		&i.FlagReason,
+		&i.Reply,
+		&i.ReplyAt,
+		&i.ModeratedBy,
+		&i.ModeratedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const setTicketRestaurantStatus = `-- name: SetTicketRestaurantStatus :one
@@ -2011,4 +2474,112 @@ func (q *Queries) UpdateOrderStatus(ctx context.Context, arg UpdateOrderStatusPa
 		arg.ID,
 	)
 	return err
+}
+
+const upsertPendingTip = `-- name: UpsertPendingTip :one
+INSERT INTO orders.tips (order_id, order_code, customer_id, rider_id, amount_paise, method)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (order_id) DO UPDATE SET amount_paise = EXCLUDED.amount_paise, method = EXCLUDED.method
+WHERE orders.tips.status = 'pending'
+RETURNING order_id, order_code, customer_id, rider_id, amount_paise, method, status, created_at, paid_at
+`
+
+type UpsertPendingTipParams struct {
+	OrderID     uuid.UUID `json:"order_id"`
+	OrderCode   string    `json:"order_code"`
+	CustomerID  uuid.UUID `json:"customer_id"`
+	RiderID     uuid.UUID `json:"rider_id"`
+	AmountPaise int64     `json:"amount_paise"`
+	Method      string    `json:"method"`
+}
+
+// A new tip, or a changed amount or method for one not yet paid.
+func (q *Queries) UpsertPendingTip(ctx context.Context, arg UpsertPendingTipParams) (OrdersTip, error) {
+	row := q.db.QueryRow(ctx, upsertPendingTip,
+		arg.OrderID,
+		arg.OrderCode,
+		arg.CustomerID,
+		arg.RiderID,
+		arg.AmountPaise,
+		arg.Method,
+	)
+	var i OrdersTip
+	err := row.Scan(
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RiderID,
+		&i.AmountPaise,
+		&i.Method,
+		&i.Status,
+		&i.CreatedAt,
+		&i.PaidAt,
+	)
+	return i, err
+}
+
+const upsertRating = `-- name: UpsertRating :one
+INSERT INTO orders.ratings (order_id, order_code, customer_id, restaurant_id, rider_id, food_stars, delivery_stars,
+                            food_tags, delivery_tags, review, review_status, flag_reason)
+VALUES ($1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10, $11, $12)
+ON CONFLICT (order_id) DO UPDATE
+SET food_stars = EXCLUDED.food_stars, delivery_stars = EXCLUDED.delivery_stars, food_tags = EXCLUDED.food_tags,
+    delivery_tags = EXCLUDED.delivery_tags, review = EXCLUDED.review, review_status = EXCLUDED.review_status,
+    flag_reason = EXCLUDED.flag_reason, updated_at = now()
+RETURNING order_id, order_code, customer_id, restaurant_id, rider_id, food_stars, delivery_stars, food_tags, delivery_tags, review, review_status, flag_reason, reply, reply_at, moderated_by, moderated_at, created_at, updated_at
+`
+
+type UpsertRatingParams struct {
+	OrderID       uuid.UUID     `json:"order_id"`
+	OrderCode     string        `json:"order_code"`
+	CustomerID    uuid.UUID     `json:"customer_id"`
+	RestaurantID  uuid.UUID     `json:"restaurant_id"`
+	RiderID       uuid.NullUUID `json:"rider_id"`
+	FoodStars     int16         `json:"food_stars"`
+	DeliveryStars pgtype.Int2   `json:"delivery_stars"`
+	FoodTags      []string      `json:"food_tags"`
+	DeliveryTags  []string      `json:"delivery_tags"`
+	Review        string        `json:"review"`
+	ReviewStatus  string        `json:"review_status"`
+	FlagReason    string        `json:"flag_reason"`
+}
+
+func (q *Queries) UpsertRating(ctx context.Context, arg UpsertRatingParams) (OrdersRating, error) {
+	row := q.db.QueryRow(ctx, upsertRating,
+		arg.OrderID,
+		arg.OrderCode,
+		arg.CustomerID,
+		arg.RestaurantID,
+		arg.RiderID,
+		arg.FoodStars,
+		arg.DeliveryStars,
+		arg.FoodTags,
+		arg.DeliveryTags,
+		arg.Review,
+		arg.ReviewStatus,
+		arg.FlagReason,
+	)
+	var i OrdersRating
+	err := row.Scan(
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RiderID,
+		&i.FoodStars,
+		&i.DeliveryStars,
+		&i.FoodTags,
+		&i.DeliveryTags,
+		&i.Review,
+		&i.ReviewStatus,
+		&i.FlagReason,
+		&i.Reply,
+		&i.ReplyAt,
+		&i.ModeratedBy,
+		&i.ModeratedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }

@@ -49,6 +49,9 @@ page reloads for 30 days through an httpOnly cookie.
 - **Hours**: your opening times for each day, up to 3 periods a day (a period can run past
   midnight). Copy Monday to every day, or set open 24 hours. Outside these hours customers see
   "Closed now · Opens at …" and can't order; the top bar shows a banner.
+- **Reviews** (#28): the rating, how the stars spread, and every rating (food stars and tags;
+  reviews being checked or hidden say so). **Reply** posts a public answer under the review;
+  replies with phone numbers, links or rude words are refused.
 - **Complaints** (#27): what customers reported about your orders (dishes, note, photos), what
   they got back and what comes off your next payout. Ones waiting for your answer are first:
   **Accept**, or **Dispute** with a reason and our support team decides.

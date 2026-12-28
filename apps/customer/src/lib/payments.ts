@@ -45,3 +45,22 @@ export async function payOnline(orderId: string): Promise<{ order?: Order; code?
   const check = await api.orders.POST("/v1/orders/{id}/payment-check", { params: { path: { id: orderId } } });
   return check.data ? { order: check.data } : { code: "error" };
 }
+
+/**
+ * Tips the rider after delivery through the payment page, then asks the
+ * server whether it went through. Returns the error code, or null when paid
+ * or when the customer closed the page (the screen shows what the server says).
+ */
+export async function tipOnline(orderId: string, amountPaise: number): Promise<string | null> {
+  const returnUrl = Linking.createURL("payment-done");
+  const { data, error } = await api.orders.POST("/v1/orders/{id}/tip", {
+    params: { path: { id: orderId } },
+    body: { amount_paise: amountPaise, method: "online", return_url: returnUrl },
+  });
+  if (!data) return (error as ApiErr)?.error?.code ?? "error";
+  if (data.checkout_url) {
+    await WebBrowser.openAuthSessionAsync(absoluteUrl(data.checkout_url, config.ordersUrl), returnUrl);
+    await api.orders.POST("/v1/orders/{id}/tip-check", { params: { path: { id: orderId } } });
+  }
+  return null;
+}

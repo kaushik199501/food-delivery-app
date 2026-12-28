@@ -112,6 +112,12 @@ func (s *Service) HandleMessage(ctx context.Context, topic string, value []byte)
 			e.OrderID = t.OrderID
 			err = s.HandleTicket(ctx, t)
 		}
+	} else if topic == TopicTip {
+		var t TipEvent
+		if t, err = decodeTip(value); err == nil {
+			e.OrderID = t.OrderID
+			err = s.HandleTip(ctx, t)
+		}
 	} else if topic == TopicRiderMoney {
 		var m MoneyEvent
 		if err = json.Unmarshal(value, &m); err == nil {

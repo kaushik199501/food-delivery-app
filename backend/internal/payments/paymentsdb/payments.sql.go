@@ -38,7 +38,7 @@ func (q *Queries) CapturePayment(ctx context.Context, arg CapturePaymentParams) 
 }
 
 const capturedBetween = `-- name: CapturedBetween :many
-SELECT id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at FROM payments.payments
+SELECT id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at, purpose FROM payments.payments
 WHERE status = 'captured' AND captured_at >= $1 AND captured_at < $2
 ORDER BY captured_at
 `
@@ -71,6 +71,7 @@ func (q *Queries) CapturedBetween(ctx context.Context, arg CapturedBetweenParams
 			&i.CreatedAt,
 			&i.CapturedAt,
 			&i.UpdatedAt,
+			&i.Purpose,
 		); err != nil {
 			return nil, err
 		}
@@ -83,7 +84,7 @@ func (q *Queries) CapturedBetween(ctx context.Context, arg CapturedBetweenParams
 }
 
 const capturedPaymentForOrder = `-- name: CapturedPaymentForOrder :one
-SELECT id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at FROM payments.payments WHERE order_id = $1 AND status = 'captured'
+SELECT id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at, purpose FROM payments.payments WHERE order_id = $1 AND status = 'captured' AND purpose = 'order'
 ORDER BY captured_at LIMIT 1
 `
 
@@ -104,6 +105,7 @@ func (q *Queries) CapturedPaymentForOrder(ctx context.Context, orderID uuid.UUID
 		&i.CreatedAt,
 		&i.CapturedAt,
 		&i.UpdatedAt,
+		&i.Purpose,
 	)
 	return i, err
 }
@@ -163,9 +165,9 @@ func (q *Queries) ClearReconItems(ctx context.Context, day pgtype.Date) error {
 
 const createPayment = `-- name: CreatePayment :one
 
-INSERT INTO payments.payments (order_id, customer_id, amount_paise, provider, provider_order_id)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at
+INSERT INTO payments.payments (order_id, customer_id, amount_paise, provider, provider_order_id, purpose)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at, purpose
 `
 
 type CreatePaymentParams struct {
@@ -174,6 +176,7 @@ type CreatePaymentParams struct {
 	AmountPaise     int64     `json:"amount_paise"`
 	Provider        string    `json:"provider"`
 	ProviderOrderID string    `json:"provider_order_id"`
+	Purpose         string    `json:"purpose"`
 }
 
 // ---------- attempts ----------
@@ -184,6 +187,7 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (P
 		arg.AmountPaise,
 		arg.Provider,
 		arg.ProviderOrderID,
+		arg.Purpose,
 	)
 	var i PaymentsPayment
 	err := row.Scan(
@@ -200,6 +204,7 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (P
 		&i.CreatedAt,
 		&i.CapturedAt,
 		&i.UpdatedAt,
+		&i.Purpose,
 	)
 	return i, err
 }
@@ -274,7 +279,7 @@ func (q *Queries) FailPayment(ctx context.Context, arg FailPaymentParams) error 
 }
 
 const getPayment = `-- name: GetPayment :one
-SELECT id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at FROM payments.payments WHERE id = $1
+SELECT id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at, purpose FROM payments.payments WHERE id = $1
 `
 
 func (q *Queries) GetPayment(ctx context.Context, id uuid.UUID) (PaymentsPayment, error) {
@@ -294,12 +299,13 @@ func (q *Queries) GetPayment(ctx context.Context, id uuid.UUID) (PaymentsPayment
 		&i.CreatedAt,
 		&i.CapturedAt,
 		&i.UpdatedAt,
+		&i.Purpose,
 	)
 	return i, err
 }
 
 const getPaymentByProviderOrder = `-- name: GetPaymentByProviderOrder :one
-SELECT id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at FROM payments.payments WHERE provider_order_id = $1 FOR UPDATE
+SELECT id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at, purpose FROM payments.payments WHERE provider_order_id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetPaymentByProviderOrder(ctx context.Context, providerOrderID string) (PaymentsPayment, error) {
@@ -319,6 +325,7 @@ func (q *Queries) GetPaymentByProviderOrder(ctx context.Context, providerOrderID
 		&i.CreatedAt,
 		&i.CapturedAt,
 		&i.UpdatedAt,
+		&i.Purpose,
 	)
 	return i, err
 }
@@ -420,8 +427,8 @@ func (q *Queries) InsertWalletTxn(ctx context.Context, arg InsertWalletTxnParams
 }
 
 const latestPaymentsForOrders = `-- name: LatestPaymentsForOrders :many
-SELECT DISTINCT ON (order_id) id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at FROM payments.payments
-WHERE order_id = ANY($1::uuid[])
+SELECT DISTINCT ON (order_id) id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at, purpose FROM payments.payments
+WHERE order_id = ANY($1::uuid[]) AND purpose = 'order'
 ORDER BY order_id, created_at DESC
 `
 
@@ -449,6 +456,7 @@ func (q *Queries) LatestPaymentsForOrders(ctx context.Context, orderIds []uuid.U
 			&i.CreatedAt,
 			&i.CapturedAt,
 			&i.UpdatedAt,
+			&i.Purpose,
 		); err != nil {
 			return nil, err
 		}
@@ -461,7 +469,7 @@ func (q *Queries) LatestPaymentsForOrders(ctx context.Context, orderIds []uuid.U
 }
 
 const listPayments = `-- name: ListPayments :many
-SELECT id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at FROM payments.payments
+SELECT id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at, purpose FROM payments.payments
 WHERE ($1::text IS NULL OR status = $1)
 ORDER BY created_at DESC
 LIMIT $3 OFFSET $2
@@ -496,6 +504,7 @@ func (q *Queries) ListPayments(ctx context.Context, arg ListPaymentsParams) ([]P
 			&i.CreatedAt,
 			&i.CapturedAt,
 			&i.UpdatedAt,
+			&i.Purpose,
 		); err != nil {
 			return nil, err
 		}
@@ -677,7 +686,7 @@ func (q *Queries) LockWallet(ctx context.Context, customerID uuid.UUID) (Payment
 }
 
 const openAttemptsForOrders = `-- name: OpenAttemptsForOrders :many
-SELECT id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at FROM payments.payments WHERE order_id = ANY($1::uuid[]) AND status = 'created'
+SELECT id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at, purpose FROM payments.payments WHERE order_id = ANY($1::uuid[]) AND status = 'created'
 `
 
 // Attempts not yet settled, for orders about to expire (asked of the gateway first).
@@ -704,6 +713,7 @@ func (q *Queries) OpenAttemptsForOrders(ctx context.Context, orderIds []uuid.UUI
 			&i.CreatedAt,
 			&i.CapturedAt,
 			&i.UpdatedAt,
+			&i.Purpose,
 		); err != nil {
 			return nil, err
 		}

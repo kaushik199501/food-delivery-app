@@ -66,7 +66,7 @@ func run(log *slog.Logger) error {
 	svc.SetSettlements(&ledger.HTTPRestaurants{BaseURL: config.Env("CATALOG_INTERNAL_URL", "http://localhost:8081"), InternalKey: config.Env("INTERNAL_API_KEY", "")}, nil)
 	go svc.RunScheduler(ctx)
 
-	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "ledger", "order.placed", "order.status_changed", ledger.TopicRiderMoney, ledger.TopicTicket)
+	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "ledger", "order.placed", "order.status_changed", ledger.TopicRiderMoney, ledger.TopicTicket, ledger.TopicTip)
 	if err != nil {
 		return err
 	}

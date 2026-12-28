@@ -33,6 +33,8 @@ const (
 	TopicOffersChanged      = "dispatch.offers_changed"
 	// TopicTicket carries complaint decisions from orders (#27).
 	TopicTicket = "order.ticket"
+	// TopicTip carries tips added after delivery (#28).
+	TopicTip = "order.tip"
 	// TopicChat tells the realtime gateway a chat message is waiting.
 	TopicChat = "notify.chat"
 )
@@ -114,6 +116,14 @@ const (
 	staleOffer     = 2 * time.Minute
 )
 
+type tipEvent struct {
+	OrderID     uuid.UUID `json:"order_id"`
+	Code        string    `json:"code"`
+	RiderID     uuid.UUID `json:"rider_id"`
+	AmountPaise int64     `json:"amount_paise"`
+	At          time.Time `json:"at"`
+}
+
 type ticketEvent struct {
 	Action      string    `json:"action"`
 	TicketID    uuid.UUID `json:"ticket_id"`
@@ -178,6 +188,21 @@ func (s *Service) HandleMessage(ctx context.Context, topic string, value []byte)
 			return nil
 		}
 		return s.onTicket(ctx, e)
+	case TopicTip:
+		var e tipEvent
+		if err := json.Unmarshal(value, &e); err != nil || e.OrderID == uuid.Nil || e.RiderID == uuid.Nil {
+			s.log.Warn("notify: bad tip event", "err", err)
+			return nil
+		}
+		if !e.At.IsZero() && s.now().Sub(e.At) > staleOrderNews {
+			return nil
+		}
+		_, err := s.send(ctx, outgoing{user: e.RiderID, app: "rider", channel: "push", kind: "order", template: "tip.received",
+			vars: func(string) map[string]string {
+				return map[string]string{"code": e.Code, "amount": rupees(e.AmountPaise)}
+			},
+			data: map[string]string{"type": "tip", "order_id": e.OrderID.String()}, dedupe: "tip:" + e.OrderID.String(), orderID: &e.OrderID})
+		return err
 	case TopicOffersChanged:
 		var e offerEvent
 		if err := json.Unmarshal(value, &e); err != nil {

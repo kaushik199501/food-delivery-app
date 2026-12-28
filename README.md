@@ -193,6 +193,23 @@ curl -XPOST localhost:8083/v1/admin/tickets/<ticket_id>/dispute -H "Authorizatio
 curl localhost:8083/v1/admin/settings/support -H "Authorization: Bearer $ADMIN"
 ```
 
+### Ratings and tips (orders)
+
+```sh
+# Customer: rate a delivered order, then tip the rider from the wallet
+curl -XPUT localhost:8083/v1/orders/<order_id>/rating -H "Authorization: Bearer $CT" \
+  -d '{"food_stars":5,"delivery_stars":4,"food_tags":["tasty"],"review":"Lovely biryani"}'
+curl -XPOST localhost:8083/v1/orders/<order_id>/tip -H "Authorization: Bearer $CT" -d '{"amount_paise":3000,"method":"wallet"}'
+# Anyone: a restaurant's rating and reviews
+curl localhost:8083/v1/restaurants/<restaurant_id>/reviews
+# Restaurant: its ratings, and a public reply
+curl localhost:8083/v1/restaurants/<restaurant_id>/ratings -H "Authorization: Bearer $OWNER"
+curl -XPOST localhost:8083/v1/ratings/<order_id>/reply -H "Authorization: Bearer $OWNER" -d '{"text":"Thank you!"}'
+# Admin: reviews waiting for a check, publish or hide one
+curl "localhost:8083/v1/admin/reviews?view=pending" -H "Authorization: Bearer $ADMIN"
+curl -XPOST localhost:8083/v1/admin/reviews/<order_id>/moderate -H "Authorization: Bearer $ADMIN" -d '{"publish":false}'
+```
+
 ### Live updates (realtime)
 
 Apps keep one Socket.IO connection open instead of polling:

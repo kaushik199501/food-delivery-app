@@ -24,7 +24,16 @@ type Orders interface {
 	// It returns ErrNotWaiting when the order no longer waits (cancelled,
 	// switched to cash, or paid by another attempt).
 	MarkPaid(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, amountPaise int64) error
+	// TipPaid records an after-delivery tip as paid, inside tx. It returns
+	// ErrNotWaiting when the tip was already paid.
+	TipPaid(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, amountPaise int64, method string) error
 }
+
+// What an online payment is for.
+const (
+	ForOrder = "order"
+	ForTip   = "tip"
+)
 
 // ErrNotWaiting: the order isn't waiting for a payment any more.
 var ErrNotWaiting = errors.New("payments: order is not waiting for payment")
@@ -89,9 +98,10 @@ func (s *Service) checkReturn(raw string) error {
 	return nil
 }
 
-// Start opens a payment attempt for an order and returns the payment page.
-// Each call is a new attempt, so "try again" after a failure just works.
-func (s *Service) Start(ctx context.Context, orderID, customerID uuid.UUID, amountPaise int64, returnURL string) (Checkout, error) {
+// Start opens a payment attempt for an order (or a tip on it: purpose ForTip)
+// and returns the payment page. Each call is a new attempt, so "try again"
+// after a failure just works.
+func (s *Service) Start(ctx context.Context, purpose string, orderID, customerID uuid.UUID, amountPaise int64, returnURL string) (Checkout, error) {
 	if err := s.checkReturn(returnURL); err != nil {
 		return Checkout{}, err
 	}
@@ -101,6 +111,7 @@ func (s *Service) Start(ctx context.Context, orderID, customerID uuid.UUID, amou
 	}
 	if _, err := s.q.CreatePayment(ctx, paymentsdb.CreatePaymentParams{
 		OrderID: orderID, CustomerID: customerID, AmountPaise: amountPaise, Provider: s.provider.Name(), ProviderOrderID: co.ProviderOrderID,
+		Purpose: purpose,
 	}); err != nil {
 		return Checkout{}, err
 	}
@@ -153,13 +164,19 @@ func (s *Service) apply(ctx context.Context, ev GatewayPayment) error {
 		}); err != nil {
 			return err
 		}
-		err = s.orders.MarkPaid(ctx, tx, p.OrderID, p.AmountPaise)
+		kind := "order"
+		if p.Purpose == ForTip {
+			kind = "tip"
+			err = s.orders.TipPaid(ctx, tx, p.OrderID, p.AmountPaise, "online")
+		} else {
+			err = s.orders.MarkPaid(ctx, tx, p.OrderID, p.AmountPaise)
+		}
 		if !errors.Is(err, ErrNotWaiting) {
 			return err
 		}
-		s.log.Warn("payments: money arrived for an order that no longer waits; refunding", "order", p.OrderID, "payment", ev.ProviderPaymentID)
+		s.log.Warn("payments: money arrived for something no longer waiting; refunding", "order", p.OrderID, "for", p.Purpose, "payment", ev.ProviderPaymentID)
 		_, err = q.CreateRefund(ctx, paymentsdb.CreateRefundParams{
-			OrderID: p.OrderID, Kind: "order", PaymentID: uuid.NullUUID{UUID: p.ID, Valid: true}, CustomerID: p.CustomerID,
+			OrderID: p.OrderID, Kind: kind, PaymentID: uuid.NullUUID{UUID: p.ID, Valid: true}, CustomerID: p.CustomerID,
 			AmountPaise: p.AmountPaise, Destination: ToSource, Status: "pending", Reason: "paid after the order was closed",
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -226,6 +243,12 @@ func moveWallet(ctx context.Context, q *paymentsdb.Queries, customerID uuid.UUID
 // transaction.
 func (s *Service) PayFromWallet(ctx context.Context, tx pgx.Tx, customerID, orderID uuid.UUID, amountPaise int64, code string) error {
 	_, err := moveWallet(ctx, s.q.WithTx(tx), customerID, -amountPaise, "order_payment", orderID, "Order "+code)
+	return err
+}
+
+// TipFromWallet takes an after-delivery tip from the wallet, inside tx.
+func (s *Service) TipFromWallet(ctx context.Context, tx pgx.Tx, customerID, orderID uuid.UUID, amountPaise int64, code string) error {
+	_, err := moveWallet(ctx, s.q.WithTx(tx), customerID, -amountPaise, "tip", orderID, "Tip for order "+code)
 	return err
 }
 

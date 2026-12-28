@@ -47,6 +47,14 @@ export default function Earnings() {
     },
   });
 
+  // Their rating from customers and tips added after delivery (#28).
+  const rating = useQuery({
+    queryKey: ["rider-rating"],
+    queryFn: async () => (await api.orders.GET("/v1/rider/rating")).data ?? null,
+    staleTime: 5 * 60_000,
+  });
+  const r = rating.data;
+
   const b = balance.data;
   return (
     <Screen>
@@ -74,6 +82,27 @@ export default function Earnings() {
                 <T style={styles.amount}>{b ? money(Math.abs(b.net_paise)) : "…"}</T>
               </View>
             </Card>
+            {r ? (
+              <Card>
+                <View style={styles.line}>
+                  <T>{t("rider.rating.title")}</T>
+                  <T style={styles.amount}>
+                    {r.rating_count >= r.show_rating_min ? `${r.rating.toFixed(1)} ★` : t("rider.rating.new")}
+                  </T>
+                </View>
+                <T variant="muted">
+                  {r.rating_count >= r.show_rating_min
+                    ? t("rider.rating.from", { count: r.rating_count })
+                    : t("rider.rating.needMore", { count: r.show_rating_min - r.rating_count })}
+                </T>
+                {r.tips_count_30d > 0 ? (
+                  <View style={styles.line}>
+                    <T>{t("rider.rating.tips", { count: r.tips_count_30d })}</T>
+                    <T style={styles.amount}>{money(r.tips_paise_30d)}</T>
+                  </View>
+                ) : null}
+              </Card>
+            ) : null}
             {w ? (
               <Card>
                 <View style={styles.line}>
