@@ -67,6 +67,13 @@ Only accounts with the admin role get in.
   paid under section 9(5), GST on our fees and on commission, TDS withheld, and CSV downloads of sales
   and payouts for the accountant. **Company and tax settings**: name, address, GSTIN, PAN, state
   code, invoice prefix, SAC, TDS/TCS rates, automatic run and send.
+- **Support desk** (#27): complaints that need a person (bigger claims, food quality, orders that
+  didn't arrive, customers over their monthly refund limit) and restaurants disputing a charge.
+  Open one to see the dishes, the customer's photos and note, their refunds this month and why it
+  needs a person; refund any amount up to what's left of the order (0 turns it down), say whose
+  fault it was (the restaurant's share comes off its next payout) and write the note the customer
+  sees. For a dispute, **Give the charge back** or **Keep the charge**. Rules are in **Settings →
+  Complaints**.
 - **Messages**: **Support chats** from customers and riders (open ones first, "waiting" when they
   wrote last; refreshes every 10 s). Reply, then **Mark done**; anyone writing again reopens it.
   **Send an offer**: name, channel (app notification, SMS, WhatsApp, email), text in English and

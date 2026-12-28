@@ -22,7 +22,7 @@ async function must<T>(p: Promise<Res<T>>): Promise<T> {
  *   orders       list/show            orders service
  *   restaurants  list/show            catalog (show = public page with menu)
  *   users        list, update status  identity (riders = users filtered by role)
- *   settings     show/update          "pricing" and "safeguards" (orders), "dispatch" and "rider_rules" (dispatch)
+ *   settings     show/update          "pricing", "safeguards" and "support" (orders), "dispatch" and "rider_rules" (dispatch)
  */
 export function makeDataProvider(api: Api): DataProvider {
   return {
@@ -60,6 +60,7 @@ export function makeDataProvider(api: Api): DataProvider {
         case "settings":
           if (sid === "pricing") return { data: { id: sid, ...(await must(api.orders.GET("/v1/admin/settings/pricing", { cache: "no-store" }))) } as never };
           if (sid === "safeguards") return { data: { id: sid, ...(await must(api.orders.GET("/v1/admin/settings/safeguards", { cache: "no-store" }))) } as never };
+          if (sid === "support") return { data: { id: sid, ...(await must(api.orders.GET("/v1/admin/settings/support", { cache: "no-store" }))) } as never };
           if (sid === "dispatch") return { data: { id: sid, ...(await must(api.dispatch.GET("/v1/dispatch/admin/settings", { cache: "no-store" }))) } as never };
           if (sid === "rider_rules") return { data: { id: sid, ...(await must(api.dispatch.GET("/v1/dispatch/admin/rider-rules", { cache: "no-store" }))) } as never };
       }
@@ -84,6 +85,7 @@ export function makeDataProvider(api: Api): DataProvider {
           void _ignored;
           if (sid === "pricing") return { data: { id: sid, ...(await must(api.orders.PUT("/v1/admin/settings/pricing", { body: body as never }))) } as never };
           if (sid === "safeguards") return { data: { id: sid, ...(await must(api.orders.PUT("/v1/admin/settings/safeguards", { body: body as never }))) } as never };
+          if (sid === "support") return { data: { id: sid, ...(await must(api.orders.PUT("/v1/admin/settings/support", { body: body as never }))) } as never };
           if (sid === "dispatch") return { data: { id: sid, ...(await must(api.dispatch.PUT("/v1/dispatch/admin/settings", { body: body as never }))) } as never };
           if (sid === "rider_rules") return { data: { id: sid, ...(await must(api.dispatch.PUT("/v1/dispatch/admin/rider-rules", { body: body as never }))) } as never };
         }

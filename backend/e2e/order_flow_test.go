@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"os/exec"
@@ -381,6 +382,54 @@ func TestOrderEndToEnd(t *testing.T) {
 	}
 	step("customer's support message is waiting in the admin inbox")
 
+	// ---- A missing dish: refunded by the rules, or decided at the desk (#27) ----
+	var mineNow orderView
+	call(t, "GET", ordersURL+"/v1/orders/"+order.ID, customer, nil, &mineNow)
+	line := mineNow.Items[len(mineNow.Items)-1]
+	var ticket struct {
+		ID                    string `json:"id"`
+		Status                string `json:"status"`
+		RefundPaise           int64  `json:"refund_paise"`
+		RestaurantChargePaise int64  `json:"restaurant_charge_paise"`
+		ClaimedPaise          int64  `json:"claimed_paise"`
+	}
+	postTicket(t, ordersURL+"/v1/orders/"+order.ID+"/tickets", customer,
+		map[string]any{"issue": "missing_items", "items": []map[string]any{{"line_no": line.LineNo, "quantity": 1}}, "note": "e2e: not in the bag"}, &ticket)
+	if ticket.Status == "open" {
+		call(t, "POST", ordersURL+"/v1/admin/tickets/"+ticket.ID+"/decide", admin,
+			map[string]any{"refund_paise": ticket.ClaimedPaise, "fault": "restaurant", "note": "Sorry, refunded."}, &ticket)
+	}
+	if ticket.Status != "resolved" || ticket.RefundPaise != ticket.ClaimedPaise || ticket.RestaurantChargePaise <= 0 {
+		t.Fatalf("complaint: %+v", ticket)
+	}
+	var complaints struct {
+		Tickets []struct {
+			ID string `json:"id"`
+		} `json:"tickets"`
+		AwaitingAnswer int `json:"awaiting_answer"`
+	}
+	call(t, "GET", ordersURL+"/v1/restaurants/"+restaurantID.String()+"/tickets", owner, nil, &complaints)
+	if len(complaints.Tickets) == 0 || complaints.Tickets[0].ID != ticket.ID || complaints.AwaitingAnswer < 1 {
+		t.Fatalf("restaurant complaints: %+v", complaints)
+	}
+	call(t, "POST", ordersURL+"/v1/tickets/"+ticket.ID+"/respond", owner, map[string]any{"accept": true}, nil)
+	waitFor(t, 20*time.Second, "ledger to book the complaint refund", func() bool {
+		var entries struct {
+			Lines []struct {
+				AccountCode string `json:"account_code"`
+			} `json:"lines"`
+		}
+		call(t, "GET", ledgerURL+"/v1/ledger/orders/"+order.ID, admin, nil, &entries)
+		for _, l := range entries.Lines {
+			if l.AccountCode == "platform:complaint_recoveries" {
+				return true
+			}
+		}
+		return false
+	})
+	step("missing dish refunded ₹%.2f to the wallet; restaurant accepted a ₹%.2f charge; ledger booked both",
+		float64(ticket.RefundPaise)/100, float64(ticket.RestaurantChargePaise)/100)
+
 	// Leave the rider offline so the demo riders get the next offers.
 	call(t, "POST", dispatchURL+"/v1/dispatch/rider/offline", rider, nil, nil)
 }
@@ -397,7 +446,33 @@ type orderView struct {
 	Items []struct {
 		Name    string `json:"name"`
 		Options string `json:"options"`
+		LineNo  int    `json:"line_no"`
 	} `json:"items"`
+}
+
+// postTicket sends a complaint the way the app does: multipart, the JSON in field "ticket".
+func postTicket(t *testing.T, url, token string, ticket, out any) {
+	t.Helper()
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	b, _ := json.Marshal(ticket)
+	_ = w.WriteField("ticket", string(b))
+	_ = w.Close()
+	req, _ := http.NewRequest("POST", url, &buf)
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode >= 300 {
+		t.Fatalf("POST %s: %d %s", url, res.StatusCode, body)
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func hasPrefix(set map[string]bool, prefix string) bool {

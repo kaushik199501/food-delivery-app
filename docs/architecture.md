@@ -346,6 +346,29 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   stub until a telephony provider is chosen; the apps dial `number,,PIN#`. With no number set, calls
   answer `calls_off` and the apps suggest chat (never a made-up number: it could be someone's).
 
+### Support and disputes (#27)
+
+- **Complaints** live in `orders.tickets`, at most one per order (`UNIQUE(order_id)`). The help
+  screen asks `GET /v1/orders/{id}/help` what can be reported now: food problems (missing, wrong,
+  spilled, quality, didn't arrive) for `complain_hours` after delivery; payment questions and
+  "something else" at any time. Customers name dishes by `line_no` and quantity, add up to three
+  photos (re-encoded to JPEG at 1600 px, which drops location data; stored in the private blob
+  store under `tickets/<order>/`), and pick wallet or original payment.
+- **Automatic refunds**: missing, wrong and spilled items are refunded at once when
+  `auto_refund` is on, the claim is at most `auto_refund_max_paise`, and the customer is within the
+  monthly refund limits (`RefundUse`, shared with cancellations). The claim is the dishes' price
+  less their share of any discount. Anything else (quality, didn't arrive, bigger claims, over the
+  limit) waits in the admin **Support desk** with the reason; customers are promised a reply within
+  `reply_hours`.
+- **Money**: refunds go through `payments.Refund` with kind `support` (one per order, beside the
+  cancellation refund), to the wallet (`support_refund`) or the original payment. An agent can
+  refund at most what is left after any cancellation refund. When the restaurant is at fault it is
+  charged `restaurant_charge_pct` of the refunded food; it can accept or dispute in its
+  **Complaints** tab, and support upholds or waives. Orders writes `order.ticket` events (resolved,
+  charge_waived) through its outbox; the ledger books them (`support_refund`, `complaint_charge`,
+  `complaint_waived`, the last two as payout adjustments) and notify tells the customer.
+- **Settings**: orders settings row `support` (admin **Settings → Complaints**).
+
 ### Running it all (#14)
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`
