@@ -45,7 +45,12 @@ Groceries come after food.
    4-digit code on your screen.
 
 Once a rider is assigned, tap **Chat** or **Call** to reach them. Your numbers stay hidden from each
-other. For anything else, **Chat with support** is under **Your orders**.
+other. 
+**If something was wrong with the food,** open the order and tap **Get help with this order**. Say
+what happened, pick the dishes, and add a photo if it asks. Small refunds are instant. For the
+rest, a person replies, and the answer appears on the same screen.
+
+For anything else, **Chat with support** is under **Your orders**.
 
 You get updates about your orders. Offers are off until you switch them on under
 **Notifications**, and you can stop them there at any time.
@@ -77,6 +82,9 @@ Bengali or Hindi.
 - **Opening times:** set them under **Hours**. Customers can't order outside them.
 - **The kitchen is rushed:** set **Kitchen speed** to busy, so customers see a longer time.
 - **Stop all new orders:** switch off **Taking orders** at the top.
+
+**Complaints** shows what customers reported and what comes off your next payout. For each one that
+needs your answer, tap **Accept**, or **Dispute** with your reason and the support team decides.
 
 Owners can see their weekly payout under **Payouts**, with the commission invoice and the list
 of orders behind it.
@@ -124,11 +132,13 @@ Log in like a restaurant does, with an admin account.
 - **Home banners** and **Coupons:** choose what customers see first, and create offers paid for
   by you or by a restaurant.
 - **Payments:** see every payment and refund, and a daily check against the payment gateway.
+- **Support desk:** decide the complaints that need a person, and refund all, part or none of the
+  order. Settle restaurants' disputes with **Give the charge back** or **Keep the charge**.
 - **Messages:** answer support chats from customers and riders, and tap **Mark done** when
   finished. Send an offer to the people who switched offers on, and see every message in the log.
 - **Finance:** restaurant payouts are made every Monday at 6 am for the week before. Check them,
   send them, and download invoices and tax reports for your accountant.
-- **Settings:** change fees, delivery distance and rider pay, and switch on a surge fee.
+- **Settings:** change fees, delivery distance, rider pay and complaint rules, and switch on a surge fee.
   Changes apply within 30 seconds.
 
 Accounts for admins, riders and extra restaurant staff are created with a command. See
