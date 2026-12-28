@@ -3,7 +3,7 @@ import { formatMoney, type MessageKey } from "@fd/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
 
 import { BillDetails } from "@/components/BillDetails";
 import { VegMark } from "@/components/food";
@@ -13,6 +13,7 @@ import { errorKey } from "@/lib/errors";
 import { useI18n } from "@/lib/i18n";
 import { useCart } from "@/lib/cart";
 import { clockTime } from "@/lib/delays";
+import { maskedCallUrl } from "@/lib/messages";
 import { payOnline, timeLeft } from "@/lib/payments";
 import { reorderLines } from "@/lib/reorder";
 import { type RiderPing, useOrderLive } from "@/lib/realtime";
@@ -88,6 +89,18 @@ export default function OrderScreen() {
     enabled: !!order.data && tracking(order.data.status),
     refetchInterval: live.connected ? 60_000 : 10_000,
   });
+  // Masked call: our number plus a PIN, so neither side sees the other's number.
+  const call = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.notify.POST("/v1/notify/calls", { body: { order_id: id } });
+      if (error) throw new Error(error.error.code);
+      return data;
+    },
+    onSuccess: (c) => {
+      Linking.openURL(maskedCallUrl(c.number, c.pin)).catch(() => {});
+    },
+  });
+
   const fromApi = rider.data && rider.data.lat !== undefined && rider.data.lng !== undefined ? { lat: rider.data.lat, lng: rider.data.lng } : null;
   const riderAt = ping ?? fromApi;
 
@@ -271,6 +284,26 @@ export default function OrderScreen() {
           </View>
         ) : null}
 
+        {o.rider_id && isOpen(o.status) ? (
+          <View style={styles.box}>
+            <T style={semibold}>{t("order.riderContact")}</T>
+            <View style={styles.contact}>
+              <View style={styles.flex}>
+                <Button
+                  title={t("order.chatRider")}
+                  onPress={() => router.push({ pathname: "/chat", params: { thread: `order:${o.id}` } })}
+                />
+              </View>
+              <View style={styles.flex}>
+                <Button title={t("order.callRider")} loading={call.isPending} onPress={() => call.mutate()} />
+              </View>
+            </View>
+            {call.data ? <T variant="muted">{t("order.callPin", { number: call.data.number, pin: call.data.pin })}</T> : null}
+            {call.isError ? <T variant="error">{t("order.callFailed")}</T> : null}
+            <T variant="muted">{t("order.numbersHidden")}</T>
+          </View>
+        ) : null}
+
         {tracking(o.status) ? <RiderTracker order={o} rider={riderAt} searching={rider.data?.searching ?? !o.rider_id} /> : null}
 
         {isOpen(o.status) || o.status === "delivered" ? (
@@ -363,6 +396,7 @@ const styles = StyleSheet.create({
   muted: { color: colors.textMuted },
   line: { flexDirection: "row", alignItems: "center", gap: space.sm },
   divider: { height: 1, backgroundColor: colors.border },
+  contact: { flexDirection: "row", gap: space.sm },
   footer: { alignItems: "center", paddingBottom: space.sm, gap: space.xs },
   centerText: { textAlign: "center" },
 });

@@ -15,10 +15,12 @@ const (
 	TopicOrderStatusChanged = "order.status_changed"
 	TopicOffersChanged      = "dispatch.offers_changed"
 	TopicRiderLocation      = "dispatch.rider_location"
+	// From the notification service (#26): a chat message is waiting.
+	TopicChat = "notify.chat"
 )
 
 // Topics is every topic the gateway consumes.
-var Topics = []string{TopicOrderPlaced, TopicOrderStatusChanged, TopicOffersChanged, TopicRiderLocation}
+var Topics = []string{TopicOrderPlaced, TopicOrderStatusChanged, TopicOffersChanged, TopicRiderLocation, TopicChat}
 
 type orderEvent struct {
 	OrderID      uuid.UUID  `json:"order_id"`
@@ -42,6 +44,13 @@ type locationEvent struct {
 	Lat     float64   `json:"lat"`
 	Lng     float64   `json:"lng"`
 	At      time.Time `json:"at"`
+}
+
+type chatEvent struct {
+	Thread  string      `json:"thread"`
+	ID      int64       `json:"id"`
+	To      []uuid.UUID `json:"to"`
+	Support bool        `json:"support"`
 }
 
 // Forward pushes one Kafka message to the sockets that care. Unknown topics
@@ -75,6 +84,23 @@ func (g *Gateway) Forward(topic string, value []byte) error {
 		}
 		// Volatile: a missed position is replaced by the next one.
 		return g.io.Volatile().To(RoomOrder(e.OrderID)).Emit("rider:location", map[string]any{"order_id": e.OrderID.String(), "lat": e.Lat, "lng": e.Lng, "at": stamp(e.At)})
+	case TopicChat:
+		var e chatEvent
+		if err := json.Unmarshal(value, &e); err != nil {
+			return fmt.Errorf("realtime: %s: %w", topic, err)
+		}
+		rooms := make([]socket.Room, 0, len(e.To)+1)
+		for _, u := range e.To {
+			rooms = append(rooms, RoomUser(u))
+		}
+		if e.Support {
+			rooms = append(rooms, RoomAdmin)
+		}
+		if len(rooms) == 0 {
+			return nil
+		}
+		// Only a hint: the app fetches the new messages itself.
+		return g.io.To(rooms...).Emit("chat:message", map[string]any{"thread": e.Thread, "id": e.ID})
 	}
 	return nil
 }

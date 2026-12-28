@@ -34,6 +34,12 @@ export default function Help() {
           {t("rider.help.title")}
         </T>
 
+        <Card accent>
+          <T variant="title">{t("help.chatTitle")}</T>
+          <T variant="muted">{t("help.chatHint")}</T>
+          <Button title={t("help.open")} onPress={() => router.push({ pathname: "/chat", params: { thread: "support:me" } })} />
+        </Card>
+
         <Card>
           <T variant="title">{t("rider.help.insuranceTitle")}</T>
           {h && h.accident_cover_paise > 0 ? <T>{t("rider.help.accident", { amount: money(h.accident_cover_paise) })}</T> : null}

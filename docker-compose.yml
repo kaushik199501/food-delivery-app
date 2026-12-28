@@ -166,6 +166,16 @@ services:
       catalog: { condition: service_healthy }
     healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8086/readyz"] }
 
+  # Push, text messages (simulated until providers are chosen), offers, chat and masked calls.
+  notify:
+    <<: *backend
+    command: ["notify"]
+    ports: ["8087:8087"]
+    depends_on:
+      kafka: { condition: service_healthy }
+      identity: { condition: service_healthy }
+    healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8087/readyz"] }
+
   restaurant-web:
     <<: *web
     build: { context: ., dockerfile: docker/web.Dockerfile, args: { APP: restaurant } }

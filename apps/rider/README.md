@@ -38,7 +38,10 @@ Background location needs a development build (Expo Go can't run it):
    says whether to bring the food back to the restaurant or not.
 10. **SOS**: hold the red SOS button for one second. Our team sees where you are and calls you.
    **Help** has the insurance cover, e-Shram and emergency numbers.
-11. **No signal?** "Delivered" and call taps are saved on the phone and sent when you're back online.
+11. **Messages and calls**: on the way to the customer, **Chat with customer** and **Call customer**
+   (our shared number plus a PIN, so neither of you sees the other's number). New delivery requests
+   and customer messages also arrive as phone notifications. **Help → Chat with support** reaches our team.
+12. **No signal?** "Delivered" and call taps are saved on the phone and sent when you're back online.
 
 ## Code
 

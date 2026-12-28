@@ -67,6 +67,12 @@ Only accounts with the admin role get in.
   paid under section 9(5), GST on our fees and on commission, TDS withheld, and CSV downloads of sales
   and payouts for the accountant. **Company and tax settings**: name, address, GSTIN, PAN, state
   code, invoice prefix, SAC, TDS/TCS rates, automatic run and send.
+- **Messages**: **Support chats** from customers and riders (open ones first, "waiting" when they
+  wrote last; refreshes every 10 s). Reply, then **Mark done**; anyone writing again reopens it.
+  **Send an offer**: name, channel (app notification, SMS, WhatsApp, email), text in English and
+  optionally Bengali and Hindi, and how many people have that channel switched on. Offers go only to
+  them, each with an unsubscribe link. **Message log**: everything sent, simulated (no provider yet)
+  or skipped (switched off), newest first, filtered by user id.
 - **Payments**: every online payment attempt (paid, started, failed), every refund (to wallet or
   the original payment; waiting, sent, or failed after 10 tries), and the nightly **Daily check**
   against the gateway with each mismatch explained. Any day can be checked again on demand.

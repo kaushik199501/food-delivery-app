@@ -20,6 +20,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/dispatch"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/identity"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/ledger"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/notify"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/orders"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/payments"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
@@ -110,4 +111,11 @@ func TestLedgerSpecMatchesRoutes(t *testing.T) {
 	signer, _ := auth.NewSigner(base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	ledger.NewHandler(nil, signer.Verifier(), discard).Routes(r)
 	assertSame(t, specRoutes(t, "ledger.yaml"), routerRoutes(t, r))
+}
+
+func TestNotifySpecMatchesRoutes(t *testing.T) {
+	r := chi.NewRouter()
+	signer, _ := auth.NewSigner(base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	notify.NewHandler(nil, signer.Verifier(), discard).Routes(r)
+	assertSame(t, specRoutes(t, "notify.yaml"), routerRoutes(t, r))
 }

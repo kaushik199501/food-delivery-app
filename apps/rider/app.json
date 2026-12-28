@@ -45,6 +45,12 @@
           "cameraPermission": "We use the camera only when you photograph a customer's door after they couldn't be reached.",
           "photosPermission": false
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "default"
+        }
       ]
     ],
     "experiments": {

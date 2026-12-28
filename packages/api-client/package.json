@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "generate": "openapi-typescript ../../backend/api/catalog.yaml -o src/gen/catalog.ts && openapi-typescript ../../backend/api/identity.yaml -o src/gen/identity.ts && openapi-typescript ../../backend/api/orders.yaml -o src/gen/orders.ts && openapi-typescript ../../backend/api/dispatch.yaml -o src/gen/dispatch.ts && openapi-typescript ../../backend/api/ledger.yaml -o src/gen/ledger.ts",
+    "generate": "openapi-typescript ../../backend/api/catalog.yaml -o src/gen/catalog.ts && openapi-typescript ../../backend/api/identity.yaml -o src/gen/identity.ts && openapi-typescript ../../backend/api/orders.yaml -o src/gen/orders.ts && openapi-typescript ../../backend/api/dispatch.yaml -o src/gen/dispatch.ts && openapi-typescript ../../backend/api/ledger.yaml -o src/gen/ledger.ts && openapi-typescript ../../backend/api/notify.yaml -o src/gen/notify.ts",
     "typecheck": "tsc -p .",
     "lint": "eslint .",
     "test": "vitest run"

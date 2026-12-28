@@ -6,6 +6,7 @@ export const config = {
   dispatchUrl: process.env.EXPO_PUBLIC_DISPATCH_URL ?? "http://10.0.2.2:8084",
   realtimeUrl: process.env.EXPO_PUBLIC_REALTIME_URL ?? "http://10.0.2.2:8085",
   ledgerUrl: process.env.EXPO_PUBLIC_LEDGER_URL ?? "http://10.0.2.2:8086",
+  notifyUrl: process.env.EXPO_PUBLIC_NOTIFY_URL ?? "http://10.0.2.2:8087",
   /** The operations team's phone, shown on the SOS screen. Empty hides the button. */
   supportPhone: process.env.EXPO_PUBLIC_SUPPORT_PHONE ?? "",
   /**

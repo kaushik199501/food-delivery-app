@@ -26,6 +26,12 @@
         {
           "locationWhenInUsePermission": "We use your location to show restaurants that deliver to you."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "default"
+        }
       ]
     ],
     "experiments": {

@@ -9,6 +9,7 @@ import { config } from "@/lib/config";
 import { errorKey } from "@/lib/errors";
 import { useI18n } from "@/lib/i18n";
 import { useOutbox } from "@/lib/outbox";
+import { maskedCallUrl } from "@/lib/messages";
 import { isNetworkError } from "@/lib/queue";
 import { api } from "@/lib/session";
 import { space } from "@/lib/theme";
@@ -60,7 +61,14 @@ export function DoorWait({ orderId, code, onClosed }: { orderId: string; code: s
 
   const call = useMutation({
     mutationFn: async () => {
-      if (config.maskedCallNumber) void Linking.openURL(`tel:${config.maskedCallNumber}`);
+      // Ring the customer through the masked line (our number plus a PIN).
+      api.notify
+        .POST("/v1/notify/calls", { body: { order_id: orderId } })
+        .then(({ data }) => {
+          if (data) return Linking.openURL(maskedCallUrl(data.number, data.pin));
+          if (config.maskedCallNumber) return Linking.openURL(`tel:${config.maskedCallNumber}`);
+        })
+        .catch(() => undefined);
       try {
         const { data, error: body } = await api.dispatch.POST("/v1/dispatch/rider/trips/{orderID}/unreachable/call", { params: { path: { orderID: orderId } } });
         if (body || !data) throw Object.assign(new Error("call"), { body });
@@ -138,7 +146,6 @@ export function DoorWait({ orderId, code, onClosed }: { orderId: string; code: s
       <T>{waitLeft > 0 ? t("rider.door.waiting", { time: mmss(waitLeft) }) : t("rider.door.waitDone")}</T>
       <T>{callsLeft > 0 ? t("rider.door.callsLeft", { done: u.calls, needed: u.calls_needed }) : t("rider.door.callsDone")}</T>
       <Button kind="outline" title={t("rider.door.call")} loading={call.isPending} onPress={() => call.mutate()} />
-      {!config.maskedCallNumber ? <T variant="muted">{t("rider.door.callNote")}</T> : null}
       <Notice tone="info">
         <T>{u.outcome === "return" ? t("rider.door.thenReturn") : t("rider.door.thenDiscard")}</T>
       </Notice>

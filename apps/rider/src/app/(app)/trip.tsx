@@ -11,6 +11,7 @@ import { Button, Card, Notice, Screen, T } from "@/components/ui";
 import { errorKey } from "@/lib/errors";
 import { useI18n } from "@/lib/i18n";
 import { useOutbox } from "@/lib/outbox";
+import { maskedCallUrl } from "@/lib/messages";
 import { isNetworkError } from "@/lib/queue";
 import { api } from "@/lib/session";
 import { colors, radius, space, touch } from "@/lib/theme";
@@ -44,6 +45,16 @@ export default function TripScreen() {
     },
     // The restaurant marks food ready and hands it over on its side: keep in step.
     refetchInterval: 10_000,
+  });
+
+  // Masked call: our number plus a PIN, so neither side sees the other's number.
+  const call = useMutation({
+    mutationFn: async (orderId: string) => {
+      const { data, error: e } = await api.notify.POST("/v1/notify/calls", { body: { order_id: orderId } });
+      if (e || !data) throw new Error("call");
+      return data;
+    },
+    onSuccess: (c) => void Linking.openURL(maskedCallUrl(c.number, c.pin)).catch(() => undefined),
   });
 
   const deliver = useMutation({
@@ -172,6 +183,18 @@ export default function TripScreen() {
                 />
               ) : null}
             </Card>
+            <Card>
+              <View style={styles.contact}>
+                <View style={styles.flex}>
+                  <Button kind="outline" title={t("rider.trip.chat")} onPress={() => router.push({ pathname: "/chat", params: { thread: `order:${o.id}` } })} />
+                </View>
+                <View style={styles.flex}>
+                  <Button kind="outline" title={t("rider.trip.call")} loading={call.isPending} onPress={() => call.mutate(o.id)} />
+                </View>
+              </View>
+              {call.data ? <T variant="muted">{t("order.callPin", { number: call.data.number, pin: call.data.pin })}</T> : null}
+              {call.isError ? <T variant="error">{t("order.callFailed")}</T> : null}
+            </Card>
             {cash > 0 ? (
               <View style={styles.cash}>
                 <T style={styles.cashText}>{t("rider.trip.collectCash", { amount: money(cash) })}</T>
@@ -214,6 +237,8 @@ export default function TripScreen() {
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  contact: { flexDirection: "row", gap: space.sm },
   body: { gap: space.md, paddingBottom: space.xl },
   center: { flex: 1, justifyContent: "center", gap: space.md },
   steps: { flexDirection: "row", alignItems: "center", gap: space.xs },

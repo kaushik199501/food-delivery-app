@@ -5,14 +5,16 @@ import type { components as IdentityComponents, paths as IdentityPaths } from ".
 import type { components as OrdersComponents, paths as OrdersPaths } from "./gen/orders";
 import type { components as DispatchComponents, paths as DispatchPaths } from "./gen/dispatch";
 import type { components as LedgerComponents, paths as LedgerPaths } from "./gen/ledger";
+import type { components as NotifyComponents, paths as NotifyPaths } from "./gen/notify";
 
-export type { CatalogPaths, DispatchPaths, IdentityPaths, LedgerPaths, OrdersPaths };
+export type { CatalogPaths, DispatchPaths, IdentityPaths, LedgerPaths, NotifyPaths, OrdersPaths };
 
 type CatalogSchemas = CatalogComponents["schemas"];
 type IdentitySchemas = IdentityComponents["schemas"];
 type OrdersSchemas = OrdersComponents["schemas"];
 type DispatchSchemas = DispatchComponents["schemas"];
 type LedgerSchemas = LedgerComponents["schemas"];
+type NotifySchemas = NotifyComponents["schemas"];
 
 export type RestaurantSummary = CatalogSchemas["RestaurantSummary"];
 export type Restaurant = CatalogSchemas["Restaurant"];
@@ -70,6 +72,18 @@ export type RestaurantPayouts = LedgerSchemas["RestaurantPayouts"];
 export type PayoutRun = LedgerSchemas["PayoutRun"];
 export type FinanceSummary = LedgerSchemas["FinanceSummary"];
 export type FinanceSettings = LedgerSchemas["FinanceSettings"];
+export type PushDevice = NotifySchemas["Device"];
+export type NotifyPreferences = NotifySchemas["Preferences"];
+export type NotifyPreferencesInput = NotifySchemas["PreferencesInput"];
+export type MaskedCall = NotifySchemas["MaskedCall"];
+export type ChatMessage = NotifySchemas["ChatMessage"];
+export type ChatThread = NotifySchemas["ChatThread"];
+export type InboxThread = NotifySchemas["InboxThread"];
+export type Campaign = NotifySchemas["Campaign"];
+export type CampaignInput = NotifySchemas["CampaignInput"];
+export type CampaignText = NotifySchemas["CampaignText"];
+export type MessageChannel = NotifySchemas["Channel"];
+export type MessageLogEntry = NotifySchemas["LogEntry"];
 export type PricingSettings = OrdersSchemas["PricingSettings"];
 export type Wallet = OrdersSchemas["Wallet"];
 export type WalletTxn = OrdersSchemas["WalletTxn"];
@@ -124,6 +138,7 @@ export interface ApiConfig {
   ordersUrl: string;
   dispatchUrl: string;
   ledgerUrl: string;
+  notifyUrl: string;
   tokens: TokenStore;
   /**
    * Replaces the built-in refresh. Web apps keep the refresh token in an
@@ -205,6 +220,7 @@ export function createApi(config: ApiConfig) {
     orders: createClient<OrdersPaths>({ baseUrl: config.ordersUrl, fetch: authFetch }),
     dispatch: createClient<DispatchPaths>({ baseUrl: config.dispatchUrl, fetch: authFetch }),
     ledger: createClient<LedgerPaths>({ baseUrl: config.ledgerUrl, fetch: authFetch }),
+    notify: createClient<NotifyPaths>({ baseUrl: config.notifyUrl, fetch: authFetch }),
   };
 }
 

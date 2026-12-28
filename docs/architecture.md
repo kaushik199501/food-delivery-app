@@ -10,6 +10,7 @@
 | dispatch   | `dispatch`: jobs, offers, trip payouts (live rider positions in Redis) | done (#10) |
 | ledger     | `ledger`: double-entry accounts, entries, postings in paise | done (#8) |
 | realtime   | none: Socket.IO gateway, rooms shared between instances through Redis | done (#7) |
+| notify     | `notify`: push devices, preferences and consent, message log, campaigns, chat, masked calls | done (#26) |
 
 Rules:
 
@@ -310,6 +311,39 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
 - **Reports**: month summary (GST by kind, TDS, paid), sales and payouts CSV for the accountant
   (formula-injection safe, at most 92 days). Finance settings are the ledger settings row
   `finance` (company name, GSTIN, PAN, state code, invoice prefix, SAC, rates, auto run/send).
+
+### Communication (#26)
+
+- **Notification service** (`cmd/notify`, :8087, schema `notify`). It reads `order.placed`,
+  `order.status_changed` and `dispatch.offers_changed` from Kafka and keeps a small projection of
+  each order (`notify.orders`: customer, rider, status, final time) for chat and call rules. Names,
+  phones and emails come from identity's internal `POST /internal/v1/users/contacts` (one call for
+  a whole page of people, never one per person).
+- **Push**: apps register their Expo push token at log in (`POST /v1/notify/devices`, with app and
+  language) and forget it at log out. `NOTIFY_PUSH=expo` + `EXPO_ACCESS_TOKEN` sends through Expo
+  (FCM/APNs behind it); tokens Expo reports as gone are deleted. Otherwise pushes are only logged
+  as `simulated`. Customers get accepted / picked up / delivered / cancelled / rejected (with the
+  refund) in their language; riders get new delivery requests. Customer-made cancels send nothing.
+- **Text messages**: SMS, WhatsApp and email go through a `Texter`; only the simulated one exists
+  until providers are chosen (the admin message log shows what would have gone). Bad news
+  (cancelled, rejected) goes by SMS too when the person has no working push device.
+- **Every message** is a row in `notify.messages` with a dedupe key, so replayed Kafka events never
+  notify twice. Order news older than two hours and offers older than two minutes (history read
+  by a new consumer, or a long outage) update the records but notify nobody. Templates live in Go (`notify/templates.go`, en/bn/hi; a test checks every
+  template exists in every language).
+- **Consent**: order updates are on by default; offers on every channel are off until the person
+  switches them on in the app (`consent_at` is recorded). Admin campaigns go only to people opted
+  in to that channel, in 500-row pages, and every non-push offer carries a signed one-tap
+  unsubscribe link (`GET /v1/notify/unsubscribe?u&c&s`, HMAC with `NOTIFY_UNSUBSCRIBE_SECRET`).
+- **Chat**: threads are `order:<id>` (customer and the assigned rider; support can read it) and
+  `support:<user id>` (a customer or rider and our team; apps say `support:me`). Order chats open
+  once a rider is assigned and close two hours after the order ends; phone numbers typed into
+  them are hidden. At most 20 messages a minute per person. Each message is published on Kafka
+  `notify.chat`; realtime sends `chat:message` to the people in it (and the admin room for
+  support), and the other side also gets a push.
+- **Masked calls**: `POST /v1/notify/calls` gives the customer or the assigned rider our shared
+  number (`NOTIFY_MASKED_NUMBER`) and a 4-digit PIN that routes the call (`notify.calls`). It is a
+  stub until a telephony provider is chosen; the apps dial `number,,PIN#`.
 
 ### Running it all (#14)
 

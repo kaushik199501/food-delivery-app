@@ -20,7 +20,7 @@ When it finishes:
 |---|---|
 | Restaurant dashboard | http://localhost:3000 |
 | Admin panel | http://localhost:3001 |
-| Backend services | http://localhost:8081 to 8086 |
+| Backend services | http://localhost:8081 to 8087 |
 
 Check it works without touching a phone: `make e2e` runs a full order (customer orders, restaurant
 accepts, rider is found, pickup and delivery codes, ledger balances) in about 2 seconds and prints each step.
@@ -155,17 +155,25 @@ the rider app on another. Admin on a second browser tab.
     reference like `UTR12345678`. On the dashboard (log in as the owner) open **Payouts**: the next
     payout so far, and last week's payout with its invoice and order list. **GST, TDS and exports**
     shows the month's tax figures and downloads CSVs for the accountant.
+19. **Messages.** While an order is on its way, tap **Chat** on the customer's order screen and
+    write "Ring 98300 12345, gate 2": the rider sees it with the number hidden and can answer from
+    the trip screen. **Call** dials our shared number with a PIN, so nobody sees a real number. In
+    the customer app open **Chat with support** (under Orders) and write; in admin **Messages** the
+    chat shows as waiting: reply and **Mark done**. In the customer app open **Notifications** and
+    switch on offers by SMS; in admin **Messages → Send an offer** the count goes up by one: send
+    one, then see it (with its unsubscribe link) in **Message log**. Without push keys and SMS
+    providers every message is "simulated": recorded in the log, not delivered.
 
 ## When something goes wrong
 
-- `make demo` says a port is in use: something else is on 3000, 3001, 5432, 6379, 9092 or 8081-8086.
+- `make demo` says a port is in use: something else is on 3000, 3001, 5432, 6379, 9092 or 8081-8087.
   Stop it (or `make demo-down` an earlier run) and try again.
 - No offer reaches the rider: the rider must be **online** and within the delivery radius of the
   restaurant. Check the rider's location.
 - A phone can't connect: the URLs in the app's `.env` must use the computer's Wi-Fi address, not
-  `localhost`, and the computer's firewall must allow ports 8081-8086.
+  `localhost`, and the computer's firewall must allow ports 8081-8087.
 - See what a service is doing: `docker compose logs -f orders` (or catalog, identity, dispatch,
-  realtime, ledger).
+  realtime, ledger, notify).
 - Start fresh: `docker compose --profile app down -v && make demo`.
 
 ## Legal checklist (checked for this demo)
@@ -175,5 +183,5 @@ the rider app on another. Admin on a second browser tab.
 | Age at signup | Date of birth is required; under-18s are refused by the server (identity `MinAge`). |
 | Self-hosted fonts | Web apps bundle Noto Sans with `@fontsource`; mobile apps bundle the font files. No request goes to Google Fonts. |
 | No session replay | No replay or heatmap tool anywhere; Sentry (when turned on) is errors only. |
-| Unsubscribe links | There are no marketing messages yet. They get an unsubscribe link when they're built (Phase 1 notifications). |
+| Unsubscribe links | Offers go only to people who switched that channel on (consent time recorded); every SMS, WhatsApp and email offer carries a signed one-tap unsubscribe link, and the app's Notifications screen turns any channel off. |
 | Two more rules | Not named yet. |

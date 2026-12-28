@@ -39,6 +39,7 @@ export const api = createApi({
   ordersUrl: config.ordersUrl,
   dispatchUrl: config.dispatchUrl,
   ledgerUrl: config.ledgerUrl,
+  notifyUrl: config.notifyUrl,
   tokens: {
     get: () => useSession.getState().tokens,
     set: (t) => useSession.getState().setTokens(t),

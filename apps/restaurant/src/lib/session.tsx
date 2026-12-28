@@ -27,6 +27,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         ordersUrl: config.ordersUrl,
         dispatchUrl: config.dispatchUrl,
         ledgerUrl: config.ledgerUrl,
+        notifyUrl: config.notifyUrl,
         tokens: session.store,
         refresh: session.refresh,
       }),

@@ -13,7 +13,8 @@ import { errorKey } from "@/lib/errors";
 import { useI18n } from "@/lib/i18n";
 import { useOutbox } from "@/lib/outbox";
 import { useRiderPushes } from "@/lib/realtime";
-import { api, logout, useSession } from "@/lib/session";
+import { signOut } from "@/lib/push";
+import { api, useSession } from "@/lib/session";
 import { colors, radius, space } from "@/lib/theme";
 import { goOffline, goOnline, LOCATION_TASK, wantsOnline, type GoOnlineResult } from "@/lib/tracking";
 import { secondsLeft } from "@/lib/trip";
@@ -314,7 +315,7 @@ export default function Home() {
         {!needsDocs ? <Button kind="link" title={t("rider.docs.mine")} onPress={() => router.push("/documents")} /> : null}
         <SOSButton />
 
-        <Button kind="link" title={t("auth.logout")} onPress={() => void logout()} />
+        <Button kind="link" title={t("auth.logout")} onPress={() => void signOut()} />
       </ScrollView>
     </Screen>
   );
