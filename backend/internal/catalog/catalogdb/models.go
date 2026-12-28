@@ -156,6 +156,38 @@ type CatalogZone struct {
 	DelayReason  string             `json:"delay_reason"`
 }
 
+type DispatchCashDeposit struct {
+	ID          uuid.UUID          `json:"id"`
+	RiderID     uuid.UUID          `json:"rider_id"`
+	AmountPaise int64              `json:"amount_paise"`
+	Method      string             `json:"method"`
+	Reference   string             `json:"reference"`
+	RecordedBy  pgtype.UUID        `json:"recorded_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type DispatchIncentive struct {
+	ID          uuid.UUID          `json:"id"`
+	Title       string             `json:"title"`
+	ZoneID      pgtype.UUID        `json:"zone_id"`
+	TripsTarget int32              `json:"trips_target"`
+	BonusPaise  int64              `json:"bonus_paise"`
+	StartsOn    pgtype.Date        `json:"starts_on"`
+	EndsOn      pgtype.Date        `json:"ends_on"`
+	Active      bool               `json:"active"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type DispatchIncentiveAward struct {
+	ID          uuid.UUID          `json:"id"`
+	IncentiveID uuid.UUID          `json:"incentive_id"`
+	RiderID     uuid.UUID          `json:"rider_id"`
+	Day         pgtype.Date        `json:"day"`
+	BonusPaise  int64              `json:"bonus_paise"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type DispatchJob struct {
 	OrderID      uuid.UUID          `json:"order_id"`
 	OrderCode    string             `json:"order_code"`
@@ -174,6 +206,9 @@ type DispatchJob struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	AssignedAt   pgtype.Timestamptz `json:"assigned_at"`
 	FinishedAt   pgtype.Timestamptz `json:"finished_at"`
+	CashPaise    int64              `json:"cash_paise"`
+	TipPaise     int64              `json:"tip_paise"`
+	PickedUpAt   pgtype.Timestamptz `json:"picked_up_at"`
 }
 
 type DispatchOffer struct {
@@ -187,11 +222,59 @@ type DispatchOffer struct {
 	RespondedAt pgtype.Timestamptz `json:"responded_at"`
 }
 
+type DispatchOutbox struct {
+	ID          int64              `json:"id"`
+	Topic       string             `json:"topic"`
+	Key         string             `json:"key"`
+	Payload     []byte             `json:"payload"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	PublishedAt pgtype.Timestamptz `json:"published_at"`
+}
+
+type DispatchRider struct {
+	RiderID       uuid.UUID          `json:"rider_id"`
+	FullName      string             `json:"full_name"`
+	ZoneID        pgtype.UUID        `json:"zone_id"`
+	Vehicle       string             `json:"vehicle"`
+	VehicleNumber string             `json:"vehicle_number"`
+	KycStatus     string             `json:"kyc_status"`
+	KycSealed     []byte             `json:"kyc_sealed"`
+	KycMasked     []byte             `json:"kyc_masked"`
+	KycChecks     []byte             `json:"kyc_checks"`
+	KycAt         pgtype.Timestamptz `json:"kyc_at"`
+	CashPaise     int64              `json:"cash_paise"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
 type DispatchSetting struct {
 	Key       string             `json:"key"`
 	Value     []byte             `json:"value"`
 	UpdatedBy pgtype.UUID        `json:"updated_by"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type DispatchSosAlert struct {
+	ID         uuid.UUID          `json:"id"`
+	RiderID    uuid.UUID          `json:"rider_id"`
+	OrderID    pgtype.UUID        `json:"order_id"`
+	Lat        pgtype.Float8      `json:"lat"`
+	Lng        pgtype.Float8      `json:"lng"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	ResolvedAt pgtype.Timestamptz `json:"resolved_at"`
+	ResolvedBy pgtype.UUID        `json:"resolved_by"`
+	Note       string             `json:"note"`
+}
+
+type DispatchUnreachable struct {
+	OrderID    uuid.UUID          `json:"order_id"`
+	RiderID    uuid.UUID          `json:"rider_id"`
+	StartedAt  pgtype.Timestamptz `json:"started_at"`
+	Calls      int32              `json:"calls"`
+	LastCallAt pgtype.Timestamptz `json:"last_call_at"`
+	PhotoKey   string             `json:"photo_key"`
+	Outcome    pgtype.Text        `json:"outcome"`
+	ClosedAt   pgtype.Timestamptz `json:"closed_at"`
 }
 
 type IdentityAddress struct {

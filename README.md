@@ -131,6 +131,12 @@ curl -XPOST localhost:8084/v1/dispatch/rider/online -H "Authorization: Bearer $R
 # When the restaurant accepts an order, it shows up here for 30 s
 curl localhost:8084/v1/dispatch/rider/offers -H "Authorization: Bearer $RT"
 curl -XPOST localhost:8084/v1/dispatch/rider/offers/<order_id>/accept -H "Authorization: Bearer $RT"
+# New riders must send documents before going online (403 kyc_needed); numbers ending 0000 fail
+curl -XPUT localhost:8084/v1/dispatch/rider/profile/kyc -H "Authorization: Bearer $RT" \
+  -d '{"full_name":"Rahul Das","vehicle":"scooter","vehicle_number":"WB02AB1234","licence_number":"WB0220190001234","pan":"ABCDE1234F","bank_account":"123456789012","ifsc":"SBIN0001234"}'
+# Cash held, bonuses, weekly statement, SOS
+curl localhost:8084/v1/dispatch/rider/cash -H "Authorization: Bearer $RT"
+curl localhost:8084/v1/dispatch/rider/weeks -H "Authorization: Bearer $RT"
 ```
 
 ### Money (ledger)

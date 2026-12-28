@@ -56,7 +56,7 @@ var transitions = map[string]map[string][]string{
 	},
 	StatusPickedUp: {
 		StatusDelivered: {ActorRider, ActorAdmin},
-		StatusCancelled: {ActorAdmin},
+		StatusCancelled: {ActorAdmin, ActorSystem}, // system: customer not reachable (dispatch checked)
 	},
 }
 

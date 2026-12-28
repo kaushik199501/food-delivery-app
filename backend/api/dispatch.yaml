@@ -77,6 +77,128 @@ paths:
                 type: object
                 required: [trips]
                 properties: { trips: { type: array, items: { $ref: "#/components/schemas/Trip" } } }
+  /v1/dispatch/rider/profile:
+    get:
+      operationId: getRiderProfile
+      summary: The rider's documents, vehicle and zone (rider). Numbers are shown masked.
+      responses:
+        "200": { $ref: "#/components/responses/RiderProfile" }
+  /v1/dispatch/rider/profile/kyc:
+    put:
+      operationId: submitRiderKYC
+      summary: Send documents for checking (rider). Checks are simulated until a provider is chosen; numbers ending 0000 fail.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/KYCInput" } } }
+      responses:
+        "200": { $ref: "#/components/responses/RiderProfile" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/rider/profile/zone:
+    put:
+      operationId: setRiderZone
+      summary: Choose the zone the rider works in (rider). Zone-only incentives follow it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties: { zone_id: { type: [string, "null"], format: uuid } }
+      responses:
+        "200": { $ref: "#/components/responses/RiderProfile" }
+  /v1/dispatch/rider/cash:
+    get:
+      operationId: getRiderCash
+      summary: Cash held from cash-on-delivery orders, the limit and recent deposits (rider)
+      responses:
+        "200": { $ref: "#/components/responses/RiderCash" }
+  /v1/dispatch/rider/incentives:
+    get:
+      operationId: listRiderIncentives
+      summary: Today's bonuses with progress (rider)
+      responses:
+        "200":
+          description: Incentives
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [incentives]
+                properties: { incentives: { type: array, items: { $ref: "#/components/schemas/Incentive" } } }
+  /v1/dispatch/rider/weeks:
+    get:
+      operationId: listRiderWeeks
+      summary: The last 8 weeks (Monday to Sunday, India time) of pay, tips, bonuses, cash and deposits (rider)
+      responses:
+        "200":
+          description: Weekly statement
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [weeks]
+                properties: { weeks: { type: array, items: { $ref: "#/components/schemas/RiderWeek" } } }
+  /v1/dispatch/rider/help:
+    get:
+      operationId: getRiderHelp
+      summary: Insurance cover and cash limit for the rider's help pages (rider)
+      responses:
+        "200": { description: Help, content: { application/json: { schema: { $ref: "#/components/schemas/RiderHelp" } } } }
+  /v1/dispatch/rider/sos:
+    post:
+      operationId: raiseSOS
+      summary: Emergency alert to the operations team with the rider's position (rider). Pressing again within 30 minutes returns the same alert.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties: { lat: { type: number }, lng: { type: number } }
+      responses:
+        "200": { description: Alert, content: { application/json: { schema: { $ref: "#/components/schemas/SOS" } } } }
+  /v1/dispatch/rider/trips/{orderID}/unreachable:
+    parameters: [{ $ref: "#/components/parameters/OrderID" }]
+    get:
+      operationId: getUnreachable
+      summary: The wait at the door for this order, if started (rider)
+      responses:
+        "200": { $ref: "#/components/responses/Unreachable" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: startUnreachable
+      summary: "Customer not answering: start the wait timer. The rider must be at the address with the food (rider)."
+      responses:
+        "200": { $ref: "#/components/responses/Unreachable" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/rider/trips/{orderID}/unreachable/call:
+    post:
+      operationId: countUnreachableCall
+      summary: Record a call to the customer (rider). Taps within 20 seconds count once.
+      parameters: [{ $ref: "#/components/parameters/OrderID" }]
+      responses:
+        "200": { $ref: "#/components/responses/Unreachable" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/rider/trips/{orderID}/unreachable/close:
+    post:
+      operationId: closeUnreachable
+      summary: After the wait and calls, close the trip with a photo of the door (rider). The order is cancelled with the customer at fault; the trip is paid.
+      parameters: [{ $ref: "#/components/parameters/OrderID" }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [photo]
+              properties: { photo: { type: string, format: binary, description: "JPEG or PNG, up to 5 MB" } }
+      responses:
+        "200": { $ref: "#/components/responses/Unreachable" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /v1/dispatch/orders/{orderID}/rider:
     get:
       operationId: getOrderRiderPosition
@@ -101,11 +223,144 @@ paths:
       responses:
         "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/DispatchSettings" } } } }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/rider-rules:
+    get:
+      operationId: getRiderRules
+      summary: Cash limit, customer-not-reachable rules and insurance details (admin)
+      responses:
+        "200": { description: Rules, content: { application/json: { schema: { $ref: "#/components/schemas/RiderRules" } } } }
+    put:
+      operationId: putRiderRules
+      summary: Change rider rules; fields left out keep their value (admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/RiderRulesInput" } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/RiderRules" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/riders:
+    get:
+      operationId: adminListRiders
+      summary: Riders newest first with documents state, cash held and whether online (admin)
+      parameters:
+        - { name: kyc_status, in: query, schema: { $ref: "#/components/schemas/KYCStatus" } }
+        - { name: q, in: query, schema: { type: string }, description: "Name or number plate" }
+      responses:
+        "200":
+          description: Riders
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [riders]
+                properties: { riders: { type: array, items: { $ref: "#/components/schemas/AdminRider" } } }
+  /v1/dispatch/admin/riders/{riderID}/deposits:
+    post:
+      operationId: recordRiderDeposit
+      summary: Record cash a rider handed in (admin). The ledger books it.
+      parameters: [{ $ref: "#/components/parameters/RiderID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [amount_paise, method]
+              properties:
+                amount_paise: { type: integer, format: int64, minimum: 1 }
+                method: { type: string, enum: [hub, upi] }
+                reference: { type: string, maxLength: 80 }
+      responses:
+        "200": { description: Deposit, content: { application/json: { schema: { $ref: "#/components/schemas/Deposit" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/riders/{riderID}/cash:
+    get:
+      operationId: adminRiderCash
+      summary: A rider's cash held and deposits (admin)
+      parameters: [{ $ref: "#/components/parameters/RiderID" }]
+      responses:
+        "200": { $ref: "#/components/responses/RiderCash" }
+  /v1/dispatch/admin/incentives:
+    get:
+      operationId: listIncentives
+      summary: All incentives, running first (admin)
+      responses:
+        "200":
+          description: Incentives
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [incentives]
+                properties: { incentives: { type: array, items: { $ref: "#/components/schemas/Incentive" } } }
+    post:
+      operationId: createIncentive
+      summary: Add a daily trip target with a bonus (admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/IncentiveInput" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Incentive" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/incentives/{id}:
+    put:
+      operationId: updateIncentive
+      summary: Change or stop an incentive (admin)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/IncentiveInput" } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/Incentive" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/sos:
+    get:
+      operationId: listSOS
+      summary: Rider emergency alerts, newest first (admin)
+      parameters: [{ name: open, in: query, schema: { type: string, enum: ["true", "false"] } }]
+      responses:
+        "200":
+          description: Alerts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [alerts]
+                properties: { alerts: { type: array, items: { $ref: "#/components/schemas/SOS" } } }
+  /v1/dispatch/admin/sos/{id}/resolve:
+    post:
+      operationId: resolveSOS
+      summary: Close an alert with what was done (admin)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [note]
+              properties: { note: { type: string, minLength: 1, maxLength: 500 } }
+      responses:
+        "200": { description: Resolved, content: { application/json: { schema: { $ref: "#/components/schemas/SOS" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/orders/{orderID}/doorstep-photo:
+    get:
+      operationId: getDoorstepPhoto
+      summary: The rider's photo of the door when the customer couldn't be reached (admin)
+      parameters: [{ $ref: "#/components/parameters/OrderID" }]
+      responses:
+        "200": { description: Photo, content: { image/jpeg: { schema: { type: string, format: binary } }, image/png: { schema: { type: string, format: binary } } } }
+        "404": { $ref: "#/components/responses/Error" }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
   parameters:
     OrderID: { name: orderID, in: path, required: true, schema: { type: string, format: uuid } }
+    RiderID: { name: riderID, in: path, required: true, schema: { type: string, format: uuid } }
   responses:
     Error:
       description: Error
@@ -113,6 +368,15 @@ components:
     RiderHome:
       description: Rider home
       content: { application/json: { schema: { $ref: "#/components/schemas/RiderHome" } } }
+    RiderProfile:
+      description: Rider profile
+      content: { application/json: { schema: { $ref: "#/components/schemas/RiderProfile" } } }
+    RiderCash:
+      description: Cash held
+      content: { application/json: { schema: { $ref: "#/components/schemas/RiderCash" } } }
+    Unreachable:
+      description: Wait at the door
+      content: { application/json: { schema: { $ref: "#/components/schemas/Unreachable" } } }
   schemas:
     ErrorBody:
       type: object
@@ -121,7 +385,10 @@ components:
         error:
           type: object
           required: [code, message]
-          properties: { code: { type: string }, message: { type: string } }
+          properties:
+            code: { type: string }
+            message: { type: string }
+            fields: { type: object, additionalProperties: { type: string }, description: "Problems per form field" }
     Location:
       type: object
       required: [lat, lng]
@@ -129,12 +396,178 @@ components:
       properties: { lat: { type: number }, lng: { type: number } }
     RiderHome:
       type: object
-      required: [online, today_trips, today_payout_paise]
+      required: [online, today_trips, today_payout_paise, today_tips_paise, today_bonus_paise, kyc_status, cash_paise, cash_limit_paise]
       properties:
         online: { type: boolean }
         busy_order_id: { type: string, format: uuid, description: "The trip in progress, if any" }
         today_trips: { type: integer }
         today_payout_paise: { type: integer, format: int64 }
+        today_tips_paise: { type: integer, format: int64 }
+        today_bonus_paise: { type: integer, format: int64 }
+        kyc_status: { $ref: "#/components/schemas/KYCStatus" }
+        zone_id: { type: string, format: uuid }
+        cash_paise: { type: integer, format: int64, description: "Cash held from cash-on-delivery orders" }
+        cash_limit_paise: { type: integer, format: int64, description: "At or above it, no cash orders until a deposit" }
+    KYCStatus: { type: string, enum: [none, verified, failed] }
+    Vehicle: { type: string, enum: [bicycle, scooter, motorbike, ev_scooter] }
+    KYCCheck:
+      type: object
+      required: [status, note, checked_at, simulated]
+      properties:
+        status: { type: string, enum: [verified, failed] }
+        note: { type: string }
+        checked_at: { type: string, format: date-time }
+        simulated: { type: boolean }
+    KYCInput:
+      type: object
+      additionalProperties: false
+      required: [full_name, vehicle, pan, bank_account, ifsc]
+      properties:
+        full_name: { type: string }
+        vehicle: { $ref: "#/components/schemas/Vehicle" }
+        vehicle_number: { type: string, description: "Number plate; not needed for a bicycle" }
+        licence_number: { type: string, description: "Driving licence; not needed for a bicycle" }
+        pan: { type: string }
+        bank_account: { type: string }
+        ifsc: { type: string }
+    RiderProfile:
+      type: object
+      required: [rider_id, full_name, vehicle, vehicle_number, kyc_status, masked, checks, cash_paise]
+      properties:
+        rider_id: { type: string, format: uuid }
+        full_name: { type: string }
+        vehicle: { type: string }
+        vehicle_number: { type: string }
+        kyc_status: { $ref: "#/components/schemas/KYCStatus" }
+        masked: { type: object, additionalProperties: { type: string }, description: "Last 4 characters of pan, bank_account, licence_number; full ifsc" }
+        checks: { type: object, additionalProperties: { $ref: "#/components/schemas/KYCCheck" }, description: "By document: pan, bank, licence" }
+        kyc_at: { type: string, format: date-time }
+        zone_id: { type: string, format: uuid }
+        cash_paise: { type: integer, format: int64 }
+        created_at: { type: string, format: date-time }
+    AdminRider:
+      allOf:
+        - { $ref: "#/components/schemas/RiderProfile" }
+        - type: object
+          required: [online, busy]
+          properties: { online: { type: boolean }, busy: { type: boolean } }
+    Deposit:
+      type: object
+      required: [id, amount_paise, method, reference, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        amount_paise: { type: integer, format: int64 }
+        method: { type: string, enum: [hub, upi] }
+        reference: { type: string }
+        created_at: { type: string, format: date-time }
+    RiderCash:
+      type: object
+      required: [cash_paise, cash_limit_paise, over_limit, deposits]
+      properties:
+        cash_paise: { type: integer, format: int64 }
+        cash_limit_paise: { type: integer, format: int64 }
+        over_limit: { type: boolean }
+        deposits: { type: array, items: { $ref: "#/components/schemas/Deposit" } }
+    IncentiveInput:
+      type: object
+      additionalProperties: false
+      required: [title, trips_target, bonus_paise, starts_on, ends_on, active]
+      properties:
+        title: { type: string, maxLength: 80 }
+        zone_id: { type: [string, "null"], format: uuid, description: "Leave empty for every zone" }
+        trips_target: { type: integer, minimum: 1, maximum: 100 }
+        bonus_paise: { type: integer, format: int64, minimum: 100, maximum: 500000 }
+        starts_on: { type: string, format: date }
+        ends_on: { type: string, format: date }
+        active: { type: boolean }
+    Incentive:
+      type: object
+      required: [id, title, trips_target, bonus_paise, starts_on, ends_on, active]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        zone_id: { type: string, format: uuid }
+        trips_target: { type: integer }
+        bonus_paise: { type: integer, format: int64 }
+        starts_on: { type: string, format: date }
+        ends_on: { type: string, format: date }
+        active: { type: boolean }
+        trips_done: { type: integer, description: "Rider view: deliveries today, up to the target" }
+        earned: { type: boolean, description: "Rider view: bonus already earned today" }
+    RiderWeek:
+      type: object
+      required: [week, trips, trip_pay_paise, tips_paise, bonus_paise, earned_paise, cash_paise, deposit_paise, net_paise]
+      properties:
+        week: { type: string, format: date, description: "The Monday" }
+        trips: { type: integer }
+        trip_pay_paise: { type: integer, format: int64 }
+        tips_paise: { type: integer, format: int64 }
+        bonus_paise: { type: integer, format: int64 }
+        earned_paise: { type: integer, format: int64 }
+        cash_paise: { type: integer, format: int64, description: "Collected at doors" }
+        deposit_paise: { type: integer, format: int64 }
+        net_paise: { type: integer, format: int64, description: "Positive: we pay the rider; negative: the rider owes cash" }
+    RiderHelp:
+      type: object
+      required: [insurer_name, insurance_helpline, accident_cover_paise, hospital_cover_paise, cash_limit_paise]
+      properties:
+        insurer_name: { type: string, description: "Empty until an insurer is signed" }
+        insurance_helpline: { type: string }
+        accident_cover_paise: { type: integer, format: int64 }
+        hospital_cover_paise: { type: integer, format: int64 }
+        cash_limit_paise: { type: integer, format: int64 }
+    SOS:
+      type: object
+      required: [id, rider_id, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        rider_id: { type: string, format: uuid }
+        rider_name: { type: string }
+        vehicle_number: { type: string }
+        order_id: { type: string, format: uuid }
+        lat: { type: number }
+        lng: { type: number }
+        created_at: { type: string, format: date-time }
+        resolved_at: { type: string, format: date-time }
+        note: { type: string }
+    Unreachable:
+      type: object
+      required: [order_id, started_at, wait_until, calls, calls_needed, can_close, outcome]
+      properties:
+        order_id: { type: string, format: uuid }
+        started_at: { type: string, format: date-time }
+        wait_until: { type: string, format: date-time }
+        calls: { type: integer }
+        calls_needed: { type: integer }
+        can_close: { type: boolean }
+        outcome: { type: string, enum: [return, discard], description: "Take the food back to the restaurant, or discard it" }
+        closed_at: { type: string, format: date-time }
+    RiderRules:
+      type: object
+      required: [cash_limit_paise, unreachable_wait_minutes, unreachable_min_calls, return_within_m, at_door_m, insurer_name, insurance_helpline, accident_cover_paise, hospital_cover_paise]
+      properties:
+        cash_limit_paise: { type: integer, format: int64 }
+        unreachable_wait_minutes: { type: integer }
+        unreachable_min_calls: { type: integer }
+        return_within_m: { type: integer }
+        at_door_m: { type: integer }
+        insurer_name: { type: string }
+        insurance_helpline: { type: string }
+        accident_cover_paise: { type: integer, format: int64 }
+        hospital_cover_paise: { type: integer, format: int64 }
+    RiderRulesInput:
+      type: object
+      additionalProperties: false
+      properties:
+        cash_limit_paise: { type: integer, format: int64, minimum: 50000, maximum: 2000000 }
+        unreachable_wait_minutes: { type: integer, minimum: 3, maximum: 30 }
+        unreachable_min_calls: { type: integer, minimum: 1, maximum: 5 }
+        return_within_m: { type: integer, minimum: 0, maximum: 10000 }
+        at_door_m: { type: integer, minimum: 50, maximum: 1000 }
+        insurer_name: { type: string, maxLength: 80 }
+        insurance_helpline: { type: string, maxLength: 30 }
+        accident_cover_paise: { type: integer, format: int64, minimum: 0 }
+        hospital_cover_paise: { type: integer, format: int64, minimum: 0 }
     Offer:
       type: object
       required: [order_id, order_code, pickup_lat, pickup_lng, drop_lat, drop_lng, pickup_m, trip_m, payout_paise, expires_at]
@@ -149,7 +582,7 @@ components:
         trip_m: { type: integer, description: "Restaurant to customer" }
         payout_paise: { type: integer, format: int64 }
         expires_at: { type: string, format: date-time }
-    TripStatus: { type: string, enum: [searching, assigned, delivered, cancelled] }
+    TripStatus: { type: string, enum: [searching, assigned, delivered, undeliverable, cancelled] }
     Trip:
       type: object
       required: [order_id, order_code, status, trip_m, payout_paise]
@@ -161,6 +594,8 @@ components:
         payout_paise: { type: integer, format: int64 }
         assigned_at: { type: string, format: date-time }
         finished_at: { type: string, format: date-time }
+        tip_paise: { type: integer, format: int64, description: "The customer's tip, all of it the rider's" }
+        cash_paise: { type: integer, format: int64, description: "Collected at the door" }
     RiderPosition:
       type: object
       required: [order_id, searching]

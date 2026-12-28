@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -16,12 +17,14 @@ import (
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/dispatch"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/blob"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/cache"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/config"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/events"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/observability"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/seal"
 )
 
 const service = "dispatch"
@@ -87,7 +90,11 @@ func run(log *slog.Logger) error {
 	fleet := dispatch.NewFleet(rc.Client, 60*time.Second)
 	svc := dispatch.NewService(pool, fleet, orders, events.Publisher{Client: producer}, dispatch.DefaultRules(), log)
 
+	if err := setupKYC(ctx, svc, log); err != nil {
+		return err
+	}
 	go svc.RunRounds(ctx, 2*time.Second)
+	go svc.RunOutbox(ctx, producer)
 	go func() {
 		err := events.Consume(ctx, consumer, func(ctx context.Context, r *kgo.Record) error {
 			e, err := dispatch.DecodeOrderEvent(r.Value)
@@ -119,4 +126,43 @@ func run(log *slog.Logger) error {
 		h.InternalRoutes(r)
 	})
 	return httpx.Serve(ctx, log, config.Env("DISPATCH_HTTP_ADDR", ":8084"), r)
+}
+
+// devKYCKey is used only outside production when KYC_ENCRYPTION_KEY is unset
+// (the same development key catalog uses). Never use it for real data.
+const devKYCKey = "ZGV2LW9ubHkta3ljLWtleS1kby1ub3QtdXNlLTMyYnk="
+
+// setupKYC gives dispatch the key for rider documents and the private store
+// for doorstep photos: the KYC bucket in production, a folder in development.
+func setupKYC(ctx context.Context, svc *dispatch.Service, log *slog.Logger) error {
+	prod := config.Env("APP_ENV", "dev") == "production"
+	key := config.Env("KYC_ENCRYPTION_KEY", "")
+	if key == "" {
+		if prod {
+			return errors.New("KYC_ENCRYPTION_KEY is required in production")
+		}
+		log.Warn("KYC_ENCRYPTION_KEY not set; using the development key")
+		key = devKYCKey
+	}
+	box, err := seal.New(key)
+	if err != nil {
+		return err
+	}
+	var store blob.Store
+	if bucket := config.Env("KYC_S3_BUCKET", ""); bucket != "" {
+		s3, err := blob.NewS3(ctx, bucket)
+		if err != nil {
+			return err
+		}
+		store = s3
+	} else {
+		if prod {
+			return errors.New("KYC_S3_BUCKET is required in production")
+		}
+		store = blob.Disk{Dir: config.Env("BLOB_DIR", "./data/blobs")}
+	}
+	// No rider verification provider is chosen yet: checks are simulated.
+	log.Warn("rider KYC verification is simulated")
+	svc.SetKYC(box, store)
+	return nil
 }

@@ -45,6 +45,10 @@ const (
 	KindCancellationKept  = "cancellation_kept" // customer's fault: what they paid is kept
 	KindCompensation      = "restaurant_compensation"
 	KindRestaurantPenalty = "restaurant_penalty"
+	// Added in #24 for rider money from dispatch. The entry's order_id holds
+	// the deposit or bonus id (unique), so each is booked once.
+	KindCashDeposit    = "rider_cash_deposit"
+	KindRiderIncentive = "rider_incentive"
 )
 
 // Rules hold the commission terms. Launch defaults; per-restaurant
@@ -112,6 +116,9 @@ var (
 	accCancellationFees  = platform("cancellation_fees", "revenue", "Kept on late cancellations")
 	accCancellationCosts = platform("cancellation_costs", "expense", "Food paid for on failed orders")
 	accPenalties         = platform("restaurant_penalties", "revenue", "Restaurant penalties")
+	// #24: cash riders hand in, and the bonuses they earn.
+	accCashDeposits    = platform("rider_cash_deposits", "asset", "Cash handed in by riders")
+	accRiderIncentives = platform("rider_incentives", "expense", "Rider bonuses")
 )
 
 func accPrepaid(customer uuid.UUID) Account {

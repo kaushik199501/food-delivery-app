@@ -31,7 +31,15 @@ Only accounts with the admin role get in.
   for items, bill, address, rider and the full status timeline.
 - **Restaurants**: search by name or area; pause or resume taking orders from the list. Open one to
   see its menu and switch dishes in or out of stock.
-- **Riders** and **All users**: search by name, phone or email, filter by role, disable or re-enable an
+- **Riders**: four tabs. **Riders** lists every rider with document status (and which check failed),
+  vehicle, zone, online or on a trip, and cash held; **Record deposit** (cash at the hub or UPI
+  reference) lowers it at once. **SOS** shows open alerts (also as a red banner on every tab),
+  refreshed every 10 s, with a Maps link; close one with a note of what was done. **Bonuses**: daily
+  trip targets for all zones or one, with dates; stop or start with one click. **Logins** is the
+  account list below.
+- **Settings → Rider cash, closed doors and insurance**: cash limit, how long to wait and how many
+  calls before a closed door, distances, insurer and cover amounts shown to riders.
+- **Riders → Logins** and **All users**: search by name, phone or email, filter by role, disable or re-enable an
   account (a disabled account can't log in; the confirm step stops accidents).
 - **Sign-ups**: restaurants that signed up, oldest waiting first. Open one to see the details, the
   ID and bank check results, warnings and documents, then approve (creates the restaurant), ask for

@@ -91,7 +91,21 @@ func TestOrderEndToEnd(t *testing.T) {
 	customer := phoneLogin(t, customerPhone, "customer")
 	step("logged in: customer %s, rider %s, restaurant owner, admin", customerPhone, riderPhone)
 
-	// ---- Rider goes online at the restaurant ----
+	// ---- New rider: documents first, then online at the restaurant ----
+	if status, b := send(t, "POST", dispatchURL+"/v1/dispatch/rider/online", rider, map[string]any{"lat": rLat, "lng": rLng}); status != 403 || !strings.Contains(string(b), "kyc_needed") {
+		t.Fatalf("rider without documents went online: %d %s", status, b)
+	}
+	var kyc struct {
+		KYCStatus string `json:"kyc_status"`
+	}
+	call(t, "PUT", dispatchURL+"/v1/dispatch/rider/profile/kyc", rider, map[string]any{
+		"full_name": "E2E Rider", "vehicle": "scooter", "vehicle_number": "WB02AB" + run[len(run)-4:],
+		"licence_number": "WB0620190012345", "pan": "ABCPE1234F", "bank_account": "1234567890" + run[len(run)-2:], "ifsc": "SBIN0001234",
+	}, &kyc)
+	if kyc.KYCStatus != "verified" {
+		t.Fatalf("rider documents not verified: %s", kyc.KYCStatus)
+	}
+	step("rider documents verified (simulated checks)")
 	call(t, "POST", dispatchURL+"/v1/dispatch/rider/online", rider, map[string]any{"lat": rLat, "lng": rLng}, nil)
 
 	// ---- Customer orders two dishes, cash on delivery ----
@@ -251,6 +265,29 @@ func TestOrderEndToEnd(t *testing.T) {
 		t.Fatalf("trial balance off by %d paise", trial.SumPaise)
 	}
 	step("ledger booked the sale, commission and rider pay; trial balance is zero")
+
+	// ---- Rider hands the cash in at a hub; the ledger books the deposit ----
+	var riderID string
+	call(t, "GET", dispatchURL+"/v1/dispatch/rider/profile", rider, nil, &struct {
+		RiderID *string `json:"rider_id"`
+	}{&riderID})
+	var cash struct {
+		CashPaise int64 `json:"cash_paise"`
+	}
+	waitFor(t, 10*time.Second, "dispatch to count the cash collected", func() bool {
+		call(t, "GET", dispatchURL+"/v1/dispatch/rider/cash", rider, nil, &cash)
+		return cash.CashPaise == quote.Bill.TotalPaise
+	})
+	call(t, "POST", dispatchURL+"/v1/dispatch/admin/riders/"+riderID+"/deposits", admin,
+		map[string]any{"amount_paise": cash.CashPaise, "method": "hub", "reference": "e2e"}, nil)
+	waitFor(t, 20*time.Second, "ledger to book the deposit", func() bool {
+		var bal struct {
+			CashInHandPaise int64 `json:"cash_in_hand_paise"`
+		}
+		call(t, "GET", ledgerURL+"/v1/ledger/rider", rider, nil, &bal)
+		return bal.CashInHandPaise == 0
+	})
+	step("rider deposited ₹%.2f cash; dispatch and the ledger both show none left", float64(cash.CashPaise)/100)
 
 	// Leave the rider offline so the demo riders get the next offers.
 	call(t, "POST", dispatchURL+"/v1/dispatch/rider/offline", rider, nil, nil)

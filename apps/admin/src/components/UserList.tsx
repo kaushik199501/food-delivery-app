@@ -41,7 +41,7 @@ export function UserList({ title, fixedRole }: { title: string; fixedRole?: stri
 
   return (
     <>
-      <h1>{title}</h1>
+      {fixedRole ? <h2>{title}</h2> : <h1>{title}</h1>}
       <form
         className="filters"
         onSubmit={(e) => {

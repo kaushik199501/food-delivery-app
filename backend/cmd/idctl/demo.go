@@ -55,7 +55,7 @@ func demo() error {
 			return err
 		}
 		for _, r := range demoRiders {
-			if err := demoRiderAccount(ctx, q, r); err != nil {
+			if err := demoRiderAccount(ctx, tx, q, r); err != nil {
 				return err
 			}
 		}
@@ -84,25 +84,39 @@ func demoStaff(ctx context.Context, q *identitydb.Queries, email, name, pw, role
 	return q.AddRole(ctx, identitydb.AddRoleParams{UserID: id, Role: role, ScopeID: scope})
 }
 
-func demoRiderAccount(ctx context.Context, q *identitydb.Queries, r demoRider) error {
+// demoRiderAccount creates the rider login and marks their documents as
+// done (in dispatch.riders), so demo riders can go online straight away.
+func demoRiderAccount(ctx context.Context, tx pgx.Tx, q *identitydb.Queries, r demoRider) error {
 	phone, err := identity.NormalizePhone(r.phone)
 	if err != nil {
 		return err
 	}
-	if _, err := q.GetUserByPhone(ctx, pgtype.Text{String: phone, Valid: true}); err == nil {
-		return nil
+	var id uuid.UUID
+	if u, err := q.GetUserByPhone(ctx, pgtype.Text{String: phone, Valid: true}); err == nil {
+		id = u.ID
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return err
+	} else if id, err = newDemoRider(ctx, q, phone, r); err != nil {
+		return err
 	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO dispatch.riders (rider_id, full_name, vehicle, vehicle_number, kyc_status, kyc_masked, kyc_checks, kyc_at)
+		VALUES ($1, $2, 'scooter', 'WB02DM0101', 'verified', '{"pan": "demo", "bank_account": "demo"}',
+		        '{"pan": {"status": "verified", "note": "Demo account", "simulated": true}, "bank": {"status": "verified", "note": "Demo account", "simulated": true}}', now())
+		ON CONFLICT (rider_id) DO NOTHING`, id, r.name)
+	return err
+}
+
+func newDemoRider(ctx context.Context, q *identitydb.Queries, phone string, r demoRider) (uuid.UUID, error) {
 	dob, err := identity.ParseDOB(r.dob, time.Now())
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
 	id, err := q.CreatePhoneUser(ctx, identitydb.CreatePhoneUserParams{
 		Phone: pgtype.Text{String: phone, Valid: true}, FullName: r.name, DateOfBirth: pgtype.Date{Time: dob, Valid: true},
 	})
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
-	return q.AddRole(ctx, identitydb.AddRoleParams{UserID: id, Role: auth.RoleRider})
+	return id, q.AddRole(ctx, identitydb.AddRoleParams{UserID: id, Role: auth.RoleRider})
 }

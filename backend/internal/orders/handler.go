@@ -74,6 +74,7 @@ func (h *Handler) Routes(r chi.Router) {
 // InternalRoutes mounts service-to-service endpoints (guarded by the caller).
 func (h *Handler) InternalRoutes(r chi.Router) {
 	r.Post("/internal/v1/orders/{id}/assign", h.assign)
+	r.Post("/internal/v1/orders/{id}/undeliverable", h.undeliverable)
 }
 
 func (h *Handler) quote(w http.ResponseWriter, r *http.Request) {
@@ -386,6 +387,25 @@ func (h *Handler) assign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.svc.AssignRider(r.Context(), id, b.RiderID); err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// undeliverable closes an order the rider couldn't hand over (dispatch checked the wait, calls and photo).
+func (h *Handler) undeliverable(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var b struct {
+		RiderID uuid.UUID `json:"rider_id"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	if _, err := h.svc.Undeliverable(r.Context(), id, b.RiderID); err != nil {
 		h.fail(w, err)
 		return
 	}

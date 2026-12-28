@@ -1,6 +1,7 @@
 import { formatDistance, formatMoney } from "@fd/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
+import { useState } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
 
 import { Button, Card, Screen, T } from "@/components/ui";
@@ -21,6 +22,22 @@ export default function Earnings() {
       return data;
     },
   });
+  const weeks = useQuery({
+    queryKey: ["weeks"],
+    queryFn: async () => {
+      const { data, error } = await api.dispatch.GET("/v1/dispatch/rider/weeks");
+      if (error || !data) throw new Error("weeks");
+      return data.weeks;
+    },
+  });
+  const [week, setWeek] = useState(0);
+  const w = weeks.data?.[week];
+  const weekLabel = (monday: string) => {
+    const d = new Date(`${monday}T00:00:00`);
+    const end = new Date(d.getTime() + 6 * 86_400_000);
+    const f = (x: Date) => x.toLocaleDateString(locale === "en" ? "en-IN" : `${locale}-IN`, { day: "numeric", month: "short" });
+    return `${f(d)} – ${f(end)}`;
+  };
   const trips = useQuery({
     queryKey: ["trips"],
     queryFn: async () => {
@@ -57,6 +74,24 @@ export default function Earnings() {
                 <T style={styles.amount}>{b ? money(Math.abs(b.net_paise)) : "…"}</T>
               </View>
             </Card>
+            {w ? (
+              <Card>
+                <View style={styles.line}>
+                  <Button kind="link" title="‹" accessibilityLabel={t("rider.week.older")} disabled={week >= (weeks.data?.length ?? 1) - 1} onPress={() => setWeek(week + 1)} />
+                  <T style={styles.amount}>{week === 0 ? t("rider.week.this") : weekLabel(w.week)}</T>
+                  <Button kind="link" title="›" accessibilityLabel={t("rider.week.newer")} disabled={week === 0} onPress={() => setWeek(week - 1)} />
+                </View>
+                <Row label={t("rider.week.trips", { count: w.trips })} value={money(w.trip_pay_paise)} />
+                <Row label={t("rider.week.tips")} value={money(w.tips_paise)} />
+                <Row label={t("rider.week.bonus")} value={money(w.bonus_paise)} />
+                <Row label={t("rider.week.earned")} value={money(w.earned_paise)} strong />
+                <Row label={t("rider.week.cash")} value={`− ${money(w.cash_paise)}`} />
+                <Row label={t("rider.week.deposits")} value={`+ ${money(w.deposit_paise)}`} />
+                <Row label={w.net_paise < 0 ? t("rider.earnings.youDeposit") : t("rider.earnings.wePay")} value={money(Math.abs(w.net_paise))} strong />
+                <T variant="muted">{t("rider.week.note")}</T>
+              </Card>
+            ) : null}
+            <Button kind="link" title={t("rider.cash.open")} onPress={() => router.push("/cash")} />
             <T variant="muted">{t("rider.earnings.trips")}</T>
           </View>
         }
@@ -70,11 +105,17 @@ export default function Earnings() {
                 {item.finished_at ? ` · ${new Date(item.finished_at).toLocaleDateString(locale === "en" ? "en-IN" : `${locale}-IN`, { day: "numeric", month: "short" })}` : ""}
               </T>
             </View>
-            <T style={styles.amount}>{item.status === "delivered"
-                ? money(item.payout_paise)
-                : item.status === "cancelled"
-                  ? t("rider.earnings.cancelled")
-                  : t("rider.earnings.inProgress")}</T>
+            <View style={styles.right}>
+              <T style={styles.amount}>
+                {item.status === "delivered" || item.status === "undeliverable"
+                  ? money(item.payout_paise)
+                  : item.status === "cancelled"
+                    ? t("rider.earnings.cancelled")
+                    : t("rider.earnings.inProgress")}
+              </T>
+              {item.tip_paise ? <T variant="muted">{t("rider.earnings.tip", { amount: money(item.tip_paise) })}</T> : null}
+              {item.status === "undeliverable" ? <T variant="muted">{t("rider.earnings.undeliverable")}</T> : null}
+            </View>
           </View>
         )}
       />
@@ -82,7 +123,17 @@ export default function Earnings() {
   );
 }
 
+function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <View style={styles.line}>
+      <T style={strong ? styles.amount : undefined}>{label}</T>
+      <T style={strong ? styles.amount : undefined}>{value}</T>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  right: { alignItems: "flex-end" },
   body: { gap: space.md, paddingBottom: space.md },
   flex: { flex: 1 },
   line: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },

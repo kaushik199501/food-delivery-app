@@ -138,6 +138,16 @@ the rider app on another. Admin on a second browser tab.
     order, tap **Cancel order…**, pick who caused it and read what will happen to the money before
     confirming. In the app, a finished order has **Order again**. Set both back to normal.
 
+17. **Rider safety and cash.** In admin **Riders** see Ravi verified, his vehicle and the cash he
+    holds after the cash order. Tap **Record deposit**, keep the amount, pick **Cash at the hub**:
+    the cash goes to ₹0 and the rider app's cash bar empties. In **Bonuses** add "3 trips today,
+    ₹50" for today: the rider home shows it with progress. In the rider app hold **SOS** for a
+    second: admin shows a red banner; open **SOS**, write "Called, all fine" and close it. On a
+    delivery, near the door tap **Customer not answering**, call twice, wait, photograph the door
+    and close: the customer's order says it couldn't be delivered and the rider is still paid.
+    (Riders log in with a fresh number in the app go to **Your documents** first; a number ending
+    0000 fails the simulated check.)
+
 ## When something goes wrong
 
 - `make demo` says a port is in use: something else is on 3000, 3001, 5432, 6379, 9092 or 8081-8086.

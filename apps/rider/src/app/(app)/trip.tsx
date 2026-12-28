@@ -1,13 +1,17 @@
-import type { Order } from "@fd/api-client";
+import type { Order, Unreachable } from "@fd/api-client";
 import { formatMoney } from "@fd/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useState } from "react";
 import { Linking, ScrollView, StyleSheet, TextInput, View } from "react-native";
 
-import { Button, Card, Screen, T } from "@/components/ui";
+import { DoorWait } from "@/components/DoorWait";
+import { SOSButton } from "@/components/SOSButton";
+import { Button, Card, Notice, Screen, T } from "@/components/ui";
 import { errorKey } from "@/lib/errors";
 import { useI18n } from "@/lib/i18n";
+import { useOutbox } from "@/lib/outbox";
+import { isNetworkError } from "@/lib/queue";
 import { api } from "@/lib/session";
 import { colors, radius, space, touch } from "@/lib/theme";
 import { cashToCollect, currentTrip, navigationUrls, stepOf } from "@/lib/trip";
@@ -28,6 +32,8 @@ export default function TripScreen() {
   const [otp, setOtp] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [finished, setFinished] = useState<Order | null>(null);
+  const [queued, setQueued] = useState<string | null>(null);
+  const [closedDoor, setClosedDoor] = useState<Unreachable | null>(null);
 
   const trip = useQuery({
     queryKey: ["trip"],
@@ -42,9 +48,17 @@ export default function TripScreen() {
 
   const deliver = useMutation({
     mutationFn: async (o: Order) => {
-      const { data, error: body } = await api.orders.POST("/v1/orders/{id}/deliver", { params: { path: { id: o.id } }, body: { otp } });
-      if (body || !data) throw Object.assign(new Error("deliver"), { body });
-      return data;
+      try {
+        const { data, error: body } = await api.orders.POST("/v1/orders/{id}/deliver", { params: { path: { id: o.id } }, body: { otp } });
+        if (body || !data) throw Object.assign(new Error("deliver"), { body });
+        return data;
+      } catch (e) {
+        // No signal: keep it and send it when the phone is back online.
+        if (!isNetworkError(e)) throw e;
+        await useOutbox.getState().add({ kind: "deliver", orderId: o.id, code: o.code, otp, at: Date.now() });
+        setQueued(o.code);
+        return o;
+      }
     },
     onSuccess: (o) => {
       setFinished(o);
@@ -57,12 +71,25 @@ export default function TripScreen() {
 
   const money = (p: number) => formatMoney(locale, p);
 
+  if (closedDoor) {
+    return (
+      <Screen>
+        <View style={styles.center}>
+          <T variant="title">{t("rider.door.closedTitle")}</T>
+          <T>{closedDoor.outcome === "return" ? t("rider.door.closedReturn") : t("rider.door.closedDiscard")}</T>
+          <T variant="muted">{t("rider.door.closedPaid")}</T>
+          <Button title={t("rider.trip.backHome")} onPress={() => router.replace("/")} />
+        </View>
+      </Screen>
+    );
+  }
+
   if (finished) {
     return (
       <Screen>
         <View style={styles.center}>
-          <T variant="title">{t("rider.trip.doneTitle")}</T>
-          <T variant="muted">{t("rider.trip.doneBody", { code: finished.code })}</T>
+          <T variant="title">{queued ? t("rider.queue.savedTitle") : t("rider.trip.doneTitle")}</T>
+          <T variant="muted">{queued ? t("rider.queue.savedBody", { code: queued }) : t("rider.trip.doneBody", { code: finished.code })}</T>
           <Button title={t("rider.trip.backHome")} onPress={() => router.replace("/")} />
         </View>
       </Screen>
@@ -174,8 +201,13 @@ export default function TripScreen() {
               ) : null}
               <Button title={t("rider.trip.delivered")} disabled={otp.length !== 4} loading={deliver.isPending} onPress={() => deliver.mutate(o)} />
             </Card>
+            <Notice tone="info">
+              <T variant="muted">{t("rider.door.ask")}</T>
+              <DoorWait orderId={o.id} code={o.code} onClosed={setClosedDoor} />
+            </Notice>
           </>
         ) : null}
+        <SOSButton />
       </ScrollView>
     </Screen>
   );

@@ -46,6 +46,7 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/v1/search", h.search)
 	r.Get("/v1/restaurants/{id}", h.restaurantPage)
 	r.Get("/v1/serviceability", h.serviceability)
+	r.Get("/v1/zones", h.zoneNames)
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantStaff, auth.RoleAdmin))
 		r.Get("/v1/restaurants/{id}/hours", h.getHours)
@@ -375,6 +376,26 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 }
 
 // ---------- Serviceability, hours and zones (#17) ----------
+
+// zoneNames is the public list of zones (id and name only), for the rider's
+// zone choice (#24). Zones change rarely: cached 5 minutes.
+func (h *Handler) zoneNames(w http.ResponseWriter, r *http.Request) {
+	zs, err := h.svc.Zones(r.Context())
+	if err != nil {
+		h.done(w, err, nil)
+		return
+	}
+	type zoneName struct {
+		ID   uuid.UUID `json:"id"`
+		Name string    `json:"name"`
+	}
+	out := make([]zoneName, len(zs))
+	for i, z := range zs {
+		out[i] = zoneName{z.ID, z.Name}
+	}
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	httpx.JSON(w, http.StatusOK, map[string]any{"zones": out})
+}
 
 func (h *Handler) serviceability(w http.ResponseWriter, r *http.Request) {
 	lat, err1 := strconv.ParseFloat(r.URL.Query().Get("lat"), 64)

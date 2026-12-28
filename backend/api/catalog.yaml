@@ -325,6 +325,25 @@ paths:
           content: { application/json: { schema: { type: object, required: [image_url], properties: { image_url: { type: string } } } } }
         "404": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+  /v1/zones:
+    get:
+      operationId: listZoneNames
+      summary: Delivery zones by name, for the rider's zone choice (public, cached 5 minutes)
+      responses:
+        "200":
+          description: Zones
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [zones]
+                properties:
+                  zones:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties: { id: { type: string, format: uuid }, name: { type: string } }
   /v1/serviceability:
     get:
       operationId: getServiceability

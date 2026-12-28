@@ -62,7 +62,7 @@ func run(log *slog.Logger) error {
 	trips := &ledger.HTTPTrips{BaseURL: config.Env("DISPATCH_INTERNAL_URL", "http://localhost:8084"), InternalKey: config.Env("INTERNAL_API_KEY", "")}
 	svc := ledger.NewService(pool, trips, ledger.DefaultRules(), log)
 
-	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "ledger", "order.placed", "order.status_changed")
+	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "ledger", "order.placed", "order.status_changed", ledger.TopicRiderMoney)
 	if err != nil {
 		return err
 	}

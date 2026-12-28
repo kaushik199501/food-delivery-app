@@ -11,11 +11,12 @@ import { api, useSession } from "./session";
 export const LOCATION_TASK = "rider-location";
 const ONLINE_KEY = "rider.online.v1";
 
-async function report(lat: number, lng: number): Promise<void> {
+async function report(lat: number, lng: number): Promise<unknown> {
   // The task can run headless (app closed), before the root layout loaded the tokens.
   if (!useSession.getState().ready) await useSession.getState().load();
-  if (!useSession.getState().tokens) return;
-  await api.dispatch.POST("/v1/dispatch/rider/online", { body: { lat, lng } });
+  if (!useSession.getState().tokens) return undefined;
+  const { error } = await api.dispatch.POST("/v1/dispatch/rider/online", { body: { lat, lng } });
+  return error;
 }
 
 // Must be defined at module load, so this file is imported by the root layout.
@@ -49,7 +50,9 @@ export async function goOnline(notification: { title: string; body: string }): P
     pos = await Location.getLastKnownPositionAsync();
   }
   if (!pos) return "no_fix";
-  await report(pos.coords.latitude, pos.coords.longitude);
+  // Refused (e.g. documents not finished): say why instead of starting tracking.
+  const refused = await report(pos.coords.latitude, pos.coords.longitude);
+  if (refused) throw Object.assign(new Error("online"), { body: refused });
   await SecureStore.setItemAsync(ONLINE_KEY, "1");
 
   if (!(await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK))) {

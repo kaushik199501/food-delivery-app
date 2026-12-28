@@ -250,6 +250,39 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
 - **Order again:** the app rebuilds a past order from today's menu and prices
   (`apps/customer/src/lib/reorder.ts`) and names any dish, size or add-on that is gone.
 
+### Rider operations (#24)
+
+- **Rider record** (`dispatch.riders`): name, zone, vehicle and number plate, KYC status and the
+  cash the rider holds. Riders submit their own documents in the app (PAN, bank account + IFSC,
+  driving licence and plate; a bicycle needs neither). Numbers are checked with the shared
+  `platform/kyc` rules, then sealed with `KYC_ENCRYPTION_KEY` (context `rider:<id>`); only masked
+  values (`•••• 1234`) are stored readable. The verifier is simulated (numbers ending 0000 fail)
+  until a provider is chosen. A rider can't go online until verified (403 `kyc_needed`).
+- **Cash on delivery.** A cash job carries `cash_paise`; on delivery it is added to the rider's
+  balance. Riders at or over `cash_limit_paise` (default ₹2,000) get no cash offers; `nearby`
+  over-fetches and filters them with one query. Staff record deposits (hub or UPI reference,
+  never above what is held) at `POST /v1/dispatch/admin/riders/{id}/deposits`.
+- **Bonuses** (`dispatch.incentives`): "N trips in a day (IST) pays ₹X", for all zones or one.
+  Awarded once per rider per day in the same transaction as the delivery
+  (`incentive_awards` primary key). The rider home shows progress; earnings show an 8-week
+  statement (trips, tips, bonuses, deposits).
+- **Money to the ledger** goes through `dispatch.outbox` → Kafka `dispatch.rider_money`
+  (`cash_deposit`, `incentive`), written in the same transaction as the change.
+- **SOS**: a 1-second hold in the app posts the rider's position (or the last fleet position) and
+  current order; repeats within 30 minutes reuse the open alert. Admin → Riders → SOS refreshes
+  every 10 s; closing needs a note. Help page lists insurance cover, e-Shram and 112
+  (admin settings "rider_rules").
+- **Customer not reachable.** Only for a picked-up job, within `at_door_m` (300 m) of the drop:
+  the rider starts a wait (`wait_minutes`, 8), logs calls (`calls`, 2; masked calls are stubbed so
+  the button records attempts), then closes with a doorstep photo (`doorstep/<order>` in the KYC
+  blob store). Orders cancels with reason `customer_unreachable` (system actor, picked_up →
+  cancelled), the job becomes `undeliverable`, the rider is paid the trip, and the food is
+  returned if the restaurant is within `return_within_m` (2 km), otherwise discarded.
+- **Offline**: the rider app queues "delivered" and call taps in SecureStore and retries every
+  15 s and on resume; the trip screen says "Saved, will send when online".
+- Admin: Riders page tabs (Riders with deposit form, SOS, Bonuses, Logins); Settings → "Rider
+  cash, closed doors and insurance".
+
 ### Running it all (#14)
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`
@@ -403,12 +436,15 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   | `cancelled`, paid, not refunded (customer's fault after cooking) | `cancellation_kept` | Dr customer prepaid, Cr cancellation fees |
   | `cancelled`, restaurant compensated | `restaurant_compensation` | Dr cancellation costs, Cr restaurant payable (its share of the food after commission) |
   | `cancelled`, restaurant penalty | `restaurant_penalty` | Dr restaurant payable, Cr restaurant penalties |
+  | `cancelled` with `customer_unreachable` and a rider | `rider_payout` | as for `delivered`: the rider is paid the trip |
+  | `dispatch.rider_money` `cash_deposit` | `rider_cash_deposit` | Dr rider cash deposits (hub/bank), Cr rider cash |
+  | `dispatch.rider_money` `incentive` | `rider_incentive` | Dr rider incentives (expense), Cr rider payable |
 
 - Commission: 20% of items plus 18% GST on it (`ledger.Rules`; per-restaurant contracts in #18).
   The order event carries the full bill so the ledger never calls orders.
 - Money events must not be skipped: if booking fails (e.g. dispatch is down), the consumer stops
   and the service exits; it retries from the same offset after restart.
 - Order GST is one account for now; the food (5%, section 9(5)) and fees (18%) split for GST
-  returns comes with settlements (#24), as do payouts and rider cash deposits.
+  returns comes with settlements (#25), as do payouts. Rider cash deposits and bonuses are booked (#24).
 - Reads: rider earnings and cash in hand, restaurant payable (owner only), and for admins every
   account, statements, an order's postings and the trial balance (always 0).

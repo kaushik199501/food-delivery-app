@@ -158,6 +158,38 @@ type CatalogZone struct {
 	DelayReason  string      `json:"delay_reason"`
 }
 
+type DispatchCashDeposit struct {
+	ID          uuid.UUID     `json:"id"`
+	RiderID     uuid.UUID     `json:"rider_id"`
+	AmountPaise int64         `json:"amount_paise"`
+	Method      string        `json:"method"`
+	Reference   string        `json:"reference"`
+	RecordedBy  uuid.NullUUID `json:"recorded_by"`
+	CreatedAt   time.Time     `json:"created_at"`
+}
+
+type DispatchIncentive struct {
+	ID          uuid.UUID     `json:"id"`
+	Title       string        `json:"title"`
+	ZoneID      uuid.NullUUID `json:"zone_id"`
+	TripsTarget int32         `json:"trips_target"`
+	BonusPaise  int64         `json:"bonus_paise"`
+	StartsOn    pgtype.Date   `json:"starts_on"`
+	EndsOn      pgtype.Date   `json:"ends_on"`
+	Active      bool          `json:"active"`
+	CreatedBy   uuid.NullUUID `json:"created_by"`
+	CreatedAt   time.Time     `json:"created_at"`
+}
+
+type DispatchIncentiveAward struct {
+	ID          uuid.UUID   `json:"id"`
+	IncentiveID uuid.UUID   `json:"incentive_id"`
+	RiderID     uuid.UUID   `json:"rider_id"`
+	Day         pgtype.Date `json:"day"`
+	BonusPaise  int64       `json:"bonus_paise"`
+	CreatedAt   time.Time   `json:"created_at"`
+}
+
 type DispatchJob struct {
 	OrderID      uuid.UUID     `json:"order_id"`
 	OrderCode    string        `json:"order_code"`
@@ -176,6 +208,9 @@ type DispatchJob struct {
 	CreatedAt    time.Time     `json:"created_at"`
 	AssignedAt   *time.Time    `json:"assigned_at"`
 	FinishedAt   *time.Time    `json:"finished_at"`
+	CashPaise    int64         `json:"cash_paise"`
+	TipPaise     int64         `json:"tip_paise"`
+	PickedUpAt   *time.Time    `json:"picked_up_at"`
 }
 
 type DispatchOffer struct {
@@ -189,11 +224,59 @@ type DispatchOffer struct {
 	RespondedAt *time.Time `json:"responded_at"`
 }
 
+type DispatchOutbox struct {
+	ID          int64      `json:"id"`
+	Topic       string     `json:"topic"`
+	Key         string     `json:"key"`
+	Payload     []byte     `json:"payload"`
+	CreatedAt   time.Time  `json:"created_at"`
+	PublishedAt *time.Time `json:"published_at"`
+}
+
+type DispatchRider struct {
+	RiderID       uuid.UUID     `json:"rider_id"`
+	FullName      string        `json:"full_name"`
+	ZoneID        uuid.NullUUID `json:"zone_id"`
+	Vehicle       string        `json:"vehicle"`
+	VehicleNumber string        `json:"vehicle_number"`
+	KycStatus     string        `json:"kyc_status"`
+	KycSealed     []byte        `json:"kyc_sealed"`
+	KycMasked     []byte        `json:"kyc_masked"`
+	KycChecks     []byte        `json:"kyc_checks"`
+	KycAt         *time.Time    `json:"kyc_at"`
+	CashPaise     int64         `json:"cash_paise"`
+	CreatedAt     time.Time     `json:"created_at"`
+	UpdatedAt     time.Time     `json:"updated_at"`
+}
+
 type DispatchSetting struct {
 	Key       string        `json:"key"`
 	Value     []byte        `json:"value"`
 	UpdatedBy uuid.NullUUID `json:"updated_by"`
 	UpdatedAt time.Time     `json:"updated_at"`
+}
+
+type DispatchSosAlert struct {
+	ID         uuid.UUID     `json:"id"`
+	RiderID    uuid.UUID     `json:"rider_id"`
+	OrderID    uuid.NullUUID `json:"order_id"`
+	Lat        pgtype.Float8 `json:"lat"`
+	Lng        pgtype.Float8 `json:"lng"`
+	CreatedAt  time.Time     `json:"created_at"`
+	ResolvedAt *time.Time    `json:"resolved_at"`
+	ResolvedBy uuid.NullUUID `json:"resolved_by"`
+	Note       string        `json:"note"`
+}
+
+type DispatchUnreachable struct {
+	OrderID    uuid.UUID   `json:"order_id"`
+	RiderID    uuid.UUID   `json:"rider_id"`
+	StartedAt  time.Time   `json:"started_at"`
+	Calls      int32       `json:"calls"`
+	LastCallAt *time.Time  `json:"last_call_at"`
+	PhotoKey   string      `json:"photo_key"`
+	Outcome    pgtype.Text `json:"outcome"`
+	ClosedAt   *time.Time  `json:"closed_at"`
 }
 
 type IdentityAddress struct {
