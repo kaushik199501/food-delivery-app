@@ -467,7 +467,8 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   an order is under way and with `wallet_balance` unless the person ticks that they give up their
   wallet balance (identity asks orders `/internal/v1/customers/{id}/standing`). Identity blanks
   the user row (status `deleted`, phone/email/name gone), drops addresses, roles and sessions
-  and writes `privacy.erasures`. Every other service runs `privacy.RunErasures` every 15 s and
+  and writes `privacy.erasures`; the app signs out at once (an access token already issued
+  expires within 15 minutes and can't be refreshed). Every other service runs `privacy.RunErasures` every 15 s and
   does its part in one transaction with a row in `privacy.erasure_steps`: orders blanks
   addresses, notes, reviews and complaint photos and rounds drop points to about 1 km (orders
   and money stay, as tax law requires); payments forfeits the wallet; ledger posts

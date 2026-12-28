@@ -80,6 +80,9 @@ func TestPrivacy(t *testing.T) {
 	if _, err := svc.Refresh(ctx, tok.RefreshToken); err == nil {
 		t.Fatal("refresh token still works")
 	}
+	if _, err := svc.MyData(ctx, c); err == nil {
+		t.Fatal("deleted account can still read its data")
+	}
 	// The same number can start again as a new person.
 	if again := signup(); again.User.ID == id {
 		t.Fatal("old account came back")

@@ -119,6 +119,9 @@ func (s *Service) MyData(ctx context.Context, c *auth.Claims) (*MyData, error) {
 	if err != nil {
 		return nil, err
 	}
+	if u.Status == "deleted" { // its access token can outlive the account by up to 15 minutes
+		return nil, errInvalidToken
+	}
 	out := &MyData{Roles: c.Roles}
 	out.Profile.ID, out.Profile.FullName, out.Profile.CreatedAt = u.ID, u.FullName, u.CreatedAt.Time
 	out.Profile.Phone, out.Profile.Email = u.Phone.String, u.Email.String

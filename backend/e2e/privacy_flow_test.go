@@ -105,7 +105,7 @@ func TestPrivacyEndToEnd(t *testing.T) {
 	}
 	call(t, "PUT", identityURL+"/v1/admin/breaches/"+breach.ID, admin, map[string]any{
 		"title": "E2E test: lost laptop", "detected_at": time.Now().UTC().Format(time.RFC3339), "status": "closed",
-		"actions": "Test entry, closed by the e2e run",
+		"data_kinds": []string{"names", "phone_numbers"}, "actions": "Test entry, closed by the e2e run",
 	}, &breach)
 	step("breach logged and closed by an admin")
 }
