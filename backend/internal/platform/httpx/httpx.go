@@ -6,15 +6,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
 
+	"github.com/getsentry/sentry-go"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/observability"
 )
 
 // Error is the JSON body of every non-2xx response.
@@ -45,12 +50,12 @@ func Fail(w http.ResponseWriter, status int, code, msg string) {
 	JSON(w, status, map[string]Error{"error": {Code: code, Message: msg}})
 }
 
-// NewRouter returns a chi router with request IDs, real IP, panic recovery,
-// structured access logs, CORS for the origins in CORS_ORIGINS and a request
+// NewRouter returns a chi router with request IDs, real IP, metrics, panic
+// recovery (reported to Sentry), structured access logs, CORS for the origins in CORS_ORIGINS and a request
 // timeout.
 func NewRouter(log *slog.Logger) chi.Router {
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, middleware.RealIP, accessLog(log), middleware.Recoverer, CORS(corsFromEnv()))
+	r.Use(middleware.RequestID, middleware.RealIP, observability.Metrics, accessLog(log), recoverer(log), CORS(corsFromEnv()))
 	r.Use(middleware.Timeout(15 * time.Second))
 	return r
 }
@@ -97,4 +102,29 @@ func Serve(ctx context.Context, log *slog.Logger, addr string, h http.Handler) e
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// recoverer turns a panic into a 500 and reports it to Sentry (when set up)
+// with the request route, never the body.
+func recoverer(log *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer func() {
+				v := recover()
+				if v == nil || v == http.ErrAbortHandler {
+					if v != nil {
+						panic(v)
+					}
+					return
+				}
+				hub := sentry.CurrentHub().Clone()
+				hub.Scope().SetTag("method", r.Method)
+				hub.Scope().SetTag("path", r.URL.Path)
+				hub.Recover(v)
+				log.Error("http: panic", "panic", fmt.Sprint(v), "method", r.Method, "path", r.URL.Path, "stack", string(debug.Stack()))
+				Fail(w, http.StatusInternalServerError, "internal", "something went wrong")
+			}()
+			next.ServeHTTP(w, r)
+		})
+	}
 }

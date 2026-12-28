@@ -60,6 +60,10 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	// Metrics on METRICS_ADDR for Prometheus (#31); never public.
+	observability.ServeMetrics(ctx, config.Env("METRICS_ADDR", ""), log)
+	observability.DBGauge(pool, "privacy_erasures_overdue", "Deleted accounts some service has not erased after an hour",
+		`SELECT count(*) FROM privacy.erasures e WHERE e.requested_at < now() - interval '1 hour' AND (SELECT count(*) FROM privacy.erasure_steps s WHERE s.user_id = e.user_id) < 5`, log)
 
 	opt, err := redis.ParseURL(redisURL)
 	if err != nil {

@@ -65,6 +65,11 @@ For a standalone APK: `npx eas-cli@latest build -p android --profile preview` (n
   OTP, items and bill. Cancel is optimistic and only offered before the restaurant accepts.
   A real map comes with the MapmyIndia keys. `orders.tsx`: history (20 a page, pull to
   refresh, older pages on demand) and Log out.
+- `src/app/(app)/privacy.tsx` (#31, from Orders → Your data and privacy): what you agreed to
+  and when, **Download my data** (one JSON file through the share sheet), **Delete my account**
+  (says what is kept for tax law, asks before giving up wallet money, then signs out).
+- `src/lib/flags.ts`: `useFlags()` reads `/v1/flags` every 5 minutes; `isOn(flags, key, fallback)`
+  keeps the built-in behaviour when the server can't be reached. The tip box uses `tips`.
 - `src/app/(app)`: signed-in screens. The root layout switches between the two groups with
   `Stack.Protected`, so a logged-out user can't reach app screens.
 - `src/lib/session.ts`: tokens in SecureStore (Android Keystore), API client with automatic refresh.

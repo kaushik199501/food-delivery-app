@@ -1,0 +1,72 @@
+# Alert rules (#31). Each alert says what a person should look at first;
+# the runbooks are in docs/runbooks/.
+groups:
+  - name: services
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $labels.instance }} is not answering"
+          what_to_do: "Check the container logs and /readyz; customers can't order while orders, catalog or identity is down."
+
+      - alert: HighErrorRate
+        expr: |
+          sum by (job, instance) (rate(http_request_duration_seconds_count{status=~"5.."}[5m]))
+            / sum by (job, instance) (rate(http_request_duration_seconds_count[5m])) > 0.02
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "More than 2% of requests to {{ $labels.instance }} fail"
+          what_to_do: "Open Sentry for the stack traces; check the database and Kafka."
+
+      - alert: SlowRequests
+        expr: |
+          histogram_quantile(0.95, sum by (instance, le) (rate(http_request_duration_seconds_bucket{route!="unmatched"}[5m]))) > 1
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: "The slowest 5% of requests to {{ $labels.instance }} take over a second"
+          what_to_do: "Look for slow queries (pg_stat_statements) and missing indexes."
+
+  - name: business
+    rules:
+      - alert: OrdersNotAccepted
+        expr: orders_waiting_accept_5m > 0
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $value }} orders are waiting over 5 minutes for a kitchen"
+          what_to_do: "Call the restaurants from the admin Live page; the accept timeout will refund them otherwise."
+
+      - alert: TripsWithoutRider
+        expr: dispatch_trips_waiting_5m > 3
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "{{ $value }} trips have looked for a rider for over 5 minutes"
+          what_to_do: "Check riders online on the Live page; consider an incident fee for the zone."
+
+      - alert: OutboxStuck
+        expr: orders_outbox_unpublished > 50 or dispatch_outbox_unpublished > 50
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: "Events are piling up and not reaching Kafka"
+          what_to_do: "Kafka is down or unreachable; tracking, the ledger and notifications are delayed until it is back."
+
+      - alert: LedgerRejectedEvents
+        expr: increase(ledger_rejected_events[1h]) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: "The ledger refused an event it could not book"
+          what_to_do: "Read ledger.rejected_events; fix the cause and replay. Money is not posted until then."
+
+      - alert: ErasureOverdue
+        expr: privacy_erasures_overdue > 0
+        for: 30m
+        labels: { severity: ticket }
+        annotations:
+          summary: "A deleted account has not been erased everywhere after an hour"
+          what_to_do: "Check privacy.erasure_steps for the missing service and its logs. DPDP requires the erasure."

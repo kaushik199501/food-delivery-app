@@ -53,6 +53,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	// Metrics on METRICS_ADDR for Prometheus (#31); never public.
+	observability.ServeMetrics(ctx, config.Env("METRICS_ADDR", ""), log)
 
 	var c cache.Cache
 	if url := config.Env("REDIS_URL", ""); url != "" {

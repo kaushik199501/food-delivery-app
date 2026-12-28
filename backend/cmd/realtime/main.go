@@ -44,6 +44,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer flush()
+	observability.ServeMetrics(ctx, config.Env("METRICS_ADDR", ""), log)
 
 	redisURL, err := config.MustEnv("REDIS_URL")
 	if err != nil {

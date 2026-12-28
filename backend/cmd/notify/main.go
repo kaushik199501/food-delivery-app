@@ -71,6 +71,8 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	// Metrics on METRICS_ADDR for Prometheus (#31); never public.
+	observability.ServeMetrics(ctx, config.Env("METRICS_ADDR", ""), log)
 	verifier.Audit = audit.New(pool, "notify", log) // every staff change (#30)
 
 	// Push: Expo's service when NOTIFY_PUSH=expo, else recorded only.

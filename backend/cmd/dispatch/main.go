@@ -70,6 +70,12 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	// Metrics on METRICS_ADDR for Prometheus (#31); never public.
+	observability.ServeMetrics(ctx, config.Env("METRICS_ADDR", ""), log)
+	observability.DBGauge(pool, "dispatch_trips_waiting_5m", "Trips looking for a rider for over 5 minutes",
+		`SELECT count(*) FROM dispatch.jobs WHERE status = 'searching' AND created_at < now() - interval '5 minutes'`, log)
+	observability.DBGauge(pool, "dispatch_outbox_unpublished", "Rider money events not yet sent to Kafka",
+		`SELECT count(*) FROM dispatch.outbox WHERE published_at IS NULL`, log)
 	verifier.Audit = audit.New(pool, "dispatch", log) // every staff change (#30)
 	rc, err := cache.NewRedis(ctx, redisURL)
 	if err != nil {

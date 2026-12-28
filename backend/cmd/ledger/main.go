@@ -61,6 +61,10 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	// Metrics on METRICS_ADDR for Prometheus (#31); never public.
+	observability.ServeMetrics(ctx, config.Env("METRICS_ADDR", ""), log)
+	observability.DBGauge(pool, "ledger_rejected_events", "Events the ledger could not book (need a person)",
+		`SELECT count(*) FROM ledger.rejected_events`, log)
 	verifier.Audit = audit.New(pool, "ledger", log) // every staff change (#30)
 
 	trips := &ledger.HTTPTrips{BaseURL: config.Env("DISPATCH_INTERNAL_URL", "http://localhost:8084"), InternalKey: config.Env("INTERNAL_API_KEY", "")}

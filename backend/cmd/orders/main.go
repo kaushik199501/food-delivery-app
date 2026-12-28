@@ -92,6 +92,12 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	// Metrics on METRICS_ADDR for Prometheus (#31); never public.
+	observability.ServeMetrics(ctx, config.Env("METRICS_ADDR", ""), log)
+	observability.DBGauge(pool, "orders_outbox_unpublished", "Order events not yet sent to Kafka",
+		`SELECT count(*) FROM orders.outbox WHERE published_at IS NULL`, log)
+	observability.DBGauge(pool, "orders_waiting_accept_5m", "Orders placed over 5 minutes ago that no kitchen has accepted",
+		`SELECT count(*) FROM orders.orders WHERE status = 'placed' AND placed_at < now() - interval '5 minutes'`, log)
 	verifier.Audit = audit.New(pool, "orders", log) // every staff change (#30)
 
 	internalKey := config.Env("INTERNAL_API_KEY", "")

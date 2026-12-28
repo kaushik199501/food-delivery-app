@@ -1,6 +1,7 @@
 # Local development.
 #   make up                         Postgres/PostGIS, Redis and Kafka only (run services yourself)
 #   make demo                       the whole app: every service, both web apps, seed data and demo logins
+#   make monitoring                 adds Prometheus with the alert rules on http://localhost:9090
 # The app profile reads secrets from .env (run `make keys` once).
 name: food-delivery
 
@@ -25,6 +26,8 @@ x-backend: &backend
     ORDERS_INTERNAL_URL: http://orders:8083
     DISPATCH_INTERNAL_URL: http://dispatch:8084
     ORDERS_URL: http://orders:8083
+    # Prometheus metrics on a port that is never published (#31).
+    METRICS_ADDR: ":9464"
   depends_on:
     seed: { condition: service_completed_successfully }
     redis: { condition: service_healthy }
@@ -195,6 +198,16 @@ services:
     image: food-delivery/admin-web:dev
     ports: ["3001:3001"]
     environment: { <<: *webenv, PORT: "3001" }
+
+  # Metrics and alerts (#31): scrapes every service's :9464/metrics and
+  # evaluates monitoring/alerts.yml. In production, point an Alertmanager
+  # (or Amazon Managed Prometheus) at the same rules.
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.5.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    ports: ["9090:9090"]
+    volumes: ["./monitoring:/etc/prometheus:ro"]
 
 volumes:
   pgdata:
