@@ -315,6 +315,7 @@ database between deploys. These need to be in place first:
   login codes would only go to a log file.
 - **A payment gateway.** Online payment uses a built-in test page that takes no money.
   Adding a real one, such as Razorpay or Cashfree, needs new code as well as an account.
+- **A payout provider** to send restaurants their money. Bank transfers are simulated today.
 - **Real ID and bank checks** for restaurants and riders. Today they are simulated.
 - **Photo storage.** Dish photos sit on the server's disk here. Production needs an S3 bucket
   behind CloudFront, set with `MEDIA_S3_BUCKET` and `MEDIA_BASE_URL`; `catalog` refuses to

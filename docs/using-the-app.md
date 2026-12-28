@@ -13,9 +13,14 @@ There are four parts, and they work together on one order:
 [deploy-aws.md](deploy-aws.md). `demo.md` also has ready-made logins and a 10-minute script
 that takes one order through all four parts.
 
-**Still simulated (27 Dec 2026):** login codes appear in a log instead of an SMS, paying
-online takes no money, ID and bank checks are not real, and tracking shows
-distance and time instead of a map. Groceries come after food.
+**Still simulated (28 Dec 2026):**
+
+- Login codes appear in a log instead of an SMS.
+- Paying online takes no money, and payouts to restaurants don't reach a bank.
+- ID and bank checks for restaurants and riders are not real.
+- Tracking shows distance and time instead of a map.
+
+Groceries come after food.
 
 ## Customer: order food
 
@@ -59,11 +64,14 @@ Bengali or Hindi.
 4. Tap **Food is ready** when it's packed.
 5. When the rider comes, type the 4-digit pickup code from their phone and tap **Hand over**.
 
-If a dish runs out, switch it off under **Menu**. Owners can also add sections and dishes
-there, with sizes, add-ons, allergens, serving times and a photo. Set your opening times under **Hours**;
-customers can't order outside them. When the kitchen is
-rushed, set **Kitchen speed** to busy so customers see a longer time. To stop all new orders, switch off **Taking orders** at
-the top.
+- **A dish runs out:** switch it off under **Menu**. Owners can also add sections and dishes
+  there, with sizes, add-ons, allergens, serving times and a photo.
+- **Opening times:** set them under **Hours**. Customers can't order outside them.
+- **The kitchen is rushed:** set **Kitchen speed** to busy, so customers see a longer time.
+- **Stop all new orders:** switch off **Taking orders** at the top.
+
+Owners can see their weekly payout under **Payouts**, with the commission invoice and the list
+of orders behind it.
 
 ## Rider: deliver
 
@@ -105,6 +113,8 @@ Log in like a restaurant does, with an admin account.
 - **Home banners** and **Coupons:** choose what customers see first, and create offers paid for
   by you or by a restaurant.
 - **Payments:** see every payment and refund, and a daily check against the payment gateway.
+- **Finance:** restaurant payouts are made every Monday at 6 am for the week before. Check them,
+  send them, and download invoices and tax reports for your accountant.
 - **Settings:** change fees, delivery distance and rider pay, and switch on a surge fee.
   Changes apply within 30 seconds.
 
