@@ -157,7 +157,8 @@ the rider app on another. Admin on a second browser tab.
     shows the month's tax figures and downloads CSVs for the accountant.
 19. **Messages.** While an order is on its way, tap **Chat** on the customer's order screen and
     write "Ring 98300 12345, gate 2": the rider sees it with the number hidden and can answer from
-    the trip screen. **Call** dials our shared number with a PIN, so nobody sees a real number. In
+    the trip screen. **Call** dials our shared number with a PIN, so nobody sees a real number (only once
+    `NOTIFY_MASKED_NUMBER` is set in `.env`; until then it says calls aren't set up). In
     the customer app open **Chat with support** (under Orders) and write; in admin **Messages** the
     chat shows as waiting: reply and **Mark done**. In the customer app open **Notifications** and
     switch on offers by SMS; in admin **Messages → Send an offer** the count goes up by one: send

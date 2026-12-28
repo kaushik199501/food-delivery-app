@@ -110,7 +110,7 @@ func setup(t *testing.T) *fixture {
 	}
 	f := &fixture{push: &recPush{gone: map[string]bool{}}, text: &recText{}, pub: &recPub{}, pool: pool, cust: uuid.New(), rider: uuid.New()}
 	contacts := fakeContacts{f.cust: {ID: f.cust, Phone: "+919830012345", Name: "Asha"}, f.rider: {ID: f.rider, Phone: "+919830000101", Name: "Ravi"}}
-	f.s = NewService(pool, f.push, f.text, contacts, f.pub, Config{UnsubscribeSecret: []byte("test"), PublicURL: "https://api.test"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	f.s = NewService(pool, f.push, f.text, contacts, f.pub, Config{UnsubscribeSecret: []byte("test"), PublicURL: "https://api.test", MaskedNumber: "+911234567890"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return f
 }
 
@@ -299,6 +299,11 @@ func TestChatAndCalls(t *testing.T) {
 	}
 	if _, err := f.s.StartCall(ctx, stranger, order); !isCode(err, "not_found") {
 		t.Fatalf("stranger call: %v", err)
+	}
+
+	off := NewService(f.pool, f.push, f.text, fakeContacts{}, nil, Config{UnsubscribeSecret: []byte("x")}, f.s.log)
+	if _, err := off.StartCall(ctx, cust, order); !isCode(err, "calls_off") {
+		t.Fatalf("call without a number: %v", err)
 	}
 
 	// Support: the customer writes, the team sees it waiting and replies.
