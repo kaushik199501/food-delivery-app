@@ -214,7 +214,66 @@ LIMIT 50;
 -- ---------- safeguards (#23) ----------
 
 -- name: CustomerRefundsSince :one
--- Refunds a customer has had since a time (monthly limits). Uses orders_customer_refunds.
-SELECT count(*)::int AS n, coalesce(sum(refund_paise), 0)::bigint AS paise
-FROM orders.orders
-WHERE customer_id = @customer_id AND refund_paise > 0 AND closed_at >= @since;
+-- Refunds a customer has had since a time (monthly limits): cancelled orders
+-- and complaints. Uses orders_customer_refunds and tickets_customer_refunds.
+SELECT count(*)::int AS n, coalesce(sum(paise), 0)::bigint AS paise FROM (
+    SELECT o.refund_paise AS paise FROM orders.orders o
+    WHERE o.customer_id = @customer_id AND o.refund_paise > 0 AND o.closed_at >= @since
+    UNION ALL
+    SELECT t.refund_paise FROM orders.tickets t
+    WHERE t.customer_id = @customer_id AND t.refund_paise > 0 AND t.resolved_at >= @since
+) r;
+
+-- ---------- support tickets (#27) ----------
+
+-- name: CreateTicket :one
+INSERT INTO orders.tickets (order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, escalated_reason)
+VALUES (@order_id, @order_code, @customer_id, @restaurant_id, @rider_id, @issue, @items, @claimed_paise, @note, @photos, @escalated_reason)
+ON CONFLICT (order_id) DO NOTHING
+RETURNING *;
+
+-- name: GetTicket :one
+SELECT * FROM orders.tickets WHERE id = @id;
+
+-- name: GetTicketForOrder :one
+SELECT * FROM orders.tickets WHERE order_id = @order_id;
+
+-- name: LockTicket :one
+SELECT * FROM orders.tickets WHERE id = @id FOR UPDATE;
+
+-- name: ResolveTicket :one
+UPDATE orders.tickets
+SET status = @status, auto = @auto, refund_paise = @refund_paise, refund_to = @refund_to, fault = @fault,
+    restaurant_charge_paise = @restaurant_charge_paise, restaurant_status = @restaurant_status,
+    resolution_note = @resolution_note, agent_id = @agent_id, resolved_at = now(), updated_at = now()
+WHERE id = @id AND status = 'open'
+RETURNING *;
+
+-- name: SetTicketRestaurantStatus :one
+-- Moves the restaurant's side on: pending -> accepted/disputed (restaurant),
+-- disputed -> upheld/waived (support).
+UPDATE orders.tickets
+SET restaurant_status = @to_status,
+    restaurant_note = CASE WHEN @note::text <> '' THEN @note ELSE restaurant_note END,
+    updated_at = now()
+WHERE id = @id AND restaurant_status = @from_status
+RETURNING *;
+
+-- name: OpenTickets :many
+-- The support queue, oldest first. Uses tickets_queue.
+SELECT * FROM orders.tickets WHERE status = 'open' ORDER BY created_at LIMIT @max_rows OFFSET @skip;
+
+-- name: DisputedTickets :many
+-- Restaurants that disagree with a charge. Uses tickets_disputed.
+SELECT * FROM orders.tickets WHERE restaurant_status = 'disputed' ORDER BY updated_at LIMIT @max_rows OFFSET @skip;
+
+-- name: RecentTickets :many
+-- Everything, newest first. Uses tickets_recent.
+SELECT * FROM orders.tickets ORDER BY created_at DESC LIMIT @max_rows OFFSET @skip;
+
+-- name: RestaurantTickets :many
+-- Complaints about one restaurant's orders, newest first. Uses tickets_restaurant.
+SELECT * FROM orders.tickets WHERE restaurant_id = @restaurant_id ORDER BY created_at DESC LIMIT @max_rows OFFSET @skip;
+
+-- name: CountPendingRestaurantTickets :one
+SELECT count(*)::int FROM orders.tickets WHERE restaurant_id = @restaurant_id AND restaurant_status = 'pending';

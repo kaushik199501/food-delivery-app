@@ -109,7 +109,7 @@ func (q *Queries) CapturedPaymentForOrder(ctx context.Context, orderID uuid.UUID
 }
 
 const claimPendingRefunds = `-- name: ClaimPendingRefunds :many
-SELECT id, order_id, payment_id, customer_id, amount_paise, destination, status, provider_refund_id, reason, attempts, last_error, created_at, processed_at FROM payments.refunds
+SELECT id, order_id, payment_id, customer_id, amount_paise, destination, status, provider_refund_id, reason, attempts, last_error, created_at, processed_at, kind FROM payments.refunds
 WHERE status = 'pending' AND (attempts = 0 OR created_at < now() - make_interval(secs => 30 * attempts))
 ORDER BY created_at
 LIMIT 20
@@ -140,6 +140,7 @@ func (q *Queries) ClaimPendingRefunds(ctx context.Context) ([]PaymentsRefund, er
 			&i.LastError,
 			&i.CreatedAt,
 			&i.ProcessedAt,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -205,14 +206,15 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (P
 
 const createRefund = `-- name: CreateRefund :one
 
-INSERT INTO payments.refunds (order_id, payment_id, customer_id, amount_paise, destination, status, reason, processed_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-ON CONFLICT (order_id) DO NOTHING
-RETURNING id, order_id, payment_id, customer_id, amount_paise, destination, status, provider_refund_id, reason, attempts, last_error, created_at, processed_at
+INSERT INTO payments.refunds (order_id, kind, payment_id, customer_id, amount_paise, destination, status, reason, processed_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (order_id, kind) DO NOTHING
+RETURNING id, order_id, payment_id, customer_id, amount_paise, destination, status, provider_refund_id, reason, attempts, last_error, created_at, processed_at, kind
 `
 
 type CreateRefundParams struct {
 	OrderID     uuid.UUID     `json:"order_id"`
+	Kind        string        `json:"kind"`
 	PaymentID   uuid.NullUUID `json:"payment_id"`
 	CustomerID  uuid.UUID     `json:"customer_id"`
 	AmountPaise int64         `json:"amount_paise"`
@@ -223,9 +225,11 @@ type CreateRefundParams struct {
 }
 
 // ---------- refunds ----------
+// At most one refund of each kind per order: the order's own (cancel) and one from support.
 func (q *Queries) CreateRefund(ctx context.Context, arg CreateRefundParams) (PaymentsRefund, error) {
 	row := q.db.QueryRow(ctx, createRefund,
 		arg.OrderID,
+		arg.Kind,
 		arg.PaymentID,
 		arg.CustomerID,
 		arg.AmountPaise,
@@ -249,6 +253,7 @@ func (q *Queries) CreateRefund(ctx context.Context, arg CreateRefundParams) (Pay
 		&i.LastError,
 		&i.CreatedAt,
 		&i.ProcessedAt,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -339,7 +344,7 @@ func (q *Queries) GetReconRun(ctx context.Context, day pgtype.Date) (PaymentsRec
 }
 
 const getRefundForUpdate = `-- name: GetRefundForUpdate :one
-SELECT id, order_id, payment_id, customer_id, amount_paise, destination, status, provider_refund_id, reason, attempts, last_error, created_at, processed_at FROM payments.refunds WHERE id = $1 FOR UPDATE SKIP LOCKED
+SELECT id, order_id, payment_id, customer_id, amount_paise, destination, status, provider_refund_id, reason, attempts, last_error, created_at, processed_at, kind FROM payments.refunds WHERE id = $1 FOR UPDATE SKIP LOCKED
 `
 
 func (q *Queries) GetRefundForUpdate(ctx context.Context, id uuid.UUID) (PaymentsRefund, error) {
@@ -359,6 +364,7 @@ func (q *Queries) GetRefundForUpdate(ctx context.Context, id uuid.UUID) (Payment
 		&i.LastError,
 		&i.CreatedAt,
 		&i.ProcessedAt,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -566,7 +572,7 @@ func (q *Queries) ListReconRuns(ctx context.Context) ([]PaymentsReconRun, error)
 }
 
 const listRefunds = `-- name: ListRefunds :many
-SELECT id, order_id, payment_id, customer_id, amount_paise, destination, status, provider_refund_id, reason, attempts, last_error, created_at, processed_at FROM payments.refunds
+SELECT id, order_id, payment_id, customer_id, amount_paise, destination, status, provider_refund_id, reason, attempts, last_error, created_at, processed_at, kind FROM payments.refunds
 WHERE ($1::text IS NULL OR status = $1)
 ORDER BY created_at DESC
 LIMIT $3 OFFSET $2
@@ -601,6 +607,7 @@ func (q *Queries) ListRefunds(ctx context.Context, arg ListRefundsParams) ([]Pay
 			&i.LastError,
 			&i.CreatedAt,
 			&i.ProcessedAt,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}
@@ -742,7 +749,7 @@ func (q *Queries) RefundProcessed(ctx context.Context, arg RefundProcessedParams
 }
 
 const refundsForOrders = `-- name: RefundsForOrders :many
-SELECT id, order_id, payment_id, customer_id, amount_paise, destination, status, provider_refund_id, reason, attempts, last_error, created_at, processed_at FROM payments.refunds WHERE order_id = ANY($1::uuid[])
+SELECT id, order_id, payment_id, customer_id, amount_paise, destination, status, provider_refund_id, reason, attempts, last_error, created_at, processed_at, kind FROM payments.refunds WHERE order_id = ANY($1::uuid[])
 `
 
 func (q *Queries) RefundsForOrders(ctx context.Context, orderIds []uuid.UUID) ([]PaymentsRefund, error) {
@@ -768,6 +775,7 @@ func (q *Queries) RefundsForOrders(ctx context.Context, orderIds []uuid.UUID) ([
 			&i.LastError,
 			&i.CreatedAt,
 			&i.ProcessedAt,
+			&i.Kind,
 		); err != nil {
 			return nil, err
 		}

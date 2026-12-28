@@ -18,6 +18,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/orders"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/payments"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/blob"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/config"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/events"
@@ -96,6 +97,18 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	svc := orders.NewService(pool, catalog, orders.DefaultPricing(), pay, log)
+	// Complaint photos (#27): private, on disk in dev, in the private S3 bucket in production.
+	if bucket := config.Env("KYC_S3_BUCKET", ""); bucket != "" {
+		s3, err := blob.NewS3(ctx, bucket)
+		if err != nil {
+			return err
+		}
+		svc.SetBlobs(s3)
+	} else if config.Env("APP_ENV", "dev") == "production" {
+		return errors.New("KYC_S3_BUCKET (private files) is required in production")
+	} else {
+		svc.SetBlobs(blob.Disk{Dir: config.Env("BLOB_DIR", "./data/blobs")})
+	}
 	go pay.Run(ctx)
 	go svc.RunPaymentExpiry(ctx)
 

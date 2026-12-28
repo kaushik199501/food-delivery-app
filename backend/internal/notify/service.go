@@ -31,6 +31,8 @@ const (
 	TopicOrderPlaced        = "order.placed"
 	TopicOrderStatusChanged = "order.status_changed"
 	TopicOffersChanged      = "dispatch.offers_changed"
+	// TopicTicket carries complaint decisions from orders (#27).
+	TopicTicket = "order.ticket"
 	// TopicChat tells the realtime gateway a chat message is waiting.
 	TopicChat = "notify.chat"
 )
@@ -112,6 +114,52 @@ const (
 	staleOffer     = 2 * time.Minute
 )
 
+type ticketEvent struct {
+	Action      string    `json:"action"`
+	TicketID    uuid.UUID `json:"ticket_id"`
+	OrderID     uuid.UUID `json:"order_id"`
+	Code        string    `json:"code"`
+	CustomerID  uuid.UUID `json:"customer_id"`
+	Status      string    `json:"status"`
+	RefundPaise int64     `json:"refund_paise"`
+	RefundTo    string    `json:"refund_to"`
+	Note        string    `json:"note"`
+	At          time.Time `json:"at"`
+}
+
+// onTicket tells the customer how their complaint was decided.
+func (s *Service) onTicket(ctx context.Context, e ticketEvent) error {
+	if e.Action != "resolved" || (!e.At.IsZero() && s.now().Sub(e.At) > staleOrderNews) {
+		return nil
+	}
+	tmpl := "ticket.closed"
+	if e.RefundPaise > 0 {
+		tmpl = "ticket.refunded"
+	}
+	vars := func(locale string) map[string]string {
+		v := map[string]string{"code": e.Code, "text": e.Note}
+		if e.RefundPaise > 0 {
+			key := "refund.source"
+			if e.RefundTo == "wallet" {
+				key = "refund.wallet"
+			}
+			v["text"] = render(key, locale, map[string]string{"amount": rupees(e.RefundPaise)}).Body
+			if e.Note != "" && e.Note != "Refunded automatically." {
+				v["text"] = e.Note + " " + v["text"]
+			}
+		}
+		return v
+	}
+	o := outgoing{user: e.CustomerID, app: "customer", channel: "push", kind: "order", template: tmpl, vars: vars,
+		data: map[string]string{"type": "ticket", "order_id": e.OrderID.String()}, orderID: &e.OrderID,
+		dedupe: "ticket:" + e.TicketID.String()}
+	if !s.prefs(ctx, e.CustomerID).OrderPush {
+		return nil
+	}
+	_, err := s.send(ctx, o)
+	return err
+}
+
 // HandleMessage acts on one Kafka message. Notifications are best effort:
 // unreadable messages are logged and skipped, database errors retried.
 func (s *Service) HandleMessage(ctx context.Context, topic string, value []byte) error {
@@ -123,6 +171,13 @@ func (s *Service) HandleMessage(ctx context.Context, topic string, value []byte)
 			return nil
 		}
 		return s.onOrder(ctx, e)
+	case TopicTicket:
+		var e ticketEvent
+		if err := json.Unmarshal(value, &e); err != nil || e.OrderID == uuid.Nil {
+			s.log.Warn("notify: bad ticket event", "err", err)
+			return nil
+		}
+		return s.onTicket(ctx, e)
 	case TopicOffersChanged:
 		var e offerEvent
 		if err := json.Unmarshal(value, &e); err != nil {

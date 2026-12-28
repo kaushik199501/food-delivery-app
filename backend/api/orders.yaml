@@ -338,6 +338,139 @@ paths:
       parameters: [{ name: customerID, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
         "200": { description: Use, content: { application/json: { schema: { $ref: "#/components/schemas/RefundUse" } } } }
+  /v1/orders/{id}/help:
+    get:
+      operationId: orderHelp
+      summary: What the help screen can offer for this order, and its complaint if there is one (customer)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: Help, content: { application/json: { schema: { $ref: "#/components/schemas/Help" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/orders/{id}/tickets:
+    post:
+      operationId: openTicket
+      summary: Report a problem; refunded at once when the rules allow, otherwise a person decides (customer)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [ticket]
+              properties:
+                ticket: { type: string, description: "TicketInput as JSON" }
+                photo: { type: array, maxItems: 3, items: { type: string, format: binary } }
+      responses:
+        "201": { description: Reported, content: { application/json: { schema: { $ref: "#/components/schemas/Ticket" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/tickets/{ticketID}:
+    get:
+      operationId: getTicket
+      summary: One complaint (its customer, restaurant or staff)
+      parameters: [{ name: ticketID, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: Complaint, content: { application/json: { schema: { $ref: "#/components/schemas/Ticket" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/tickets/{ticketID}/photos/{n}:
+    get:
+      operationId: ticketPhoto
+      summary: A complaint photo, counted from 0 (JPEG)
+      parameters:
+        - { name: ticketID, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: n, in: path, required: true, schema: { type: integer, minimum: 0, maximum: 2 } }
+      responses:
+        "200": { description: Photo, content: { image/jpeg: { schema: { type: string, format: binary } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{restaurantID}/tickets:
+    get:
+      operationId: restaurantTickets
+      summary: Complaints about this restaurant's orders, newest first (restaurant)
+      parameters:
+        - { name: restaurantID, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Complaints
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tickets, has_more, awaiting_answer]
+                properties:
+                  tickets: { type: array, items: { $ref: "#/components/schemas/Ticket" } }
+                  has_more: { type: boolean }
+                  awaiting_answer: { type: integer, description: Charges waiting for the restaurant to accept or dispute }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/tickets/{ticketID}/respond:
+    post:
+      operationId: respondToTicket
+      summary: Accept a complaint charge, or dispute it with a reason (restaurant)
+      parameters: [{ name: ticketID, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [accept], properties: { accept: { type: boolean }, note: { type: string, maxLength: 500 } } } } }
+      responses:
+        "200": { description: Answered, content: { application/json: { schema: { $ref: "#/components/schemas/Ticket" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/admin/tickets:
+    get:
+      operationId: adminTickets
+      summary: "The support desk: open (oldest first), disputed, or all (newest first) (admin)"
+      parameters:
+        - { name: view, in: query, schema: { type: string, enum: [open, disputed, all], default: open } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Complaints
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tickets, has_more]
+                properties:
+                  tickets: { type: array, items: { $ref: "#/components/schemas/Ticket" } }
+                  has_more: { type: boolean }
+  /v1/admin/tickets/{ticketID}/decide:
+    post:
+      operationId: decideTicket
+      summary: Refund (up to what was paid) or turn down an open complaint (admin)
+      parameters: [{ name: ticketID, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Decision" } } } }
+      responses:
+        "200": { description: Decided, content: { application/json: { schema: { $ref: "#/components/schemas/Ticket" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/admin/tickets/{ticketID}/dispute:
+    post:
+      operationId: settleDispute
+      summary: Decide a restaurant's dispute; waive gives the charge back on its next payout (admin)
+      parameters: [{ name: ticketID, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [waive], properties: { waive: { type: boolean }, note: { type: string, maxLength: 500 } } } } }
+      responses:
+        "200": { description: Decided, content: { application/json: { schema: { $ref: "#/components/schemas/Ticket" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/admin/settings/support:
+    get:
+      operationId: adminGetSupportRules
+      summary: Complaint window, automatic refunds and the restaurant's share (admin)
+      responses:
+        "200": { description: Rules, content: { application/json: { schema: { $ref: "#/components/schemas/SupportRules" } } } }
+    put:
+      operationId: adminPutSupportRules
+      summary: Change the complaint rules (fields left out keep their value) (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SupportRules" } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/SupportRules" } } } }
+        "400": { $ref: "#/components/responses/Error" }
   /v1/admin/payments:
     get:
       operationId: adminListPayments
@@ -521,6 +654,79 @@ components:
         restaurant_fault_penalty_pct: { type: integer, minimum: 0, maximum: 50, description: "Of the food, when a restaurant cancels after accepting" }
         monthly_refund_count: { type: integer, minimum: 1, maximum: 50 }
         monthly_refund_paise: { type: integer, minimum: 10000, maximum: 10000000 }
+    Issue: { type: string, enum: [missing_items, wrong_items, damaged, quality, not_delivered, payment, other] }
+    TicketItem:
+      type: object
+      required: [line_no, name, quantity, unit_price_paise]
+      properties:
+        line_no: { type: integer }
+        name: { type: string }
+        quantity: { type: integer }
+        unit_price_paise: { type: integer }
+    TicketInput:
+      type: object
+      required: [issue]
+      properties:
+        issue: { $ref: "#/components/schemas/Issue" }
+        items:
+          type: array
+          items: { type: object, required: [line_no, quantity], properties: { line_no: { type: integer }, quantity: { type: integer, minimum: 1 } } }
+        note: { type: string, maxLength: 1000 }
+        refund_to: { type: string, enum: ["", wallet, source], description: "Wallet (default, instant) or the original payment" }
+    Ticket:
+      type: object
+      required: [id, order_id, order_code, restaurant_id, issue, items, claimed_paise, note, photos, status, auto, refund_paise, restaurant_charge_paise, restaurant_status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        order_id: { type: string, format: uuid }
+        order_code: { type: string }
+        restaurant_id: { type: string, format: uuid }
+        customer_id: { type: string, format: uuid, description: Staff only }
+        issue: { $ref: "#/components/schemas/Issue" }
+        items: { type: array, items: { $ref: "#/components/schemas/TicketItem" } }
+        claimed_paise: { type: integer, description: What the reported items cost the customer }
+        note: { type: string }
+        photos: { type: integer, description: How many photos }
+        status: { type: string, enum: [open, resolved, rejected] }
+        auto: { type: boolean, description: Refunded by the rules without a person }
+        escalated_reason: { type: string, description: "Why a person must decide (staff only)" }
+        refund_paise: { type: integer }
+        refund_to: { type: string, enum: ["", wallet, source] }
+        fault: { type: string, enum: ["", restaurant, rider, platform, customer, none] }
+        restaurant_charge_paise: { type: integer, description: Taken from the restaurant's next payout }
+        restaurant_status: { type: string, enum: [none, pending, accepted, disputed, upheld, waived] }
+        restaurant_note: { type: string }
+        resolution_note: { type: string }
+        reply_by: { type: string, format: date-time, description: When support aims to answer an open complaint }
+        created_at: { type: string, format: date-time }
+        resolved_at: { type: string, format: date-time }
+        refund_use: { $ref: "#/components/schemas/RefundUse" }
+    Help:
+      type: object
+      required: [issues, photo_issues, reply_hours]
+      properties:
+        issues: { type: array, items: { $ref: "#/components/schemas/Issue" }, description: What can be reported now (empty once a complaint exists) }
+        complain_until: { type: string, format: date-time, description: Food problems can be reported until then }
+        photo_issues: { type: array, items: { $ref: "#/components/schemas/Issue" } }
+        reply_hours: { type: integer }
+        ticket: { $ref: "#/components/schemas/Ticket" }
+    Decision:
+      type: object
+      required: [refund_paise, fault, note]
+      properties:
+        refund_paise: { type: integer, minimum: 0 }
+        refund_to: { type: string, enum: ["", wallet, source] }
+        fault: { type: string, enum: [restaurant, rider, platform, customer, none] }
+        note: { type: string, maxLength: 500, description: Shown to the customer }
+    SupportRules:
+      type: object
+      required: [complain_hours, auto_refund, auto_refund_max_paise, restaurant_charge_pct, reply_hours]
+      properties:
+        complain_hours: { type: integer, minimum: 1, maximum: 168 }
+        auto_refund: { type: boolean }
+        auto_refund_max_paise: { type: integer, minimum: 0, maximum: 500000 }
+        restaurant_charge_pct: { type: integer, minimum: 0, maximum: 100 }
+        reply_hours: { type: integer, minimum: 1, maximum: 72 }
     RefundUse:
       type: object
       required: [count, paise, limit_count, limit_paise, over]

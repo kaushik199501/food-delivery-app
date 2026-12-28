@@ -159,7 +159,7 @@ func (s *Service) apply(ctx context.Context, ev GatewayPayment) error {
 		}
 		s.log.Warn("payments: money arrived for an order that no longer waits; refunding", "order", p.OrderID, "payment", ev.ProviderPaymentID)
 		_, err = q.CreateRefund(ctx, paymentsdb.CreateRefundParams{
-			OrderID: p.OrderID, PaymentID: uuid.NullUUID{UUID: p.ID, Valid: true}, CustomerID: p.CustomerID,
+			OrderID: p.OrderID, Kind: "order", PaymentID: uuid.NullUUID{UUID: p.ID, Valid: true}, CustomerID: p.CustomerID,
 			AmountPaise: p.AmountPaise, Destination: ToSource, Status: "pending", Reason: "paid after the order was closed",
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -279,8 +279,10 @@ func (s *Service) Wallet(ctx context.Context, customerID uuid.UUID, beforeID int
 
 // ---------- refunds ----------
 
-// RefundRequest is a full refund of a paid order.
+// RefundRequest is money back on an order: the order's own refund (a cancel)
+// or, with Support set, one from a complaint after delivery.
 type RefundRequest struct {
+	Support     bool
 	OrderID     uuid.UUID
 	CustomerID  uuid.UUID
 	Code        string
@@ -300,8 +302,15 @@ func (s *Service) Refund(ctx context.Context, tx pgx.Tx, r RefundRequest) (strin
 	if r.Method == "wallet" || r.Destination == ToWallet {
 		dest = ToWallet
 	}
+	kind, walletKind, note := "order", "refund", "Refund for order "+r.Code
+	if r.Support {
+		kind, walletKind, note = "support", "support_refund", "Refund for a problem with order "+r.Code
+	}
+	if r.Method == "cod" {
+		dest = ToWallet // nothing to send back to: cash was paid at the door
+	}
 	params := paymentsdb.CreateRefundParams{
-		OrderID: r.OrderID, CustomerID: r.CustomerID, AmountPaise: r.AmountPaise, Destination: dest, Status: "pending", Reason: r.Reason,
+		OrderID: r.OrderID, Kind: kind, CustomerID: r.CustomerID, AmountPaise: r.AmountPaise, Destination: dest, Status: "pending", Reason: r.Reason,
 	}
 	if dest == ToSource {
 		p, err := q.CapturedPaymentForOrder(ctx, r.OrderID)
@@ -318,7 +327,7 @@ func (s *Service) Refund(ctx context.Context, tx pgx.Tx, r RefundRequest) (strin
 	if dest == ToWallet {
 		now := time.Now()
 		params.Status, params.ProcessedAt = "processed", &now
-		if _, err := moveWallet(ctx, q, r.CustomerID, r.AmountPaise, "refund", r.OrderID, "Refund for order "+r.Code); err != nil {
+		if _, err := moveWallet(ctx, q, r.CustomerID, r.AmountPaise, walletKind, r.OrderID, note); err != nil {
 			return "", err
 		}
 	}
