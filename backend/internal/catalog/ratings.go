@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"time"
 
@@ -37,4 +38,46 @@ func (s *Service) HandleRated(ctx context.Context, value []byte) error {
 		return err
 	}
 	return s.InvalidateRestaurant(ctx, e.RestaurantID)
+}
+
+// TopicMissed is sent by orders when a restaurant keeps missing orders (#29).
+const TopicMissed = "restaurant.missed"
+
+type missedEvent struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	Misses       int       `json:"misses"`
+	Pause        bool      `json:"pause"`
+}
+
+// HandleMissed stops taking orders for a restaurant that missed too many in
+// a row, so more customers aren't left waiting. The kitchen turns itself back
+// on from its dashboard once someone is there.
+func (s *Service) HandleMissed(ctx context.Context, value []byte) error {
+	var e missedEvent
+	if err := json.Unmarshal(value, &e); err != nil || e.RestaurantID == uuid.Nil {
+		s.log.Warn("catalog: bad missed-orders event", "err", err)
+		return nil
+	}
+	if !e.Pause {
+		return nil
+	}
+	err := s.SetAccepting(ctx, e.RestaurantID, false)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err == nil {
+		s.log.Info("catalog: restaurant paused after missed orders", "restaurant", e.RestaurantID, "misses", e.Misses)
+	}
+	return err
+}
+
+// HandleEvent routes a Kafka record from the catalog's topics.
+func (s *Service) HandleEvent(ctx context.Context, topic string, value []byte) error {
+	switch topic {
+	case TopicRated:
+		return s.HandleRated(ctx, value)
+	case TopicMissed:
+		return s.HandleMissed(ctx, value)
+	}
+	return nil
 }

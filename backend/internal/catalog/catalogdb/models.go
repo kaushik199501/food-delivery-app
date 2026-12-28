@@ -637,6 +637,17 @@ type OrdersRating struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
+type OrdersRestaurantAlert struct {
+	ID             int64              `json:"id"`
+	RestaurantID   uuid.UUID          `json:"restaurant_id"`
+	RestaurantName string             `json:"restaurant_name"`
+	Kind           string             `json:"kind"`
+	Misses         int32              `json:"misses"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ResolvedAt     pgtype.Timestamptz `json:"resolved_at"`
+	ResolvedBy     pgtype.UUID        `json:"resolved_by"`
+}
+
 type OrdersSetting struct {
 	Key       string             `json:"key"`
 	Value     []byte             `json:"value"`

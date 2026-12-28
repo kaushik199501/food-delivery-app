@@ -68,17 +68,18 @@ func run(ctx context.Context, log *slog.Logger) error {
 
 	svc := catalog.NewService(catalogdb.New(pool), c, config.Duration("CATALOG_MENU_TTL", 5*time.Minute), log)
 
-	// Ratings from orders keep each restaurant's average current (#28).
+	// Ratings from orders keep each restaurant's average current (#28);
+	// restaurants that keep missing orders are paused (#29).
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "catalog", catalog.TopicRated)
+	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "catalog", catalog.TopicRated, catalog.TopicMissed)
 	if err != nil {
 		return err
 	}
 	defer consumer.Close()
 	go func() {
 		err := events.Consume(ctx, consumer, func(ctx context.Context, r *kgo.Record) error {
-			return svc.HandleRated(ctx, r.Value)
+			return svc.HandleEvent(ctx, r.Topic, r.Value)
 		})
 		if err != nil {
 			log.Error("catalog: rating consumer stopped", "err", err)

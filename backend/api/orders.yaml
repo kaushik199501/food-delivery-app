@@ -585,6 +585,54 @@ paths:
       responses:
         "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/RatingRules" } } } }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{restaurantID}/ops:
+    get:
+      operationId: restaurantOps
+      summary: How long the kitchen has to accept, and its recent missed orders (restaurant)
+      parameters: [{ name: restaurantID, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: Status, content: { application/json: { schema: { $ref: "#/components/schemas/OpsStatus" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{restaurantID}/sales:
+    get:
+      operationId: restaurantSales
+      summary: Sales dashboard for the last few Kolkata days (restaurant owner)
+      parameters:
+        - { name: restaurantID, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 90, default: 7 } }
+      responses:
+        "200": { description: Sales, content: { application/json: { schema: { $ref: "#/components/schemas/Sales" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/admin/restaurant-alerts:
+    get:
+      operationId: adminRestaurantAlerts
+      summary: Restaurants that keep missing orders, not yet handled (admin)
+      responses:
+        "200":
+          description: Alerts
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/RestaurantAlert" } } } }
+  /v1/admin/restaurant-alerts/{id}/resolve:
+    post:
+      operationId: adminResolveRestaurantAlert
+      summary: Mark an alert handled (admin)
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+      responses:
+        "204": { description: Handled }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/admin/settings/restaurant-ops:
+    get:
+      operationId: adminGetOpsRules
+      summary: Time to accept an order, and when missed orders alert ops or pause a restaurant (admin)
+      responses:
+        "200": { description: Rules, content: { application/json: { schema: { $ref: "#/components/schemas/OpsRules" } } } }
+    put:
+      operationId: adminPutOpsRules
+      summary: Change the restaurant operations rules (fields left out keep their value) (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/OpsRules" } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/OpsRules" } } } }
+        "400": { $ref: "#/components/responses/Error" }
   /v1/admin/payments:
     get:
       operationId: adminListPayments
@@ -954,6 +1002,72 @@ components:
         tip_days: { type: integer, minimum: 0, maximum: 7 }
         tip_max_paise: { type: integer }
         hold_reviews: { type: boolean, description: Every written review waits for a moderator }
+    OpsRules:
+      type: object
+      required: [accept_minutes, alert_after, pause_after, window_hours]
+      properties:
+        accept_minutes: { type: integer, minimum: 0, maximum: 30, description: "Minutes to accept before the order is rejected and refunded; 0 = off" }
+        alert_after: { type: integer, minimum: 1, maximum: 20, description: Missed orders that alert ops }
+        pause_after: { type: integer, minimum: 0, maximum: 50, description: "Missed orders that pause the restaurant; 0 = never" }
+        window_hours: { type: integer, minimum: 1, maximum: 168 }
+    OpsStatus:
+      type: object
+      required: [accept_minutes, misses, alert_after, pause_after, window_hours, paused_by_ops]
+      properties:
+        accept_minutes: { type: integer }
+        misses: { type: integer, description: Orders rejected for no answer in the window }
+        alert_after: { type: integer }
+        pause_after: { type: integer }
+        window_hours: { type: integer }
+        paused_by_ops: { type: boolean, description: "Paused for missed orders, and ops hasn't handled it yet" }
+    RestaurantAlert:
+      type: object
+      required: [id, restaurant_id, restaurant_name, kind, misses, created_at]
+      properties:
+        id: { type: integer }
+        restaurant_id: { type: string, format: uuid }
+        restaurant_name: { type: string }
+        kind: { type: string, enum: [missed, paused] }
+        misses: { type: integer }
+        created_at: { type: string, format: date-time }
+        resolved_at: { type: string, format: date-time, nullable: true }
+    SalesDay:
+      type: object
+      required: [day, delivered, rejected, cancelled, sales_paise]
+      properties:
+        day: { type: string, format: date }
+        delivered: { type: integer }
+        rejected: { type: integer }
+        cancelled: { type: integer }
+        sales_paise: { type: integer }
+    TopDish:
+      type: object
+      required: [item_id, name, quantity, sales_paise]
+      properties:
+        item_id: { type: string, format: uuid }
+        name: { type: string }
+        quantity: { type: integer }
+        sales_paise: { type: integer }
+    Sales:
+      type: object
+      required: [from, to, days, hours, top_dishes, orders, sales_paise, avg_order_paise, rejected, cancelled, missed, rejection_rate, accept_minutes, prep_minutes, rating, rating_count]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        days: { type: array, items: { $ref: "#/components/schemas/SalesDay" } }
+        hours: { type: array, items: { type: integer }, description: Delivered orders by Kolkata hour of day (24 entries) }
+        top_dishes: { type: array, items: { $ref: "#/components/schemas/TopDish" } }
+        orders: { type: integer, description: Delivered orders }
+        sales_paise: { type: integer, description: "Food sales after the restaurant's own discounts, before commission" }
+        avg_order_paise: { type: integer }
+        rejected: { type: integer }
+        cancelled: { type: integer }
+        missed: { type: integer, description: Rejected because nobody accepted in time }
+        rejection_rate: { type: number, description: "rejected / (delivered + rejected)" }
+        accept_minutes: { type: number }
+        prep_minutes: { type: number }
+        rating: { type: number }
+        rating_count: { type: integer }
     RefundUse:
       type: object
       required: [count, paise, limit_count, limit_paise, over]

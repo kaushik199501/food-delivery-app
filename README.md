@@ -208,6 +208,11 @@ curl -XPOST localhost:8083/v1/ratings/<order_id>/reply -H "Authorization: Bearer
 # Admin: reviews waiting for a check, publish or hide one
 curl "localhost:8083/v1/admin/reviews?view=pending" -H "Authorization: Bearer $ADMIN"
 curl -XPOST localhost:8083/v1/admin/reviews/<order_id>/moderate -H "Authorization: Bearer $ADMIN" -d '{"publish":false}'
+# Restaurant operations (#29): missed orders, the sales dashboard, ops alerts and their rules
+curl localhost:8083/v1/restaurants/<restaurant_id>/ops -H "Authorization: Bearer $OWNER"
+curl "localhost:8083/v1/restaurants/<restaurant_id>/sales?days=30" -H "Authorization: Bearer $OWNER"
+curl localhost:8083/v1/admin/restaurant-alerts -H "Authorization: Bearer $ADMIN"
+curl -XPUT localhost:8083/v1/admin/settings/restaurant-ops -H "Authorization: Bearer $ADMIN" -d '{"accept_minutes":10}'
 ```
 
 ### Live updates (realtime)

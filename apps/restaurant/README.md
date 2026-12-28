@@ -52,6 +52,14 @@ page reloads for 30 days through an httpOnly cookie.
 - **Reviews** (#28): the rating, how the stars spread, and every rating (food stars and tags;
   reviews being checked or hidden say so). **Reply** posts a public answer under the review;
   replies with phone numbers, links or rude words are refused.
+- **Orders board and missed orders** (#29): new orders count down to the auto-reject ("Accept
+  within 8 min or it's cancelled"; the admin sets the time). An order nobody accepts is
+  cancelled and the customer refunded. The header warns after a couple of misses and explains
+  it when we pause the restaurant; switch **Taking orders** back on when someone is watching.
+  On tablets the board shows two columns upright and three on its side, with bigger buttons.
+- **Sales** (#29, owners only, `src/app/(dash)/sales/page.tsx`): last 7 or 30 days: sales after
+  your own offers, delivered orders, average order, rating, rejection rate, time to accept and to
+  cook, sales by day, orders by hour (your rush) and best sellers.
 - **Complaints** (#27): what customers reported about your orders (dishes, note, photos), what
   they got back and what comes off your next payout. Ones waiting for your answer are first:
   **Accept**, or **Dispute** with a reason and our support team decides.

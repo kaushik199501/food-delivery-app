@@ -777,6 +777,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/restaurants/{restaurantID}/ops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How long the kitchen has to accept, and its recent missed orders (restaurant) */
+        get: operations["restaurantOps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sales dashboard for the last few Kolkata days (restaurant) */
+        get: operations["restaurantSales"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/restaurant-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Restaurants that keep missing orders, not yet handled (admin) */
+        get: operations["adminRestaurantAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/restaurant-alerts/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark an alert handled (admin) */
+        post: operations["adminResolveRestaurantAlert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/restaurant-ops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Time to accept an order, and when missed orders alert ops or pause a restaurant (admin) */
+        get: operations["adminGetOpsRules"];
+        /** Change the restaurant operations rules (fields left out keep their value) (admin) */
+        put: operations["adminPutOpsRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/payments": {
         parameters: {
             query?: never;
@@ -1159,6 +1245,78 @@ export interface components {
             tip_max_paise: number;
             /** @description Every written review waits for a moderator */
             hold_reviews: boolean;
+        };
+        OpsRules: {
+            /** @description Minutes to accept before the order is rejected and refunded; 0 = off */
+            accept_minutes: number;
+            /** @description Missed orders that alert ops */
+            alert_after: number;
+            /** @description Missed orders that pause the restaurant; 0 = never */
+            pause_after: number;
+            window_hours: number;
+        };
+        OpsStatus: {
+            accept_minutes: number;
+            /** @description Orders rejected for no answer in the window */
+            misses: number;
+            alert_after: number;
+            pause_after: number;
+            window_hours: number;
+            /** @description Paused for missed orders, and ops hasn't handled it yet */
+            paused_by_ops: boolean;
+        };
+        RestaurantAlert: {
+            id: number;
+            /** Format: uuid */
+            restaurant_id: string;
+            restaurant_name: string;
+            /** @enum {string} */
+            kind: "missed" | "paused";
+            misses: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            resolved_at?: string | null;
+        };
+        SalesDay: {
+            /** Format: date */
+            day: string;
+            delivered: number;
+            rejected: number;
+            cancelled: number;
+            sales_paise: number;
+        };
+        TopDish: {
+            /** Format: uuid */
+            item_id: string;
+            name: string;
+            quantity: number;
+            sales_paise: number;
+        };
+        Sales: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            days: components["schemas"]["SalesDay"][];
+            /** @description Delivered orders by Kolkata hour of day (24 entries) */
+            hours: number[];
+            top_dishes: components["schemas"]["TopDish"][];
+            /** @description Delivered orders */
+            orders: number;
+            /** @description Food sales after the restaurant's own discounts, before commission */
+            sales_paise: number;
+            avg_order_paise: number;
+            rejected: number;
+            cancelled: number;
+            /** @description Rejected because nobody accepted in time */
+            missed: number;
+            /** @description rejected / (delivered + rejected) */
+            rejection_rate: number;
+            accept_minutes: number;
+            prep_minutes: number;
+            rating: number;
+            rating_count: number;
         };
         RefundUse: {
             count: number;
@@ -2778,6 +2936,141 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RatingRules"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    restaurantOps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsStatus"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    restaurantSales: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sales */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sales"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    adminRestaurantAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Alerts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestaurantAlert"][];
+                };
+            };
+        };
+    };
+    adminResolveRestaurantAlert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Handled */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    adminGetOpsRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsRules"];
+                };
+            };
+        };
+    };
+    adminPutOpsRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpsRules"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpsRules"];
                 };
             };
             400: components["responses"]["Error"];

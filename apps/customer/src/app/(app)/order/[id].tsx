@@ -9,6 +9,7 @@ import { BillDetails } from "@/components/BillDetails";
 import { VegMark } from "@/components/food";
 import { RiderTracker } from "@/components/tracker";
 import { Button, Screen, T } from "@/components/ui";
+import { reasonText } from "@/lib/reasons";
 import { errorKey } from "@/lib/errors";
 import { useI18n } from "@/lib/i18n";
 import { useCart } from "@/lib/cart";
@@ -320,7 +321,7 @@ export default function OrderScreen() {
           <View style={styles.box}>
             {o.fault === "restaurant" ? <T>{t("order.fault.restaurant")}</T> : null}
             {o.fault === "rider" || o.fault === "platform" ? <T>{t("order.fault.ours")}</T> : null}
-            {o.cancel_reason ? <T variant="muted">{o.cancel_reason}</T> : null}
+            {reasonText(o.cancel_reason, t) ? <T variant="muted">{reasonText(o.cancel_reason, t)}</T> : null}
             {o.fault === "customer" && o.payment_status === "paid" && !o.refund_paise ? <T>{t("order.noRefundLate")}</T> : null}
             {o.payment_status === "refunded" ? (
               <T>

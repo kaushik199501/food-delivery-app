@@ -77,6 +77,7 @@ type Service struct {
 	support *settings.Store[SupportRules]
 	// ratingRules are the admin's settings for ratings and tips (#28).
 	ratingRules *settings.Store[RatingRules]
+	opsRules    *settings.Store[OpsRules]
 	blobs       blob.Store // private files: complaint photos
 	badges      badgeCache
 	pay         *payments.Service
@@ -99,7 +100,8 @@ func NewService(pool *pgxpool.Pool, catalog Catalog, pricing Pricing, pay *payme
 	guards := settings.New("safeguards", backend, DefaultSafeguards, 30*time.Second, log)
 	support := settings.New("support", backend, DefaultSupportRules, 30*time.Second, log)
 	ratingRules := settings.New("ratings", backend, DefaultRatingRules, 30*time.Second, log)
-	svc := &Service{pool: pool, q: q, catalog: catalog, pricing: store, guards: guards, support: support, ratingRules: ratingRules, pay: pay, log: log}
+	opsRules := settings.New("restaurant_ops", backend, DefaultOpsRules, 30*time.Second, log)
+	svc := &Service{pool: pool, q: q, catalog: catalog, pricing: store, guards: guards, support: support, ratingRules: ratingRules, opsRules: opsRules, pay: pay, log: log}
 	pay.SetOrders(svc)
 	return svc
 }

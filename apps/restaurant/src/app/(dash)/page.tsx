@@ -4,12 +4,13 @@ import type { Order, OrderStatus } from "@fd/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { applyChange, columns, isLate, minutesSince, newArrivals, PREP_CHOICES, REJECT_REASONS, type Column, type RejectReason } from "@/lib/board";
+import { acceptLeft, applyChange, columns, isLate, minutesSince, newArrivals, PREP_CHOICES, REJECT_REASONS, type Column, type RejectReason } from "@/lib/board";
 import { useI18n } from "@/lib/i18n";
 import { useOrderUpdates } from "@/lib/realtime";
 import { useRestaurant } from "@/lib/restaurant";
 import { useSession } from "@/lib/session";
 import { chime, enableSound, soundEnabled } from "@/lib/sound";
+import { useOps } from "@/lib/useOps";
 
 type Change = { id: string; to: OrderStatus; prep?: number; reason?: string; otp?: string };
 
@@ -24,7 +25,7 @@ export default function BoardPage() {
   const [sound, setSound] = useState(soundEnabled);
 
   useEffect(() => {
-    const i = setInterval(() => setNow(Date.now()), 30_000);
+    const i = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(i);
   }, []);
 
@@ -44,6 +45,7 @@ export default function BoardPage() {
     refetchInterval: connected ? 60_000 : 10_000,
   });
   const orders = board.data ?? [];
+  const acceptMinutes = useOps(restaurant.id).data?.accept_minutes;
 
   // Chime and flash the tab title for orders the kitchen hasn't seen yet.
   const seen = useRef<Set<string> | null>(null);
@@ -118,7 +120,7 @@ export default function BoardPage() {
             {board.isLoading && <div className="empty">{t("common.wait")}</div>}
             {!board.isLoading && cols[col].length === 0 && <div className="empty">{emptyText[col]}</div>}
             {cols[col].map((o) => (
-              <OrderCard key={o.id} order={o} now={now} busy={change.isPending && change.variables?.id === o.id} onChange={(c) => change.mutate(c)} />
+              <OrderCard key={o.id} order={o} now={now} acceptMinutes={acceptMinutes} busy={change.isPending && change.variables?.id === o.id} onChange={(c) => change.mutate(c)} />
             ))}
           </section>
         ))}
@@ -127,7 +129,19 @@ export default function BoardPage() {
   );
 }
 
-function OrderCard({ order: o, now, busy, onChange }: { order: Order; now: number; busy: boolean; onChange: (c: Change) => void }) {
+function OrderCard({
+  order: o,
+  now,
+  acceptMinutes,
+  busy,
+  onChange,
+}: {
+  order: Order;
+  now: number;
+  acceptMinutes?: number;
+  busy: boolean;
+  onChange: (c: Change) => void;
+}) {
   const { t, money } = useI18n();
   const [prep, setPrep] = useState<number>(o.prep_time_minutes ?? 20);
   const [rejecting, setRejecting] = useState(false);
@@ -135,6 +149,8 @@ function OrderCard({ order: o, now, busy, onChange }: { order: Order; now: numbe
   const [otp, setOtp] = useState("");
   const late = isLate(o, now);
   const age = o.status === "placed" ? minutesSince(o.placed_at, now) : minutesSince(o.accepted_at ?? o.placed_at, now);
+  // The order is rejected for the kitchen (and refunded) if nobody accepts in time.
+  const left = acceptLeft(o, now, acceptMinutes);
 
   return (
     <article className={`card${o.status === "placed" ? " new" : ""}${late ? " late" : ""}`} aria-busy={busy}>
@@ -146,6 +162,11 @@ function OrderCard({ order: o, now, busy, onChange }: { order: Order; now: numbe
             : t("rest.card.ago", { minutes: age })}
         </span>
       </div>
+      {left !== null && (
+        <p className={left <= 3 ? "countdown urgent" : "countdown"}>
+          {left > 0 ? t("rest.card.acceptLeft", { minutes: left }) : t("rest.card.acceptNow")}
+        </p>
+      )}
       <ul className="items">
         {o.items.map((l, n) => (
           <li key={`${l.item_id}-${n}`}>

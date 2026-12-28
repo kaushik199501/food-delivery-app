@@ -10,10 +10,12 @@ import { BusyControl } from "@/components/BusyControl";
 import { LanguagePicker } from "@/components/LanguagePicker";
 import { isOwner, restaurantIds } from "@/lib/board";
 import { useI18n } from "@/lib/i18n";
+import { opsBanner } from "@/lib/ops";
 import { RestaurantProvider } from "@/lib/restaurant";
 import { fetchRestaurantPage } from "@/lib/restaurantPage";
 import { useSession } from "@/lib/session";
 import { setStored, useStored } from "@/lib/stored";
+import { useOps } from "@/lib/useOps";
 
 const PICK_KEY = "fd.restaurant";
 
@@ -47,6 +49,8 @@ export default function DashLayout({ children }: { children: ReactNode }) {
   });
   const page = pages[ids.indexOf(current ?? "")]?.data;
   const accepting = page?.restaurant.is_accepting_orders ?? true;
+  const ops = useOps(current);
+  const missed = opsBanner(ops.data, accepting);
 
   const toggle = useMutation({
     mutationFn: async (next: boolean) => {
@@ -64,7 +68,10 @@ export default function DashLayout({ children }: { children: ReactNode }) {
       return { before };
     },
     onError: (_e, _v, c) => qc.setQueryData(["restaurant", current], c?.before),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["restaurant", current] }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["restaurant", current] });
+      void qc.invalidateQueries({ queryKey: ["ops", current] });
+    },
   });
 
   if (!ready || !tokens || applicant) return <p className="page muted">{t("common.wait")}</p>;
@@ -117,6 +124,11 @@ export default function DashLayout({ children }: { children: ReactNode }) {
             {t("rest.tab.complaints")}
           </Link>
           {isOwner(roles, current) && (
+            <Link href="/sales" aria-current={path === "/sales" ? "page" : undefined}>
+              {t("rest.tab.sales")}
+            </Link>
+          )}
+          {isOwner(roles, current) && (
             <Link href="/payouts" aria-current={path === "/payouts" ? "page" : undefined}>
               {t("rest.tab.payouts")}
             </Link>
@@ -139,7 +151,20 @@ export default function DashLayout({ children }: { children: ReactNode }) {
           {t("rest.logout")}
         </button>
       </header>
-      {!accepting && <div className="banner banner-off">{t("rest.pausedBanner")}</div>}
+      {missed?.kind === "paused" ? (
+        <div className="banner banner-off" role="alert">
+          {t("rest.ops.paused", { count: missed.misses })}
+        </div>
+      ) : (
+        !accepting && <div className="banner banner-off">{t("rest.pausedBanner")}</div>
+      )}
+      {missed?.kind === "warn" && (
+        <div className="banner banner-warn" role="status">
+          {missed.pauseAfter > 0
+            ? t("rest.ops.warn", { count: missed.misses, pause: missed.pauseAfter })
+            : t("rest.ops.warnNoPause", { count: missed.misses })}
+        </div>
+      )}
       {accepting && page && !page.open.open_now && (
         <div className="banner banner-off">
           {t("rest.outsideHours")}

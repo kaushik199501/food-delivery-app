@@ -176,6 +176,27 @@ func (q *Queries) CountLiveOrders(ctx context.Context, customerID uuid.UUID) (in
 	return column_1, err
 }
 
+const countMissedSince = `-- name: CountMissedSince :one
+SELECT count(*)::int FROM orders.orders
+WHERE restaurant_id = $1 AND status = 'rejected' AND cancel_reason = 'no_response'
+  AND placed_at >= $2 AND closed_at <= placed_at + make_interval(secs => $3::float8)
+`
+
+type CountMissedSinceParams struct {
+	RestaurantID   uuid.UUID `json:"restaurant_id"`
+	Since          time.Time `json:"since"`
+	MaxWaitSeconds float64   `json:"max_wait_seconds"`
+}
+
+// Only orders rejected soon after the kitchen's time ran out count: a backlog
+// swept after the orders service was down isn't the kitchen's fault.
+func (q *Queries) CountMissedSince(ctx context.Context, arg CountMissedSinceParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countMissedSince, arg.RestaurantID, arg.Since, arg.MaxWaitSeconds)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countPendingRestaurantTickets = `-- name: CountPendingRestaurantTickets :one
 SELECT count(*)::int FROM orders.tickets WHERE restaurant_id = $1 AND restaurant_status = 'pending'
 `
@@ -964,6 +985,40 @@ func (q *Queries) InsertRedemption(ctx context.Context, arg InsertRedemptionPara
 	return err
 }
 
+const insertRestaurantAlert = `-- name: InsertRestaurantAlert :one
+INSERT INTO orders.restaurant_alerts (restaurant_id, restaurant_name, kind, misses)
+VALUES ($1, $2, $3, $4)
+RETURNING id, restaurant_id, restaurant_name, kind, misses, created_at, resolved_at, resolved_by
+`
+
+type InsertRestaurantAlertParams struct {
+	RestaurantID   uuid.UUID `json:"restaurant_id"`
+	RestaurantName string    `json:"restaurant_name"`
+	Kind           string    `json:"kind"`
+	Misses         int32     `json:"misses"`
+}
+
+func (q *Queries) InsertRestaurantAlert(ctx context.Context, arg InsertRestaurantAlertParams) (OrdersRestaurantAlert, error) {
+	row := q.db.QueryRow(ctx, insertRestaurantAlert,
+		arg.RestaurantID,
+		arg.RestaurantName,
+		arg.Kind,
+		arg.Misses,
+	)
+	var i OrdersRestaurantAlert
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.RestaurantName,
+		&i.Kind,
+		&i.Misses,
+		&i.CreatedAt,
+		&i.ResolvedAt,
+		&i.ResolvedBy,
+	)
+	return i, err
+}
+
 const insertStatusEvent = `-- name: InsertStatusEvent :exec
 INSERT INTO orders.status_events (order_id, from_status, to_status, actor_role, actor_id, note)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -988,6 +1043,55 @@ func (q *Queries) InsertStatusEvent(ctx context.Context, arg InsertStatusEventPa
 		arg.Note,
 	)
 	return err
+}
+
+const latestRestaurantAlert = `-- name: LatestRestaurantAlert :one
+SELECT id, restaurant_id, restaurant_name, kind, misses, created_at, resolved_at, resolved_by FROM orders.restaurant_alerts
+WHERE restaurant_id = $1 ORDER BY created_at DESC LIMIT 1
+`
+
+func (q *Queries) LatestRestaurantAlert(ctx context.Context, restaurantID uuid.UUID) (OrdersRestaurantAlert, error) {
+	row := q.db.QueryRow(ctx, latestRestaurantAlert, restaurantID)
+	var i OrdersRestaurantAlert
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.RestaurantName,
+		&i.Kind,
+		&i.Misses,
+		&i.CreatedAt,
+		&i.ResolvedAt,
+		&i.ResolvedBy,
+	)
+	return i, err
+}
+
+const listAcceptExpired = `-- name: ListAcceptExpired :many
+
+SELECT id FROM orders.orders
+WHERE status = 'placed' AND placed_at < $1
+ORDER BY placed_at LIMIT 100
+`
+
+// Restaurant operations (#29)
+func (q *Queries) ListAcceptExpired(ctx context.Context, before time.Time) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listAcceptExpired, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listCoupons = `-- name: ListCoupons :many
@@ -1620,6 +1724,16 @@ func (q *Queries) LockCoupon(ctx context.Context, id uuid.UUID) (OrdersCoupon, e
 	return i, err
 }
 
+const lockRestaurantOps = `-- name: LockRestaurantOps :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 29))
+`
+
+// Serialises miss counting for one restaurant (two orders timing out at once).
+func (q *Queries) LockRestaurantOps(ctx context.Context, restaurantID string) error {
+	_, err := q.db.Exec(ctx, lockRestaurantOps, restaurantID)
+	return err
+}
+
 const lockRestaurantRatings = `-- name: LockRestaurantRatings :exec
 SELECT pg_advisory_xact_lock(hashtextextended($1::text, 28))
 `
@@ -1761,6 +1875,40 @@ func (q *Queries) ModerateReview(ctx context.Context, arg ModerateReviewParams) 
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const openRestaurantAlerts = `-- name: OpenRestaurantAlerts :many
+SELECT id, restaurant_id, restaurant_name, kind, misses, created_at, resolved_at, resolved_by FROM orders.restaurant_alerts WHERE resolved_at IS NULL
+ORDER BY created_at DESC LIMIT 200
+`
+
+func (q *Queries) OpenRestaurantAlerts(ctx context.Context) ([]OrdersRestaurantAlert, error) {
+	rows, err := q.db.Query(ctx, openRestaurantAlerts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersRestaurantAlert{}
+	for rows.Next() {
+		var i OrdersRestaurantAlert
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.RestaurantName,
+			&i.Kind,
+			&i.Misses,
+			&i.CreatedAt,
+			&i.ResolvedAt,
+			&i.ResolvedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const openTickets = `-- name: OpenTickets :many
@@ -1989,6 +2137,24 @@ func (q *Queries) RecentTickets(ctx context.Context, arg RecentTicketsParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const resolveRestaurantAlert = `-- name: ResolveRestaurantAlert :execrows
+UPDATE orders.restaurant_alerts SET resolved_at = now(), resolved_by = $1
+WHERE id = $2 AND resolved_at IS NULL
+`
+
+type ResolveRestaurantAlertParams struct {
+	ResolvedBy uuid.NullUUID `json:"resolved_by"`
+	ID         int64         `json:"id"`
+}
+
+func (q *Queries) ResolveRestaurantAlert(ctx context.Context, arg ResolveRestaurantAlertParams) (int64, error) {
+	result, err := q.db.Exec(ctx, resolveRestaurantAlert, arg.ResolvedBy, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const resolveTicket = `-- name: ResolveTicket :one
@@ -2241,6 +2407,174 @@ func (q *Queries) RiderTipsSince(ctx context.Context, arg RiderTipsSinceParams) 
 	var i RiderTipsSinceRow
 	err := row.Scan(&i.Paise, &i.Tips)
 	return i, err
+}
+
+const salesByDay = `-- name: SalesByDay :many
+SELECT (date_trunc('day', placed_at AT TIME ZONE 'Asia/Kolkata'))::date AS day,
+       count(*) FILTER (WHERE status = 'delivered')::int AS delivered,
+       count(*) FILTER (WHERE status = 'rejected')::int AS rejected,
+       count(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
+       coalesce(sum(items_total_paise - restaurant_discount_paise) FILTER (WHERE status = 'delivered'), 0)::bigint AS sales_paise
+FROM orders.orders
+WHERE restaurant_id = $1 AND placed_at >= $2 AND placed_at < $3 AND status <> 'awaiting_payment'
+GROUP BY 1 ORDER BY 1
+`
+
+type SalesByDayParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	FromAt       time.Time `json:"from_at"`
+	ToAt         time.Time `json:"to_at"`
+}
+
+type SalesByDayRow struct {
+	Day        pgtype.Date `json:"day"`
+	Delivered  int32       `json:"delivered"`
+	Rejected   int32       `json:"rejected"`
+	Cancelled  int32       `json:"cancelled"`
+	SalesPaise int64       `json:"sales_paise"`
+}
+
+// One row per Kolkata day with any orders between from and to.
+func (q *Queries) SalesByDay(ctx context.Context, arg SalesByDayParams) ([]SalesByDayRow, error) {
+	rows, err := q.db.Query(ctx, salesByDay, arg.RestaurantID, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SalesByDayRow{}
+	for rows.Next() {
+		var i SalesByDayRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.Delivered,
+			&i.Rejected,
+			&i.Cancelled,
+			&i.SalesPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const salesByHour = `-- name: SalesByHour :many
+SELECT extract(hour FROM placed_at AT TIME ZONE 'Asia/Kolkata')::int AS hour,
+       count(*)::int AS orders
+FROM orders.orders
+WHERE restaurant_id = $1 AND placed_at >= $2 AND placed_at < $3 AND status = 'delivered'
+GROUP BY 1 ORDER BY 1
+`
+
+type SalesByHourParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	FromAt       time.Time `json:"from_at"`
+	ToAt         time.Time `json:"to_at"`
+}
+
+type SalesByHourRow struct {
+	Hour   int32 `json:"hour"`
+	Orders int32 `json:"orders"`
+}
+
+// Delivered orders by Kolkata hour of day (0-23), for spotting the rush.
+func (q *Queries) SalesByHour(ctx context.Context, arg SalesByHourParams) ([]SalesByHourRow, error) {
+	rows, err := q.db.Query(ctx, salesByHour, arg.RestaurantID, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SalesByHourRow{}
+	for rows.Next() {
+		var i SalesByHourRow
+		if err := rows.Scan(&i.Hour, &i.Orders); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const salesTimes = `-- name: SalesTimes :one
+SELECT coalesce(avg(extract(epoch FROM accepted_at - placed_at)) / 60, 0)::float8 AS accept_minutes,
+       coalesce(avg(extract(epoch FROM ready_at - accepted_at)) FILTER (WHERE ready_at IS NOT NULL) / 60, 0)::float8 AS prep_minutes,
+       count(*) FILTER (WHERE status = 'rejected' AND cancel_reason = 'no_response')::int AS missed
+FROM orders.orders
+WHERE restaurant_id = $1 AND placed_at >= $2 AND placed_at < $3 AND status IN ('delivered', 'rejected')
+`
+
+type SalesTimesParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	FromAt       time.Time `json:"from_at"`
+	ToAt         time.Time `json:"to_at"`
+}
+
+type SalesTimesRow struct {
+	AcceptMinutes float64 `json:"accept_minutes"`
+	PrepMinutes   float64 `json:"prep_minutes"`
+	Missed        int32   `json:"missed"`
+}
+
+// Average minutes to accept and to have the food ready, over delivered orders.
+func (q *Queries) SalesTimes(ctx context.Context, arg SalesTimesParams) (SalesTimesRow, error) {
+	row := q.db.QueryRow(ctx, salesTimes, arg.RestaurantID, arg.FromAt, arg.ToAt)
+	var i SalesTimesRow
+	err := row.Scan(&i.AcceptMinutes, &i.PrepMinutes, &i.Missed)
+	return i, err
+}
+
+const salesTopDishes = `-- name: SalesTopDishes :many
+SELECT (max(i.item_id::text))::uuid AS item_id, i.name, sum(i.quantity)::int AS quantity,
+       sum(i.unit_price_paise * i.quantity)::bigint AS sales_paise
+FROM orders.orders o JOIN orders.order_items i ON i.order_id = o.id
+WHERE o.restaurant_id = $1 AND o.placed_at >= $2 AND o.placed_at < $3 AND o.status = 'delivered'
+GROUP BY i.name ORDER BY 3 DESC, 4 DESC LIMIT 10
+`
+
+type SalesTopDishesParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	FromAt       time.Time `json:"from_at"`
+	ToAt         time.Time `json:"to_at"`
+}
+
+type SalesTopDishesRow struct {
+	ItemID     uuid.UUID `json:"item_id"`
+	Name       string    `json:"name"`
+	Quantity   int32     `json:"quantity"`
+	SalesPaise int64     `json:"sales_paise"`
+}
+
+// Grouped by the dish's name as ordered, so a dish re-created in the menu
+// editor still counts as one best seller.
+func (q *Queries) SalesTopDishes(ctx context.Context, arg SalesTopDishesParams) ([]SalesTopDishesRow, error) {
+	rows, err := q.db.Query(ctx, salesTopDishes, arg.RestaurantID, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SalesTopDishesRow{}
+	for rows.Next() {
+		var i SalesTopDishesRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.Name,
+			&i.Quantity,
+			&i.SalesPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setRatingReply = `-- name: SetRatingReply :one

@@ -74,6 +74,9 @@ Only accounts with the admin role get in.
   fault it was (the restaurant's share comes off its next payout) and write the note the customer
   sees. For a dispute, **Give the charge back** or **Keep the charge**. Rules are in **Settings →
   Complaints**.
+- **Restaurant alerts** (#29): kitchens that didn't accept orders in time (the orders were
+  already rejected and refunded). Paused ones first. Call them, then **Handled**. When alerts and
+  pauses happen: **Settings → Restaurants that don't answer**.
 - **Reviews** (#28): reviews held back because they seem to have contact details or rude words
   (or all of them, if Settings → Ratings and tips says so). **Publish** or **Hide**; hidden ones
   can be published later. Stars count either way.

@@ -363,3 +363,74 @@ RETURNING *;
 -- name: RiderTipsSince :one
 SELECT coalesce(sum(amount_paise), 0)::bigint AS paise, count(*)::int AS tips
 FROM orders.tips WHERE rider_id = @rider_id AND status = 'paid' AND paid_at >= @since;
+
+-- Restaurant operations (#29)
+
+-- name: ListAcceptExpired :many
+SELECT id FROM orders.orders
+WHERE status = 'placed' AND placed_at < @before
+ORDER BY placed_at LIMIT 100;
+
+-- name: CountMissedSince :one
+-- Only orders rejected soon after the kitchen's time ran out count: a backlog
+-- swept after the orders service was down isn't the kitchen's fault.
+SELECT count(*)::int FROM orders.orders
+WHERE restaurant_id = @restaurant_id AND status = 'rejected' AND cancel_reason = 'no_response'
+  AND placed_at >= @since AND closed_at <= placed_at + make_interval(secs => @max_wait_seconds::float8);
+
+-- name: InsertRestaurantAlert :one
+INSERT INTO orders.restaurant_alerts (restaurant_id, restaurant_name, kind, misses)
+VALUES (@restaurant_id, @restaurant_name, @kind, @misses)
+RETURNING *;
+
+-- name: LatestRestaurantAlert :one
+SELECT * FROM orders.restaurant_alerts
+WHERE restaurant_id = @restaurant_id ORDER BY created_at DESC LIMIT 1;
+
+-- name: OpenRestaurantAlerts :many
+SELECT * FROM orders.restaurant_alerts WHERE resolved_at IS NULL
+ORDER BY created_at DESC LIMIT 200;
+
+-- name: ResolveRestaurantAlert :execrows
+UPDATE orders.restaurant_alerts SET resolved_at = now(), resolved_by = @resolved_by
+WHERE id = @id AND resolved_at IS NULL;
+
+-- name: SalesByDay :many
+-- One row per Kolkata day with any orders between from and to.
+SELECT (date_trunc('day', placed_at AT TIME ZONE 'Asia/Kolkata'))::date AS day,
+       count(*) FILTER (WHERE status = 'delivered')::int AS delivered,
+       count(*) FILTER (WHERE status = 'rejected')::int AS rejected,
+       count(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
+       coalesce(sum(items_total_paise - restaurant_discount_paise) FILTER (WHERE status = 'delivered'), 0)::bigint AS sales_paise
+FROM orders.orders
+WHERE restaurant_id = @restaurant_id AND placed_at >= @from_at AND placed_at < @to_at AND status <> 'awaiting_payment'
+GROUP BY 1 ORDER BY 1;
+
+-- name: SalesByHour :many
+-- Delivered orders by Kolkata hour of day (0-23), for spotting the rush.
+SELECT extract(hour FROM placed_at AT TIME ZONE 'Asia/Kolkata')::int AS hour,
+       count(*)::int AS orders
+FROM orders.orders
+WHERE restaurant_id = @restaurant_id AND placed_at >= @from_at AND placed_at < @to_at AND status = 'delivered'
+GROUP BY 1 ORDER BY 1;
+
+-- name: SalesTopDishes :many
+-- Grouped by the dish's name as ordered, so a dish re-created in the menu
+-- editor still counts as one best seller.
+SELECT (max(i.item_id::text))::uuid AS item_id, i.name, sum(i.quantity)::int AS quantity,
+       sum(i.unit_price_paise * i.quantity)::bigint AS sales_paise
+FROM orders.orders o JOIN orders.order_items i ON i.order_id = o.id
+WHERE o.restaurant_id = @restaurant_id AND o.placed_at >= @from_at AND o.placed_at < @to_at AND o.status = 'delivered'
+GROUP BY i.name ORDER BY 3 DESC, 4 DESC LIMIT 10;
+
+-- name: SalesTimes :one
+-- Average minutes to accept and to have the food ready, over delivered orders.
+SELECT coalesce(avg(extract(epoch FROM accepted_at - placed_at)) / 60, 0)::float8 AS accept_minutes,
+       coalesce(avg(extract(epoch FROM ready_at - accepted_at)) FILTER (WHERE ready_at IS NOT NULL) / 60, 0)::float8 AS prep_minutes,
+       count(*) FILTER (WHERE status = 'rejected' AND cancel_reason = 'no_response')::int AS missed
+FROM orders.orders
+WHERE restaurant_id = @restaurant_id AND placed_at >= @from_at AND placed_at < @to_at AND status IN ('delivered', 'rejected');
+
+-- name: LockRestaurantOps :exec
+-- Serialises miss counting for one restaurant (two orders timing out at once).
+SELECT pg_advisory_xact_lock(hashtextextended(@restaurant_id::text, 29));
