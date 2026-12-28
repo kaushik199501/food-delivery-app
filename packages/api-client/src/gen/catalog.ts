@@ -400,6 +400,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/zones/{id}/incident": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** The incident switch: pause the zone, add minutes to its ETAs and/or add a fee to its orders, in one change; all off to end it (ops) */
+        put: operations["adminZoneIncident"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/zones/{id}/delay": {
         parameters: {
             query?: never;
@@ -998,6 +1015,8 @@ export interface components {
             /** @description Added to every ETA in the zone; 0 normally */
             delay_minutes: number;
             delay_reason?: components["schemas"]["DelayReason"];
+            /** @description Incident fee on every order in the zone (#30); shown as the surge fee */
+            extra_fee_paise?: number;
         };
         /** @enum {string} */
         DelayReason: "rain" | "demand" | "traffic" | "festival";
@@ -1010,10 +1029,24 @@ export interface components {
             delay_minutes: number;
             /** @enum {string} */
             delay_reason: "" | "rain" | "demand" | "traffic" | "festival";
+            /** @description Incident fee on every order in the zone */
+            extra_fee_paise: number;
             /** @description Closed ring of [lng, lat] */
             polygon: number[][];
             /** Format: date-time */
             updated_at: string;
+        };
+        Incident: {
+            paused: boolean;
+            /** @description Shown to customers; required when paused */
+            pause_reason?: string;
+            delay_minutes: number;
+            /**
+             * @description Required with minutes or a fee
+             * @enum {string}
+             */
+            delay_reason?: "" | "rain" | "demand" | "traffic" | "festival";
+            extra_fee_paise: number;
         };
         ZoneInput: {
             name: string;
@@ -1873,6 +1906,34 @@ export interface operations {
                 };
                 content?: never;
             };
+            404: components["responses"]["Error"];
+        };
+    };
+    adminZoneIncident: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Incident"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Incident"];
+                };
+            };
+            400: components["responses"]["Error"];
             404: components["responses"]["Error"];
         };
     };

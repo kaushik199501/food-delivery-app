@@ -59,6 +59,8 @@ type Serviceability struct {
 		// Rain, high demand…: minutes added to every delivery in the zone.
 		DelayMinutes int    `json:"delay_minutes"`
 		DelayReason  string `json:"delay_reason"`
+		// An incident fee ops switched on for the zone (#30), added to the surge fee.
+		ExtraFeePaise int64 `json:"extra_fee_paise"`
 	} `json:"zone"`
 	SameZone bool `json:"same_zone"`
 }

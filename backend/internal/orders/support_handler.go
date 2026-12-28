@@ -31,7 +31,7 @@ func (h *Handler) supportRoutes(r chi.Router) {
 		r.Post("/v1/tickets/{ticketID}/respond", h.respondTicket)
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleAdmin))
+		r.Use(h.verifier.Staff())
 		r.Get("/v1/admin/tickets", h.adminTickets)
 		r.Post("/v1/admin/tickets/{ticketID}/decide", h.decideTicket)
 		r.Post("/v1/admin/tickets/{ticketID}/dispute", h.settleDispute)

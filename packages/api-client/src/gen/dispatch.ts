@@ -503,10 +503,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dispatch/admin/orders/{orderID}/reassign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take a trip from its rider before pickup and offer it to other riders now (ops) */
+        post: operations["reassignTrip"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every online rider and every open trip, for the live map (ops, support) */
+        get: operations["liveMap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        LiveRider: {
+            /** Format: uuid */
+            rider_id: string;
+            name: string;
+            vehicle: string;
+            lat: number;
+            lng: number;
+            /** Format: uuid */
+            busy_order_id?: string;
+        };
+        LiveJob: {
+            /** Format: uuid */
+            order_id: string;
+            code: string;
+            /** @enum {string} */
+            status: "searching" | "assigned";
+            picked_up: boolean;
+            /** Format: uuid */
+            rider_id?: string;
+            /** Format: uuid */
+            restaurant_id: string;
+            pickup_lat: number;
+            pickup_lng: number;
+            drop_lat: number;
+            drop_lng: number;
+            /** @description Offer rounds so far (searching trips) */
+            round: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        Live: {
+            riders: components["schemas"]["LiveRider"][];
+            jobs: components["schemas"]["LiveJob"][];
+            /** Format: date-time */
+            at: string;
+        };
         ErrorBody: {
             error: {
                 code: string;
@@ -1570,6 +1640,55 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
+        };
+    };
+    reassignTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderID: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Reassigned */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    liveMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Live */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Live"];
+                };
+            };
         };
     };
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/dispatch"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/audit"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/blob"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/cache"
@@ -68,6 +69,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	verifier.Audit = audit.New(pool, "dispatch", log) // every staff change (#30)
 	rc, err := cache.NewRedis(ctx, redisURL)
 	if err != nil {
 		return err

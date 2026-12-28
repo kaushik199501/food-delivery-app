@@ -41,6 +41,7 @@ type Querier interface {
 	UpdateZone(ctx context.Context, arg catalogdb.UpdateZoneParams) (int64, error)
 	PauseZone(ctx context.Context, arg catalogdb.PauseZoneParams) (int64, error)
 	SetZoneDelay(ctx context.Context, arg catalogdb.SetZoneDelayParams) (int64, error)
+	SetZoneIncident(ctx context.Context, arg catalogdb.SetZoneIncidentParams) (int64, error)
 	SetRestaurantBusy(ctx context.Context, arg catalogdb.SetRestaurantBusyParams) (int64, error)
 	DeleteZone(ctx context.Context, id uuid.UUID) (int64, error)
 	ListHours(ctx context.Context, ids []uuid.UUID) ([]catalogdb.CatalogRestaurantHour, error)
@@ -148,7 +149,8 @@ type RestaurantPage struct {
 	Open OpenState `json:"open"`
 }
 
-func pageKey(id uuid.UUID) string { return "catalog:restaurant-page:v3:" + id.String() }
+// PageKey is the cache key of a restaurant page; seed clears it after rewriting menus.
+func PageKey(id uuid.UUID) string { return "catalog:restaurant-page:v3:" + id.String() }
 
 // stamp fills in what depends on the time: open now, and which dishes are served now.
 func (p *RestaurantPage) stamp(now time.Time) {
@@ -167,7 +169,7 @@ func (p *RestaurantPage) stamp(now time.Time) {
 // categories the menu has.
 func (s *Service) RestaurantPage(ctx context.Context, id uuid.UUID) (RestaurantPage, error) {
 	var page RestaurantPage
-	key := pageKey(id)
+	key := PageKey(id)
 	if err := cache.GetJSON(ctx, s.cache, key, &page); err == nil {
 		page.stamp(s.now())
 		return page, nil
@@ -245,7 +247,7 @@ func (s *Service) SetItemAvailable(ctx context.Context, restaurantID, itemID uui
 
 // InvalidateRestaurant drops the cached page; call it after any menu edit.
 func (s *Service) InvalidateRestaurant(ctx context.Context, id uuid.UUID) error {
-	return s.cache.Delete(ctx, pageKey(id))
+	return s.cache.Delete(ctx, PageKey(id))
 }
 
 // groupMenu attaches items to their categories in memory, keeping category order.

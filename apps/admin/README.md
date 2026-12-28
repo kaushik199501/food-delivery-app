@@ -23,7 +23,11 @@ IDCTL_PASSWORD='choose-12+-chars' go run ./backend/cmd/idctl create-staff -email
 ```
 
 The first login shows a QR code for an authenticator app; later logins ask for the 6-digit code.
-Only accounts with the admin role get in.
+Admins see everything. Other staff get in too and see only their areas (#30): `staff_ops`
+(live map, orders, riders, zones), `staff_support` (orders, refunds, complaints, reviews, chats,
+customers), `staff_catalog` (restaurants, sign-ups, menus, banners), `staff_finance` (payments,
+payouts, rider cash) and `staff_marketing` (coupons, banners, messages). Admins add colleagues
+in **Staff**; `idctl create-staff -role staff_support` works too.
 
 ## Screens
 
@@ -94,6 +98,19 @@ Only accounts with the admin role get in.
   see (rain, high demand, late night), and rider offers and pay (time to accept, riders per round, base and per-km pay, min/max).
   Values are typed in rupees and saved in paise. Services pick up a change within 30 seconds.
   Taxes are fixed by law and not editable.
+
+- **Live map** (#30): riders online (green free, orange on a trip) and open trips (pickup blue,
+  drop purple, red while no rider has taken it), refreshed every 10 s. Pick a trip to zoom to it;
+  **Give to another rider** moves a trip before pickup and the old rider isn't offered it again.
+- **Order detail → Refund…** (#30, support and admins): refund part or all of a delivered order
+  to the wallet or the card/bank, with whose fault it was; it lands in the Support desk like a
+  complaint. **Give to another rider…** is here too.
+- **Delivery zones → extra fee** (#30): with a slowdown reason picked, add ₹10–50 to every order
+  in the zone; it shows on the bill as a surge fee.
+- **Staff** (#30, admins): everyone who can use the panel with a tick per area; changes apply at
+  once and roll back if refused. **Add a colleague** shows a one-time password.
+- **Audit log** (#30, admins): every change staff made, in plain words (refused ones in red),
+  newest first, with **Details** for the request; click a name to see only that person.
 
 ## Code
 

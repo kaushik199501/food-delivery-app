@@ -4,10 +4,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 
+import { canOpen, homeFor } from "@/lib/access";
 import { useSession } from "@/lib/session";
 
 const NAV = [
   { href: "/orders", label: "Orders" },
+  { href: "/live", label: "Live map" },
   { href: "/restaurants", label: "Restaurants" },
   { href: "/alerts", label: "Restaurant alerts" },
   { href: "/applications", label: "Sign-ups" },
@@ -21,6 +23,8 @@ const NAV = [
   { href: "/messages", label: "Messages" },
   { href: "/riders", label: "Riders" },
   { href: "/users", label: "All users" },
+  { href: "/staff", label: "Staff" },
+  { href: "/audit", label: "Audit log" },
   { href: "/settings", label: "Settings" },
 ];
 
@@ -34,12 +38,17 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   }, [ready, tokens, router]);
 
   if (!ready || !tokens) return <p className="page muted">Please wait…</p>;
+  // Staff see only the areas their role covers (#30); the server enforces it too.
+  const roles = tokens.user.roles;
+  const nav = NAV.filter((n) => canOpen(roles, n.href));
+  const section = NAV.find((n) => path.startsWith(n.href));
+  const blocked = section && !canOpen(roles, section.href);
 
   return (
     <div className="shell">
       <nav className="side" aria-label="Sections">
         <div className="brand">Admin</div>
-        {NAV.map((n) => (
+        {nav.map((n) => (
           <Link key={n.href} href={n.href} aria-current={path.startsWith(n.href) ? "page" : undefined}>
             {n.label}
           </Link>
@@ -51,7 +60,19 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           </button>
         </div>
       </nav>
-      <main className="main">{children}</main>
+      <main className="main">
+        {blocked ? (
+          <>
+            <h1>{section.label}</h1>
+            <p className="muted">
+              Your staff role doesn&apos;t cover this page. Ask an admin if you need it.{" "}
+              <Link href={homeFor(roles, nav.map((n) => n.href))}>Go to your pages</Link>
+            </p>
+          </>
+        ) : (
+          children
+        )}
+      </main>
     </div>
   );
 }

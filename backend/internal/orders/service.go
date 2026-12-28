@@ -251,6 +251,9 @@ func (s *Service) quote(ctx context.Context, customerID uuid.UUID, c Cart, withO
 	if err := serviceable(pc.Serviceability); err != nil {
 		return nil, err
 	}
+	if pc.Serviceability != nil {
+		pricing = withZoneFee(pricing, pc.Serviceability.Zone.ExtraFeePaise, pc.Serviceability.Zone.DelayReason)
+	}
 	if len(pc.Lines) != len(c.Lines) {
 		return nil, fmt.Errorf("catalog priced %d of %d lines", len(pc.Lines), len(c.Lines))
 	}
@@ -687,7 +690,7 @@ func mayView(c *auth.Claims, actor string, o ordersdb.OrdersOrder) bool {
 	case ActorRider:
 		return o.RiderID.Valid && o.RiderID.UUID == uid
 	case ActorAdmin:
-		return c.Has(auth.RoleAdmin)
+		return c.Staff(auth.RoleStaffOps, auth.RoleStaffSupport, auth.RoleStaffFinance)
 	}
 	return false
 }
@@ -887,6 +890,41 @@ func (s *Service) AssignRider(ctx context.Context, id, riderID uuid.UUID) error 
 		if err := qtx.InsertStatusEvent(ctx, ordersdb.InsertStatusEventParams{
 			OrderID: id, FromStatus: pgtype.Text{String: o.Status, Valid: true}, ToStatus: o.Status,
 			ActorRole: ActorSystem, ActorID: uuid.NullUUID{UUID: riderID, Valid: true}, Note: "rider assigned",
+		}); err != nil {
+			return err
+		}
+		updated, err := qtx.GetOrder(ctx, id)
+		if err != nil {
+			return err
+		}
+		return outbox(ctx, qtx, TopicOrderStatusChanged, updated)
+	})
+}
+
+// UnassignRider takes the order back from a rider before pickup, when ops
+// reassigns it (#30). Dispatch then offers it to other riders.
+func (s *Service) UnassignRider(ctx context.Context, id, riderID uuid.UUID, note string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		qtx := s.q.WithTx(tx)
+		o, err := qtx.GetOrderForUpdate(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if (o.Status != StatusAccepted && o.Status != StatusReady) || !o.RiderID.Valid || o.RiderID.UUID != riderID {
+			return errNotAllowed
+		}
+		if err := qtx.AssignRider(ctx, ordersdb.AssignRiderParams{ID: id}); err != nil {
+			return err
+		}
+		if note = strings.TrimSpace(note); note == "" {
+			note = "rider reassigned"
+		}
+		if err := qtx.InsertStatusEvent(ctx, ordersdb.InsertStatusEventParams{
+			OrderID: id, FromStatus: pgtype.Text{String: o.Status, Valid: true}, ToStatus: o.Status,
+			ActorRole: ActorAdmin, ActorID: uuid.NullUUID{UUID: riderID, Valid: true}, Note: note,
 		}); err != nil {
 			return err
 		}

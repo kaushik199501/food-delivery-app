@@ -121,6 +121,44 @@ func TestZonesAndHours(t *testing.T) {
 		t.Fatalf("back to normal: %d, want %d", got, before)
 	}
 
+	// The incident switch (#30): minutes and a fee together, then off again.
+	if err := svc.SetIncident(ctx, zid, Incident{ExtraFeePaise: 2000}); err == nil {
+		t.Fatal("a fee without a reason accepted")
+	}
+	if err := svc.SetIncident(ctx, zid, Incident{Paused: true}); err == nil {
+		t.Fatal("a pause without a reason accepted")
+	}
+	if err := svc.SetIncident(ctx, zid, Incident{ExtraFeePaise: 20000, DelayReason: "rain"}); err == nil {
+		t.Fatal("₹200 fee accepted")
+	}
+	if err := svc.SetIncident(ctx, zid, Incident{DelayMinutes: 15, DelayReason: "rain", ExtraFeePaise: 2000}); err != nil {
+		t.Fatal(err)
+	}
+	pc, _ = svc.PriceLines(ctx, parkStreet, []Choice{{ItemID: uuid.New()}}, &customer)
+	if pc.Serviceability.Zone.DelayMinutes != 15 || pc.Serviceability.Zone.ExtraFeePaise != 2000 || pc.Serviceability.Zone.Status != ZoneOK {
+		t.Fatalf("incident: %+v", pc.Serviceability.Zone)
+	}
+	// A fee alone (no extra minutes) keeps its reason.
+	if err := svc.SetIncident(ctx, zid, Incident{DelayReason: "demand", ExtraFeePaise: 1000}); err != nil {
+		t.Fatal(err)
+	}
+	if zs, _ := svc.Zones(ctx); zs[0].ExtraFeePaise != 1000 || zs[0].DelayReason != "demand" {
+		t.Fatalf("fee-only incident: %+v", zs[0])
+	}
+	// "On time" from the older delay switch ends the fee too.
+	if err := svc.SetZoneDelay(ctx, zid, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if zs, _ := svc.Zones(ctx); zs[0].ExtraFeePaise != 0 || zs[0].DelayReason != "" {
+		t.Fatalf("delay off kept the fee: %+v", zs[0])
+	}
+	if err := svc.SetIncident(ctx, zid, Incident{}); err != nil {
+		t.Fatal(err)
+	}
+	if zs, _ := svc.Zones(ctx); zs[0].ExtraFeePaise != 0 || zs[0].DelayMinutes != 0 || zs[0].DelayReason != "" {
+		t.Fatalf("incident not cleared: %+v", zs[0])
+	}
+
 	// Pause with a reason.
 	if err := svc.PauseZone(ctx, zid, true, ""); err == nil {
 		t.Fatal("pausing without a reason should fail")

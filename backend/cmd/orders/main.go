@@ -17,6 +17,7 @@ import (
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/orders"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/payments"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/audit"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/blob"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/config"
@@ -89,6 +90,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	verifier.Audit = audit.New(pool, "orders", log) // every staff change (#30)
 
 	internalKey := config.Env("INTERNAL_API_KEY", "")
 	catalog := &orders.HTTPCatalog{BaseURL: config.Env("CATALOG_INTERNAL_URL", "http://localhost:8081"), InternalKey: internalKey}

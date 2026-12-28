@@ -35,6 +35,16 @@ func (f *fakeOrders) Undeliverable(_ context.Context, orderID, riderID uuid.UUID
 	return f.fail
 }
 
+func (f *fakeOrders) Unassign(_ context.Context, orderID, riderID uuid.UUID, _ string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.assigned[orderID] != riderID {
+		return errors.New("not this rider's order")
+	}
+	delete(f.assigned, orderID)
+	return f.fail
+}
+
 func (f *fakeOrders) Assign(_ context.Context, orderID, riderID uuid.UUID) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

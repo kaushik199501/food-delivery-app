@@ -48,7 +48,7 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/v1/serviceability", h.serviceability)
 	r.Get("/v1/zones", h.zoneNames)
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantStaff, auth.RoleAdmin))
+		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantStaff, auth.RoleAdmin, auth.RoleStaffCatalog, auth.RoleStaffOps))
 		r.Get("/v1/restaurants/{id}/hours", h.getHours)
 		r.Put("/v1/restaurants/{id}/hours", h.putHours)
 		r.Put("/v1/restaurants/{id}/accepting-orders", h.setAccepting)
@@ -56,7 +56,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Put("/v1/restaurants/{id}/items/{itemID}/availability", h.setAvailable)
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleAdmin))
+		r.Use(h.verifier.Staff())
 		r.Get("/v1/admin/restaurants", h.adminList)
 		r.Get("/v1/admin/zones", h.listZones)
 		r.Post("/v1/admin/zones", h.createZone)
@@ -64,6 +64,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Delete("/v1/admin/zones/{id}", h.deleteZone)
 		r.Put("/v1/admin/zones/{id}/pause", h.pauseZone)
 		r.Put("/v1/admin/zones/{id}/delay", h.delayZone)
+		r.Put("/v1/admin/zones/{id}/incident", h.zoneIncident)
 	})
 }
 
@@ -84,7 +85,7 @@ func (h *Handler) adminList(w http.ResponseWriter, r *http.Request) {
 // canManage: owner or staff of this restaurant, or an admin.
 func canManage(r *http.Request, restaurantID uuid.UUID) bool {
 	c, ok := auth.FromContext(r.Context())
-	return ok && (c.Has(auth.RoleAdmin) || c.HasScoped(auth.RoleRestaurantOwner, restaurantID) || c.HasScoped(auth.RoleRestaurantStaff, restaurantID))
+	return ok && (c.Staff(auth.RoleStaffCatalog, auth.RoleStaffOps) || c.HasScoped(auth.RoleRestaurantOwner, restaurantID) || c.HasScoped(auth.RoleRestaurantStaff, restaurantID))
 }
 
 func (h *Handler) setAccepting(w http.ResponseWriter, r *http.Request) {
@@ -540,6 +541,16 @@ func (h *Handler) delayZone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.done(w, h.svc.SetZoneDelay(r.Context(), id, b.Minutes, b.Reason), map[string]any{"id": id, "delay_minutes": b.Minutes, "delay_reason": b.Reason})
+}
+
+// zoneIncident sets pause, extra minutes and extra fee together (#30).
+func (h *Handler) zoneIncident(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.zoneID(w, r)
+	var b Incident
+	if !ok || !decodeJSON(w, r, &b) {
+		return
+	}
+	h.done(w, h.svc.SetIncident(r.Context(), id, b), b)
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {

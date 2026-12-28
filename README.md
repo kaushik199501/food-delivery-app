@@ -83,6 +83,15 @@ curl -XPOST localhost:8082/v1/auth/signup      -d '{"signup_token":"...","full_n
 IDCTL_PASSWORD='a long password' go run ./backend/cmd/idctl create-staff -email admin@example.com -name Admin -role admin
 curl -XPOST localhost:8082/v1/auth/login -d '{"email":"admin@example.com","password":"a long password","app":"admin"}'
 # -> totp_setup_required: POST /v1/auth/totp/setup, scan otpauth_url, POST /v1/auth/totp/confirm
+# Narrower staff roles (#30): staff_ops, staff_support, staff_catalog, staff_finance, staff_marketing
+curl -XPOST localhost:8082/v1/admin/staff -H "Authorization: Bearer $ADMIN" \
+  -d '{"email":"riya@example.com","full_name":"Riya Sen","roles":["staff_support"]}'   # -> temporary_password
+curl "localhost:8082/v1/admin/audit?limit=20" -H "Authorization: Bearer $ADMIN"          # who changed what
+curl -XPOST localhost:8083/v1/admin/orders/<id>/refund -H "Authorization: Bearer $ADMIN" \
+  -d '{"refund_paise":12000,"fault":"restaurant","note":"Sorry, it arrived cold","refund_to":"wallet"}'
+curl -XPOST localhost:8084/v1/dispatch/admin/orders/<id>/reassign -H "Authorization: Bearer $ADMIN" -d '{"reason":"Rider stuck"}'
+curl -XPUT localhost:8081/v1/admin/zones/<id>/incident -H "Authorization: Bearer $ADMIN" \
+  -d '{"paused":false,"delay_minutes":15,"delay_reason":"rain","extra_fee_paise":2000}'
 ```
 
 ### Find food (catalog)

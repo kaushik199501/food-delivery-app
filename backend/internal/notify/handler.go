@@ -40,12 +40,12 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/v1/notify/calls", h.call)
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleCustomer, auth.RoleRider, auth.RoleAdmin))
+		r.Use(h.verifier.Middleware(auth.RoleCustomer, auth.RoleRider, auth.RoleAdmin, auth.RoleStaffSupport))
 		r.Get("/v1/notify/chat/{thread}", h.readChat)
 		r.Post("/v1/notify/chat/{thread}", h.postChat)
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleAdmin))
+		r.Use(h.verifier.Staff())
 		r.Get("/v1/notify/admin/support", h.inbox)
 		r.Post("/v1/notify/admin/support/{thread}/close", h.closeSupport)
 		r.Get("/v1/notify/admin/campaigns", h.campaigns)
@@ -58,7 +58,7 @@ func (h *Handler) Routes(r chi.Router) {
 func caller(r *http.Request) Caller {
 	c, _ := auth.FromContext(r.Context())
 	id, _ := c.UserID()
-	return Caller{ID: id, IsRider: c.Has(auth.RoleRider), IsAdmin: c.Has(auth.RoleAdmin)}
+	return Caller{ID: id, IsRider: c.Has(auth.RoleRider), IsAdmin: c.Staff(auth.RoleStaffSupport)}
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {

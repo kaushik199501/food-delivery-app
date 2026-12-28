@@ -13,12 +13,12 @@ import (
 
 func (h *Handler) opsRoutes(r chi.Router) {
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantStaff, auth.RoleAdmin))
+		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantStaff, auth.RoleAdmin, auth.RoleStaffOps, auth.RoleStaffCatalog))
 		r.Get("/v1/restaurants/{restaurantID}/ops", h.restaurantOps)
 		r.Get("/v1/restaurants/{restaurantID}/sales", h.sales)
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleAdmin))
+		r.Use(h.verifier.Staff())
 		r.Get("/v1/admin/restaurant-alerts", h.alerts)
 		r.Post("/v1/admin/restaurant-alerts/{id}/resolve", h.resolveAlert)
 		r.Get("/v1/admin/settings/restaurant-ops", h.getOpsRules)

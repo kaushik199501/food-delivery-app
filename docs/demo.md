@@ -189,6 +189,15 @@ the rider app on another. Admin on a second browser tab.
     the week's sales, the rush hours and best sellers. On a tablet held upright the board shows
     new orders on the left and cooking/ready on the right.
 
+23. **Admin operations.** As the demo admin open **Staff → Add a colleague**, tick **Support**
+    and note the temporary password. Log in as them in a private window: the menu shows only
+    orders, customers, complaints and the like, and **Settings** says the role doesn't cover it.
+    Back as admin, open **Audit log** to see both of you, with refused attempts in red. On a
+    delivered order use **Refund…**; on one going to the restaurant use **Give to another
+    rider…**. **Live map** shows riders online and trips waiting, refreshed every 10 seconds.
+    In **Delivery zones** pick **Slower: rain** and **+₹20 fee**: the next quote in the app
+    shows a ₹20 rain surge. Set it back to **On time** afterwards.
+
 ## When something goes wrong
 
 - `make demo` says a port is in use: something else is on 3000, 3001, 5432, 6379, 9092 or 8081-8087.

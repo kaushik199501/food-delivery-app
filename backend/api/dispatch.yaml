@@ -355,6 +355,27 @@ paths:
       responses:
         "200": { description: Photo, content: { image/jpeg: { schema: { type: string, format: binary } }, image/png: { schema: { type: string, format: binary } } } }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/orders/{orderID}/reassign:
+    post:
+      operationId: reassignTrip
+      summary: Take a trip from its rider before pickup and offer it to other riders now (ops)
+      parameters: [{ $ref: "#/components/parameters/OrderID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reason], additionalProperties: false, properties: { reason: { type: string, maxLength: 200 } } }
+      responses:
+        "204": { description: Reassigned }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/live:
+    get:
+      operationId: liveMap
+      summary: Every online rider and every open trip, for the live map (ops, support)
+      responses:
+        "200": { description: Live, content: { application/json: { schema: { $ref: "#/components/schemas/Live" } } } }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
@@ -378,6 +399,39 @@ components:
       description: Wait at the door
       content: { application/json: { schema: { $ref: "#/components/schemas/Unreachable" } } }
   schemas:
+    LiveRider:
+      type: object
+      required: [rider_id, name, vehicle, lat, lng]
+      properties:
+        rider_id: { type: string, format: uuid }
+        name: { type: string }
+        vehicle: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+        busy_order_id: { type: string, format: uuid }
+    LiveJob:
+      type: object
+      required: [order_id, code, status, picked_up, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, round, created_at]
+      properties:
+        order_id: { type: string, format: uuid }
+        code: { type: string }
+        status: { type: string, enum: [searching, assigned] }
+        picked_up: { type: boolean }
+        rider_id: { type: string, format: uuid }
+        restaurant_id: { type: string, format: uuid }
+        pickup_lat: { type: number }
+        pickup_lng: { type: number }
+        drop_lat: { type: number }
+        drop_lng: { type: number }
+        round: { type: integer, description: Offer rounds so far (searching trips) }
+        created_at: { type: string, format: date-time }
+    Live:
+      type: object
+      required: [riders, jobs, at]
+      properties:
+        riders: { type: array, items: { $ref: "#/components/schemas/LiveRider" } }
+        jobs: { type: array, items: { $ref: "#/components/schemas/LiveJob" } }
+        at: { type: string, format: date-time }
     ErrorBody:
       type: object
       required: [error]

@@ -254,3 +254,12 @@ export function createApi(config: ApiConfig) {
 }
 
 export type Api = ReturnType<typeof createApi>;
+
+// Admin operations (#30)
+export type StaffRole = IdentitySchemas["StaffRole"];
+export type StaffMember = IdentitySchemas["StaffMember"];
+export type AuditEvent = IdentitySchemas["AuditEvent"];
+export type LiveMap = DispatchSchemas["Live"];
+export type LiveRider = DispatchSchemas["LiveRider"];
+export type LiveJob = DispatchSchemas["LiveJob"];
+export type Incident = CatalogSchemas["Incident"];

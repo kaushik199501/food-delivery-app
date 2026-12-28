@@ -52,11 +52,12 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/v1/orders/{id}/handover", h.change(StatusPickedUp))
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleAdmin))
+		r.Use(h.verifier.Staff())
 		r.Get("/v1/admin/orders", h.adminList)
 		r.Get("/v1/admin/settings/pricing", h.getPricing)
 		r.Put("/v1/admin/settings/pricing", h.putPricing)
 		r.Post("/v1/admin/orders/{id}/cancel", h.change(StatusCancelled))
+		r.Post("/v1/admin/orders/{id}/refund", h.adminRefund)
 		r.Get("/v1/admin/settings/safeguards", h.getSafeguards)
 		r.Put("/v1/admin/settings/safeguards", h.putSafeguards)
 		r.Get("/v1/admin/customers/{customerID}/refunds", h.refundUse)
@@ -78,6 +79,7 @@ func (h *Handler) Routes(r chi.Router) {
 func (h *Handler) InternalRoutes(r chi.Router) {
 	r.Post("/internal/v1/orders/{id}/assign", h.assign)
 	r.Post("/internal/v1/orders/{id}/undeliverable", h.undeliverable)
+	r.Post("/internal/v1/orders/{id}/unassign", h.unassign)
 }
 
 func (h *Handler) quote(w http.ResponseWriter, r *http.Request) {
@@ -396,6 +398,26 @@ func (h *Handler) assign(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// unassign takes the order back from its rider (dispatch reassigns it, #30).
+func (h *Handler) unassign(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var b struct {
+		RiderID uuid.UUID `json:"rider_id"`
+		Note    string    `json:"note"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	if err := h.svc.UnassignRider(r.Context(), id, b.RiderID, b.Note); err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // undeliverable closes an order the rider couldn't hand over (dispatch checked the wait, calls and photo).
 func (h *Handler) undeliverable(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
@@ -446,4 +468,22 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 		return false
 	}
 	return true
+}
+
+// adminRefund refunds a delivered order from the admin order page (#30).
+func (h *Handler) adminRefund(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var d Decision
+	if !decode(w, r, &d) {
+		return
+	}
+	if d.RefundPaise <= 0 {
+		h.fail(w, invalid("enter an amount to refund"))
+		return
+	}
+	out, err := h.svc.AdminRefund(r.Context(), customerID(r), id, d)
+	h.reply(w, http.StatusOK, out, err)
 }

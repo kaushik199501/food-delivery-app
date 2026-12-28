@@ -1052,6 +1052,54 @@ func (q *Queries) OfferedRiders(ctx context.Context, orderID uuid.UUID) ([]uuid.
 	return items, nil
 }
 
+const openJobs = `-- name: OpenJobs :many
+
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at FROM dispatch.jobs WHERE status IN ('searching', 'assigned') ORDER BY created_at LIMIT 500
+`
+
+// Admin operations (#30)
+// Orders on the live map: looking for a rider, or on the way.
+func (q *Queries) OpenJobs(ctx context.Context) ([]DispatchJob, error) {
+	rows, err := q.db.Query(ctx, openJobs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DispatchJob{}
+	for rows.Next() {
+		var i DispatchJob
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.OrderCode,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.PickupLat,
+			&i.PickupLng,
+			&i.DropLat,
+			&i.DropLng,
+			&i.TripM,
+			&i.PayoutPaise,
+			&i.Status,
+			&i.RiderID,
+			&i.Round,
+			&i.RoundAt,
+			&i.CreatedAt,
+			&i.AssignedAt,
+			&i.FinishedAt,
+			&i.CashPaise,
+			&i.TipPaise,
+			&i.PickedUpAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const putSetting = `-- name: PutSetting :exec
 INSERT INTO dispatch.settings (key, value, updated_by, updated_at)
 VALUES ($1, $2, $3, now())
@@ -1096,6 +1144,30 @@ func (q *Queries) ReOffer(ctx context.Context, arg ReOfferParams) error {
 		arg.ExpiresAt,
 	)
 	return err
+}
+
+const reassignedRiders = `-- name: ReassignedRiders :many
+SELECT rider_id FROM dispatch.offers WHERE order_id = $1 AND status = 'reassigned'
+`
+
+func (q *Queries) ReassignedRiders(ctx context.Context, orderID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, reassignedRiders, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var rider_id uuid.UUID
+		if err := rows.Scan(&rider_id); err != nil {
+			return nil, err
+		}
+		items = append(items, rider_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const recentOpenSOS = `-- name: RecentOpenSOS :one
@@ -1191,6 +1263,36 @@ func (q *Queries) RiderEarnings(ctx context.Context, arg RiderEarningsParams) (R
 	var i RiderEarningsRow
 	err := row.Scan(&i.Trips, &i.PayoutPaise, &i.TipPaise)
 	return i, err
+}
+
+const riderNames = `-- name: RiderNames :many
+SELECT rider_id, full_name, vehicle FROM dispatch.riders WHERE rider_id = ANY($1::uuid[])
+`
+
+type RiderNamesRow struct {
+	RiderID  uuid.UUID `json:"rider_id"`
+	FullName string    `json:"full_name"`
+	Vehicle  string    `json:"vehicle"`
+}
+
+func (q *Queries) RiderNames(ctx context.Context, riderIds []uuid.UUID) ([]RiderNamesRow, error) {
+	rows, err := q.db.Query(ctx, riderNames, riderIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RiderNamesRow{}
+	for rows.Next() {
+		var i RiderNamesRow
+		if err := rows.Scan(&i.RiderID, &i.FullName, &i.Vehicle); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const ridersOverCash = `-- name: RidersOverCash :many
@@ -1330,6 +1432,22 @@ type SetJobTipParams struct {
 
 func (q *Queries) SetJobTip(ctx context.Context, arg SetJobTipParams) error {
 	_, err := q.db.Exec(ctx, setJobTip, arg.TipPaise, arg.OrderID)
+	return err
+}
+
+const setOfferReassigned = `-- name: SetOfferReassigned :exec
+UPDATE dispatch.offers SET status = 'reassigned', responded_at = now()
+WHERE order_id = $1 AND rider_id = $2 AND status = 'accepted'
+`
+
+type SetOfferReassignedParams struct {
+	OrderID uuid.UUID `json:"order_id"`
+	RiderID uuid.UUID `json:"rider_id"`
+}
+
+// The rider's accepted offer ends when ops gives the trip to someone else.
+func (q *Queries) SetOfferReassigned(ctx context.Context, arg SetOfferReassignedParams) error {
+	_, err := q.db.Exec(ctx, setOfferReassigned, arg.OrderID, arg.RiderID)
 	return err
 }
 

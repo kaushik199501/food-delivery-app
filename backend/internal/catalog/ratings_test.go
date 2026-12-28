@@ -29,7 +29,7 @@ func TestHandleRated(t *testing.T) {
 	c := cache.NewMemory()
 	s := NewService(q, c, time.Minute, slog.Default())
 	ctx := context.Background()
-	if err := c.Set(ctx, pageKey(id), []byte("old page"), time.Minute); err != nil {
+	if err := c.Set(ctx, PageKey(id), []byte("old page"), time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.HandleRated(ctx, []byte(`{"restaurant_id":"`+id.String()+`","rating":4.55,"rating_count":2}`)); err != nil {
@@ -38,7 +38,7 @@ func TestHandleRated(t *testing.T) {
 	if r := q.restaurants[id]; r.Rating != 4.6 || r.RatingCount != 2 {
 		t.Fatalf("rating %+v", r)
 	}
-	if b, _ := c.Get(ctx, pageKey(id)); b != nil {
+	if b, _ := c.Get(ctx, PageKey(id)); b != nil {
 		t.Fatal("cached page kept")
 	}
 	// Bad messages are skipped, not retried.

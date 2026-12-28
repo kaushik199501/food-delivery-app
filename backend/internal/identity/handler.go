@@ -50,13 +50,86 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/places/reverse", h.reversePlace)
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.svc.verify.Middleware(auth.RoleAdmin))
+		r.Use(h.svc.verify.Staff())
 		r.Get("/v1/admin/users", h.adminUsers)
 		r.Put("/v1/admin/users/{id}/status", h.setStatus)
+		r.Get("/v1/admin/staff", h.listStaff)
+		r.Post("/v1/admin/staff", h.createStaff)
+		r.Put("/v1/admin/staff/{id}/roles", h.setStaffRoles)
+		r.Get("/v1/admin/audit", h.auditLog)
 	})
 }
 
-var knownRoles = map[string]bool{auth.RoleCustomer: true, auth.RoleRider: true, auth.RoleRestaurantOwner: true, auth.RoleRestaurantStaff: true, auth.RoleApplicant: true, auth.RoleAdmin: true}
+func (h *Handler) listStaff(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.ListStaff(r.Context())
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"staff": out})
+}
+
+func (h *Handler) createStaff(w http.ResponseWriter, r *http.Request) {
+	var in NewStaff
+	if !decode(w, r, &in) {
+		return
+	}
+	out, err := h.svc.CreateStaff(r.Context(), in)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store") // carries a password
+	httpx.JSON(w, http.StatusCreated, out)
+}
+
+func (h *Handler) setStaffRoles(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "id must be a UUID")
+		return
+	}
+	var body struct {
+		Roles []string `json:"roles"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	c, _ := auth.FromContext(r.Context())
+	me, _ := c.UserID()
+	if err := h.svc.SetStaffRoles(r.Context(), me, id, body.Roles); err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) auditLog(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	var actor *uuid.UUID
+	if v := q.Get("actor_id"); v != "" {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			httpx.Fail(w, http.StatusBadRequest, "invalid_request", "actor_id must be a UUID")
+			return
+		}
+		actor = &id
+	}
+	before, _ := strconv.ParseInt(q.Get("before_id"), 10, 64)
+	limit := int32(50)
+	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 && n <= 200 {
+		limit = int32(n)
+	}
+	out, err := h.svc.AuditLog(r.Context(), actor, before, limit)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"events": out})
+}
+
+var knownRoles = map[string]bool{auth.RoleCustomer: true, auth.RoleRider: true, auth.RoleRestaurantOwner: true, auth.RoleRestaurantStaff: true, auth.RoleApplicant: true, auth.RoleAdmin: true,
+	auth.RoleStaffOps: true, auth.RoleStaffSupport: true, auth.RoleStaffCatalog: true, auth.RoleStaffFinance: true, auth.RoleStaffMarketing: true}
 
 // InternalRoutes are for other services only (shared key, never public).
 func (h *Handler) InternalRoutes(r chi.Router, key string) {

@@ -1410,19 +1410,20 @@ func (q *Queries) ListVariantsForRestaurant(ctx context.Context, restaurantID uu
 }
 
 const listZones = `-- name: ListZones :many
-SELECT id, name, is_paused, pause_reason, delay_minutes, delay_reason, ST_AsGeoJSON(area)::text AS geojson, updated_at
+SELECT id, name, is_paused, pause_reason, delay_minutes, delay_reason, extra_fee_paise, ST_AsGeoJSON(area)::text AS geojson, updated_at
 FROM catalog.zones ORDER BY name
 `
 
 type ListZonesRow struct {
-	ID           uuid.UUID          `json:"id"`
-	Name         string             `json:"name"`
-	IsPaused     bool               `json:"is_paused"`
-	PauseReason  string             `json:"pause_reason"`
-	DelayMinutes int16              `json:"delay_minutes"`
-	DelayReason  string             `json:"delay_reason"`
-	Geojson      string             `json:"geojson"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	ID            uuid.UUID          `json:"id"`
+	Name          string             `json:"name"`
+	IsPaused      bool               `json:"is_paused"`
+	PauseReason   string             `json:"pause_reason"`
+	DelayMinutes  int16              `json:"delay_minutes"`
+	DelayReason   string             `json:"delay_reason"`
+	ExtraFeePaise int32              `json:"extra_fee_paise"`
+	Geojson       string             `json:"geojson"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) ListZones(ctx context.Context) ([]ListZonesRow, error) {
@@ -1441,6 +1442,7 @@ func (q *Queries) ListZones(ctx context.Context) ([]ListZonesRow, error) {
 			&i.PauseReason,
 			&i.DelayMinutes,
 			&i.DelayReason,
+			&i.ExtraFeePaise,
 			&i.Geojson,
 			&i.UpdatedAt,
 		); err != nil {
@@ -1922,7 +1924,8 @@ func (q *Queries) SetRestaurantRating(ctx context.Context, arg SetRestaurantRati
 }
 
 const setZoneDelay = `-- name: SetZoneDelay :execrows
-UPDATE catalog.zones SET delay_minutes = $1, delay_reason = $2, updated_at = now()
+UPDATE catalog.zones SET delay_minutes = $1, delay_reason = $2,
+    extra_fee_paise = CASE WHEN $1::smallint = 0 THEN 0 ELSE extra_fee_paise END, updated_at = now()
 WHERE id = $3
 `
 
@@ -1932,8 +1935,40 @@ type SetZoneDelayParams struct {
 	ID           uuid.UUID `json:"id"`
 }
 
+// "On time" (0 minutes) also ends any extra fee: the zone is back to normal.
 func (q *Queries) SetZoneDelay(ctx context.Context, arg SetZoneDelayParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setZoneDelay, arg.DelayMinutes, arg.DelayReason, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setZoneIncident = `-- name: SetZoneIncident :execrows
+UPDATE catalog.zones SET is_paused = $1, pause_reason = $2,
+    delay_minutes = $3, delay_reason = $4, extra_fee_paise = $5, updated_at = now()
+WHERE id = $6
+`
+
+type SetZoneIncidentParams struct {
+	IsPaused      bool      `json:"is_paused"`
+	PauseReason   string    `json:"pause_reason"`
+	DelayMinutes  int16     `json:"delay_minutes"`
+	DelayReason   string    `json:"delay_reason"`
+	ExtraFeePaise int32     `json:"extra_fee_paise"`
+	ID            uuid.UUID `json:"id"`
+}
+
+// The incident switch (#30): pause, extra minutes and an extra fee together.
+func (q *Queries) SetZoneIncident(ctx context.Context, arg SetZoneIncidentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setZoneIncident,
+		arg.IsPaused,
+		arg.PauseReason,
+		arg.DelayMinutes,
+		arg.DelayReason,
+		arg.ExtraFeePaise,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -2279,7 +2314,7 @@ func (q *Queries) ValidShape(ctx context.Context, geojson string) (bool, error) 
 }
 
 const zoneAt = `-- name: ZoneAt :one
-SELECT id, name, is_paused, pause_reason, delay_minutes, delay_reason
+SELECT id, name, is_paused, pause_reason, delay_minutes, delay_reason, extra_fee_paise
 FROM catalog.zones
 WHERE ST_Covers(area, ST_MakePoint($1::float8, $2::float8)::geography)
 ORDER BY ST_Area(area)
@@ -2292,12 +2327,13 @@ type ZoneAtParams struct {
 }
 
 type ZoneAtRow struct {
-	ID           uuid.UUID `json:"id"`
-	Name         string    `json:"name"`
-	IsPaused     bool      `json:"is_paused"`
-	PauseReason  string    `json:"pause_reason"`
-	DelayMinutes int16     `json:"delay_minutes"`
-	DelayReason  string    `json:"delay_reason"`
+	ID            uuid.UUID `json:"id"`
+	Name          string    `json:"name"`
+	IsPaused      bool      `json:"is_paused"`
+	PauseReason   string    `json:"pause_reason"`
+	DelayMinutes  int16     `json:"delay_minutes"`
+	DelayReason   string    `json:"delay_reason"`
+	ExtraFeePaise int32     `json:"extra_fee_paise"`
 }
 
 // The smallest zone covering a point. Uses zones_area_gist.
@@ -2311,6 +2347,7 @@ func (q *Queries) ZoneAt(ctx context.Context, arg ZoneAtParams) (ZoneAtRow, erro
 		&i.PauseReason,
 		&i.DelayMinutes,
 		&i.DelayReason,
+		&i.ExtraFeePaise,
 	)
 	return i, err
 }
