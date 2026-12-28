@@ -16,6 +16,9 @@ Background location needs a development build (Expo Go can't run it):
 ## How a rider uses it
 
 1. **Log in** with the phone number our team registered (riders can't sign up in the app).
+   The first time, **Your documents** asks for name, vehicle, number plate, driving licence, PAN and
+   bank account. Each field says what's wrong if a number doesn't look right. Pick your zone.
+   Once verified you can go online.
 2. **Go online**: one big switch. The app asks for location, ideally "Allow all the time".
    While online, Android shows a notification and the phone reports its position every 15 s,
    also with the screen off.
@@ -25,8 +28,17 @@ Background location needs a development build (Expo Go can't run it):
    the screen shows whether the food is still cooking or packed. The restaurant types the code to hand over.
 5. **Deliver**: Navigate to the address, read the note, collect cash if it's cash on delivery
    (the amount is shown), type the customer's 4-digit code and tap Mark delivered.
-6. **Earnings**: today's pay on the home screen; the Earnings screen shows pay owed, cash held,
-   the net (who pays whom) and recent trips.
+6. **Earnings**: today's pay, tips and bonus on the home screen; the Earnings screen shows pay owed,
+   cash held, the net (who pays whom), a weekly statement (arrows for past weeks) and recent trips.
+7. **Cash**: a bar shows the cash held against the limit (₹2,000 by default). At the limit the app
+   says to deposit it at the hub or by UPI; until staff record it you get no cash orders.
+8. **Bonuses**: "8 trips today, ₹100" cards with progress. Paid automatically when reached.
+9. **Customer not answering**: at the door (within 300 m) tap **Customer not answering**. Call
+   twice, wait out the timer, take a photo of the door and close. You are paid the trip; the app
+   says whether to bring the food back to the restaurant or not.
+10. **SOS**: hold the red SOS button for one second. Our team sees where you are and calls you.
+   **Help** has the insurance cover, e-Shram and emergency numbers.
+11. **No signal?** "Delivered" and call taps are saved on the phone and sent when you're back online.
 
 ## Code
 
@@ -35,4 +47,9 @@ Background location needs a development build (Expo Go can't run it):
 - `src/lib/realtime.ts`: Socket.IO; `offers:changed` and `order:updated` refresh the screens at once.
   Polling (4 s without the socket, 20 s with it) is the safety net.
 - `src/lib/trip.ts`: pure helpers (step from status, countdown, maps links, cash to collect), unit tested.
-- `src/app/(app)`: `index` (home, online switch, offers), `trip` (pickup then drop), `earnings`.
+- `src/lib/outbox.ts` + `queue.ts`: offline queue in SecureStore, retried every 15 s and on resume.
+- `src/components/DoorWait.tsx` (closed-door flow with camera), `SOSButton.tsx` (1 s hold).
+- `src/app/(app)`: `index` (home, online switch, offers, bonuses, cash bar), `trip` (pickup then drop),
+  `earnings` (weekly statement), `documents` (KYC + zone), `cash`, `help`, `sos`.
+- Env: `EXPO_PUBLIC_SUPPORT_PHONE` (rider support line) and `EXPO_PUBLIC_MASKED_CALL_NUMBER`
+  (stub until masked calls launch).

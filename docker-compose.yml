@@ -139,6 +139,12 @@ services:
     depends_on:
       kafka: { condition: service_healthy }
       orders: { condition: service_healthy }
+    # Rider KYC is sealed in Postgres; doorstep photos (customer not reachable) go
+    # to BLOB_DIR here and to the private KYC_S3_BUCKET in production.
+    environment:
+      <<: *backendenv
+      BLOB_DIR: /data/blobs
+    volumes: [blobs:/data/blobs]
     healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8084/readyz"] }
 
   realtime:
