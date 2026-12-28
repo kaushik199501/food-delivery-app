@@ -187,3 +187,21 @@ func pct(amount, bp int64) int64 { return (amount*bp + 5000) / 10000 }
 // DistanceM is the great-circle distance in metres. Road distance comes with
 // MapmyIndia routing in #17; straight-line is close enough for fees in a city.
 func DistanceM(lat1, lng1, lat2, lng2 float64) int { return geo.DistanceM(lat1, lng1, lat2, lng2) }
+
+// withZoneFee adds a zone's incident fee (#30) to the surge fee, so the
+// customer sees one "surge" line with its reason and the ledger books it the
+// same way. Rain stays rain; any other zone trouble shows as high demand.
+func withZoneFee(p Pricing, feePaise int64, reason string) Pricing {
+	if feePaise <= 0 {
+		return p
+	}
+	if !p.SurgeOn {
+		p.SurgeFeePaise, p.SurgeOn = 0, true
+		p.SurgeReason = "demand"
+		if reason == "rain" {
+			p.SurgeReason = "rain"
+		}
+	}
+	p.SurgeFeePaise += feePaise
+	return p
+}

@@ -271,3 +271,20 @@ SELECT value FROM dispatch.settings WHERE key = @key;
 INSERT INTO dispatch.settings (key, value, updated_by, updated_at)
 VALUES (@key, @value, @updated_by, now())
 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now();
+
+-- Admin operations (#30)
+
+-- name: OpenJobs :many
+-- Orders on the live map: looking for a rider, or on the way.
+SELECT * FROM dispatch.jobs WHERE status IN ('searching', 'assigned') ORDER BY created_at LIMIT 500;
+
+-- name: RiderNames :many
+SELECT rider_id, full_name, vehicle FROM dispatch.riders WHERE rider_id = ANY(@rider_ids::uuid[]);
+
+-- name: SetOfferReassigned :exec
+-- The rider's accepted offer ends when ops gives the trip to someone else.
+UPDATE dispatch.offers SET status = 'reassigned', responded_at = now()
+WHERE order_id = @order_id AND rider_id = @rider_id AND status = 'accepted';
+
+-- name: ReassignedRiders :many
+SELECT rider_id FROM dispatch.offers WHERE order_id = @order_id AND status = 'reassigned';

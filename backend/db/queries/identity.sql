@@ -116,3 +116,30 @@ DELETE FROM identity.user_roles WHERE user_id = @user_id AND role = @role;
 -- For the notification service (#26): where to reach active users.
 SELECT id, coalesce(phone, '')::text AS phone, coalesce(email::text, '')::text AS email, full_name
 FROM identity.users WHERE id = ANY(@ids::uuid[]) AND status = 'active';
+
+-- Admin operations (#30)
+
+-- name: ListStaff :many
+-- Everyone who can use the admin panel, with their staff roles.
+SELECT u.id, u.email, u.full_name, u.status, u.totp_enabled, u.created_at,
+       array_agg(r.role ORDER BY r.role)::text[] AS roles
+FROM identity.users u JOIN identity.user_roles r ON r.user_id = u.id
+WHERE r.role IN ('admin', 'staff_ops', 'staff_support', 'staff_catalog', 'staff_finance', 'staff_marketing')
+GROUP BY u.id ORDER BY u.full_name;
+
+-- name: RemoveStaffRoles :exec
+DELETE FROM identity.user_roles
+WHERE user_id = @user_id AND role IN ('admin', 'staff_ops', 'staff_support', 'staff_catalog', 'staff_finance', 'staff_marketing');
+
+-- name: CountAdmins :one
+SELECT count(*)::int FROM identity.user_roles r JOIN identity.users u ON u.id = r.user_id
+WHERE r.role = 'admin' AND u.status = 'active';
+
+-- name: AuditEvents :many
+-- Newest first; before_id pages back. actor_id filters to one person.
+SELECT e.id, e.at, e.actor_id, coalesce(u.full_name, '')::text AS actor_name, coalesce(u.email::text, '')::text AS actor_email,
+       e.roles, e.service, e.method, e.path, e.status, e.body, e.ip
+FROM audit.events e LEFT JOIN identity.users u ON u.id = e.actor_id
+WHERE (sqlc.narg('before_id')::bigint IS NULL OR e.id < sqlc.narg('before_id'))
+  AND (sqlc.narg('actor_id')::uuid IS NULL OR e.actor_id = sqlc.narg('actor_id'))
+ORDER BY e.id DESC LIMIT @max_rows;

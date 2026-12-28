@@ -52,7 +52,7 @@ type Sales struct {
 // SalesFor builds the dashboard for the last days (1-90) up to today, in
 // Kolkata days. Owners only (like payouts): staff run the kitchen, not the books.
 func (s *Service) SalesFor(ctx context.Context, c *auth.Claims, restaurantID uuid.UUID, days int, now time.Time) (*Sales, error) {
-	if !c.HasScoped(auth.RoleRestaurantOwner, restaurantID) && !c.Has(auth.RoleAdmin) {
+	if !c.HasScoped(auth.RoleRestaurantOwner, restaurantID) && !c.Staff(auth.RoleStaffCatalog, auth.RoleStaffFinance) {
 		return nil, errNotFound
 	}
 	if days < 1 || days > 90 {

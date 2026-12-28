@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"math/big"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,6 +25,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/identity/identitydb"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/audit"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 )
@@ -130,9 +132,11 @@ func NewService(pool *pgxpool.Pool, rdb *redis.Client, sms SMSSender, signer *au
 	if err != nil {
 		return nil, err
 	}
+	verify := signer.Verifier()
+	verify.Audit = audit.New(pool, "identity", log) // every staff change (#30)
 	return &Service{
 		pool: pool, q: identitydb.New(pool), rdb: rdb, lim: limiter{rdb}, sms: sms,
-		signer: signer, verify: signer.Verifier(), seal: s, cfg: cfg, now: time.Now, log: log,
+		signer: signer, verify: verify, seal: s, cfg: cfg, now: time.Now, log: log,
 	}, nil
 }
 
@@ -648,7 +652,7 @@ func hasRole(rows []identitydb.ListRolesRow, role string) bool {
 func appAllowed(app string, rows []identitydb.ListRolesRow) bool {
 	switch app {
 	case AppAdmin:
-		return hasRole(rows, auth.RoleAdmin)
+		return slices.ContainsFunc(auth.StaffRoles, func(r string) bool { return hasRole(rows, r) })
 	case AppRestaurant:
 		return hasRole(rows, auth.RoleRestaurantOwner) || hasRole(rows, auth.RoleRestaurantStaff) || hasRole(rows, auth.RoleApplicant)
 	}

@@ -128,7 +128,7 @@ func (g *Gateway) onConnect(s *socket.Socket) {
 			if r.Scope != nil {
 				rooms = append(rooms, RoomRestaurant(*r.Scope))
 			}
-		case auth.RoleAdmin:
+		case auth.RoleAdmin, auth.RoleStaffOps, auth.RoleStaffSupport:
 			rooms = append(rooms, RoomAdmin)
 		}
 	}

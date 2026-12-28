@@ -248,3 +248,28 @@ func (h *Handler) doorstepPhoto(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	_, _ = w.Write(b)
 }
+
+// live is the admin map: online riders and open trips (#30).
+func (h *Handler) live(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.LiveMap(r.Context())
+	h.reply(w, out, err)
+}
+
+// reassign moves a trip to another rider before pickup (#30).
+func (h *Handler) reassign(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "orderID")
+	if !ok {
+		return
+	}
+	var b struct {
+		Reason string `json:"reason"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	if err := h.svc.Reassign(r.Context(), id, b.Reason); err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

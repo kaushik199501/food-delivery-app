@@ -52,7 +52,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/v1/dispatch/rider/trips/{orderID}/unreachable/close", h.closeUnreachable)
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleAdmin))
+		r.Use(h.verifier.Staff())
 		r.Get("/v1/dispatch/admin/settings", h.getSettings)
 		r.Put("/v1/dispatch/admin/settings", h.putSettings)
 		r.Get("/v1/dispatch/admin/rider-rules", h.getRiderRules)
@@ -66,6 +66,8 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/dispatch/admin/sos", h.listSOS)
 		r.Post("/v1/dispatch/admin/sos/{id}/resolve", h.resolveSOS)
 		r.Get("/v1/dispatch/admin/orders/{orderID}/doorstep-photo", h.doorstepPhoto)
+		r.Post("/v1/dispatch/admin/orders/{orderID}/reassign", h.reassign)
+		r.Get("/v1/dispatch/admin/live", h.live)
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware())
@@ -173,7 +175,7 @@ func (h *Handler) position(w http.ResponseWriter, r *http.Request) {
 	}
 	c, _ := auth.FromContext(r.Context())
 	v := Viewer{
-		Admin: c.Has(auth.RoleAdmin),
+		Admin: c.Staff(auth.RoleStaffOps, auth.RoleStaffSupport),
 		RestaurantOK: func(rid uuid.UUID) bool {
 			return c.HasScoped(auth.RoleRestaurantOwner, rid) || c.HasScoped(auth.RoleRestaurantStaff, rid)
 		},

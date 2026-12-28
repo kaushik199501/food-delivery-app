@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,8 @@ type ZoneInfo struct {
 	// DelayMinutes are added to every ETA in the zone (rain, high demand…).
 	DelayMinutes int    `json:"delay_minutes"`
 	DelayReason  string `json:"delay_reason,omitempty"`
+	// ExtraFeePaise is an incident fee on every order in the zone (#30).
+	ExtraFeePaise int64 `json:"extra_fee_paise,omitempty"`
 }
 
 // Deliverable reports whether orders can go to this point.
@@ -89,7 +92,7 @@ func (s *Service) ZoneAt(ctx context.Context, lat, lng float64) (ZoneInfo, error
 	if err != nil {
 		return ZoneInfo{}, err
 	}
-	info := ZoneInfo{Status: ZoneOK, ID: &z.ID, Name: z.Name, DelayMinutes: int(z.DelayMinutes), DelayReason: z.DelayReason}
+	info := ZoneInfo{Status: ZoneOK, ID: &z.ID, Name: z.Name, DelayMinutes: int(z.DelayMinutes), DelayReason: z.DelayReason, ExtraFeePaise: int64(z.ExtraFeePaise)}
 	if z.IsPaused {
 		info.Status, info.Reason = ZonePaused, z.PauseReason
 	}
@@ -184,14 +187,16 @@ func (s *Service) SetHours(ctx context.Context, id uuid.UUID, slots []Slot) erro
 
 // Zone is a delivery area. Polygon is a closed ring of [lng, lat] points.
 type Zone struct {
-	ID           uuid.UUID    `json:"id"`
-	Name         string       `json:"name"`
-	IsPaused     bool         `json:"is_paused"`
-	PauseReason  string       `json:"pause_reason"`
-	DelayMinutes int          `json:"delay_minutes"`
-	DelayReason  string       `json:"delay_reason"`
-	Polygon      [][2]float64 `json:"polygon"`
-	UpdatedAt    time.Time    `json:"updated_at"`
+	ID           uuid.UUID `json:"id"`
+	Name         string    `json:"name"`
+	IsPaused     bool      `json:"is_paused"`
+	PauseReason  string    `json:"pause_reason"`
+	DelayMinutes int       `json:"delay_minutes"`
+	DelayReason  string    `json:"delay_reason"`
+	// ExtraFeePaise is the incident fee on every order in the zone (#30).
+	ExtraFeePaise int64        `json:"extra_fee_paise"`
+	Polygon       [][2]float64 `json:"polygon"`
+	UpdatedAt     time.Time    `json:"updated_at"`
 }
 
 // ZoneInput creates or reshapes a zone. Polygon needs at least 3 distinct points;
@@ -235,7 +240,7 @@ func (s *Service) Zones(ctx context.Context) ([]Zone, error) {
 		}
 		_ = json.Unmarshal([]byte(r.Geojson), &g)
 		z := Zone{ID: r.ID, Name: r.Name, IsPaused: r.IsPaused, PauseReason: r.PauseReason,
-			DelayMinutes: int(r.DelayMinutes), DelayReason: r.DelayReason, UpdatedAt: r.UpdatedAt.Time}
+			DelayMinutes: int(r.DelayMinutes), DelayReason: r.DelayReason, ExtraFeePaise: int64(r.ExtraFeePaise), UpdatedAt: r.UpdatedAt.Time}
 		if len(g.Coordinates) > 0 {
 			z.Polygon = g.Coordinates[0]
 		}
@@ -300,6 +305,51 @@ func (s *Service) PauseZone(ctx context.Context, id uuid.UUID, paused bool, reas
 		return invalidf("reason can be up to 120 characters")
 	}
 	n, err := s.q.PauseZone(ctx, catalogdb.PauseZoneParams{ID: id, IsPaused: paused, PauseReason: reason})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// Incident is the switch ops flips when a zone has trouble (#30): heavy rain,
+// a strike, a festival rush. Any mix of: stop taking orders, add minutes to
+// every ETA, add a fee to every order (shown as a surge fee with its reason).
+type Incident struct {
+	Paused        bool   `json:"paused"`
+	PauseReason   string `json:"pause_reason"`
+	DelayMinutes  int    `json:"delay_minutes"`
+	DelayReason   string `json:"delay_reason"` // rain, demand, traffic, festival
+	ExtraFeePaise int64  `json:"extra_fee_paise"`
+}
+
+// SetIncident sets a zone's incident switch in one change; all zeros ends it.
+func (s *Service) SetIncident(ctx context.Context, id uuid.UUID, in Incident) error {
+	in.PauseReason = strings.TrimSpace(in.PauseReason)
+	switch {
+	case in.Paused && in.PauseReason == "":
+		return invalidf("say why the zone is paused, e.g. Heavy rain")
+	case len([]rune(in.PauseReason)) > 120:
+		return invalidf("reason can be up to 120 characters")
+	case in.DelayMinutes < 0 || in.DelayMinutes > 60:
+		return invalidf("extra minutes must be 0 to 60")
+	case in.ExtraFeePaise < 0 || in.ExtraFeePaise > 10000:
+		return invalidf("extra fee must be ₹0 to ₹100")
+	case (in.DelayMinutes > 0 || in.ExtraFeePaise > 0) && !slices.Contains(DelayReasons, in.DelayReason):
+		return invalidf("reason must be rain, demand, traffic or festival")
+	}
+	if !in.Paused {
+		in.PauseReason = ""
+	}
+	if in.DelayMinutes == 0 && in.ExtraFeePaise == 0 {
+		in.DelayReason = ""
+	}
+	n, err := s.q.SetZoneIncident(ctx, catalogdb.SetZoneIncidentParams{
+		ID: id, IsPaused: in.Paused, PauseReason: in.PauseReason, DelayMinutes: int16(in.DelayMinutes),
+		DelayReason: in.DelayReason, ExtraFeePaise: int32(in.ExtraFeePaise),
+	})
 	if err != nil {
 		return err
 	}

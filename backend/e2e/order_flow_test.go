@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -510,6 +511,68 @@ func TestOrderEndToEnd(t *testing.T) {
 		t.Fatalf("sales %+v", sales)
 	}
 	step("unanswered order %s auto-rejected after %d min; sales dashboard shows %d orders, ₹%.0f this week", unanswered.Code, ops.AcceptMinutes, sales.Orders, float64(sales.SalesPaise)/100)
+
+	// ---- Admin operations (#30) ----
+	// An admin adds a support colleague, who can open orders but not change
+	// settings; the refused attempt is in the audit log. A zone incident
+	// fee shows up in the next quote as surge.
+	var colleague struct {
+		ID                string `json:"id"`
+		TemporaryPassword string `json:"temporary_password"`
+	}
+	supportEmail := "e2e-support-" + run + "@e2e.test"
+	call(t, "POST", identityURL+"/v1/admin/staff", admin, map[string]any{"email": supportEmail, "full_name": "E2E Support", "roles": []string{"staff_support"}}, &colleague)
+	support := staffLogin(t, supportEmail, colleague.TemporaryPassword, "admin")
+	if status, b := send(t, "GET", ordersURL+"/v1/orders/"+order.ID, support, nil); status != 200 {
+		t.Fatalf("support can't open an order: %d %s", status, b)
+	}
+	if status, _ := send(t, "PUT", ordersURL+"/v1/admin/settings/pricing", support, map[string]any{"small_cart_fee_paise": 0}); status != 403 {
+		t.Fatalf("support changed pricing settings: %d", status)
+	}
+	var audit struct {
+		Events []struct {
+			Path   string `json:"path"`
+			Status int    `json:"status"`
+		} `json:"events"`
+	}
+	waitFor(t, 10*time.Second, "the refused change in the audit log", func() bool {
+		call(t, "GET", identityURL+"/v1/admin/audit?actor_id="+colleague.ID, admin, nil, &audit)
+		return len(audit.Events) > 0 && audit.Events[0].Status == 403 && audit.Events[0].Path == "/v1/admin/settings/pricing"
+	})
+	var zoneID uuid.UUID
+	var incident struct {
+		Paused       bool
+		PauseReason  string
+		DelayMinutes int16
+		DelayReason  string
+		ExtraFee     int32
+	}
+	err = conn.QueryRow(ctx, `SELECT id, is_paused, pause_reason, delay_minutes, delay_reason, extra_fee_paise FROM catalog.zones
+		WHERE ST_Covers(area, ST_MakePoint($1::float8, $2::float8)::geography) ORDER BY ST_Area(area) LIMIT 1`, rLng+0.004, rLat-0.006).
+		Scan(&zoneID, &incident.Paused, &incident.PauseReason, &incident.DelayMinutes, &incident.DelayReason, &incident.ExtraFee)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		step("support colleague added: can open orders, refused on settings (in the audit log); no zones set up, fee check skipped")
+	case err != nil:
+		t.Fatal(err)
+	default:
+		var before, after struct {
+			Bill struct {
+				SurgeFeePaise int64 `json:"surge_fee_paise"`
+			} `json:"bill"`
+		}
+		basket := map[string]any{"restaurant_id": cart["restaurant_id"], "lines": cart["lines"], "address": cart["address"]}
+		call(t, "POST", ordersURL+"/v1/orders/quote", customer, basket, &before)
+		zone := catalogURL + "/v1/admin/zones/" + zoneID.String() + "/incident"
+		call(t, "PUT", zone, admin, map[string]any{"paused": false, "delay_minutes": 0, "delay_reason": "rain", "extra_fee_paise": 2000}, nil)
+		defer call(t, "PUT", zone, admin, map[string]any{"paused": incident.Paused, "pause_reason": incident.PauseReason,
+			"delay_minutes": incident.DelayMinutes, "delay_reason": incident.DelayReason, "extra_fee_paise": incident.ExtraFee}, nil)
+		call(t, "POST", ordersURL+"/v1/orders/quote", customer, basket, &after)
+		if after.Bill.SurgeFeePaise-before.Bill.SurgeFeePaise != 2000-int64(incident.ExtraFee) {
+			t.Fatalf("zone fee: surge %d before, %d after", before.Bill.SurgeFeePaise, after.Bill.SurgeFeePaise)
+		}
+		step("support colleague added: can open orders, refused on settings (in the audit log); ₹20 rain fee in the zone shows in the quote")
+	}
 
 	// Leave the rider offline so the demo riders get the next offers.
 	call(t, "POST", dispatchURL+"/v1/dispatch/rider/offline", rider, nil, nil)

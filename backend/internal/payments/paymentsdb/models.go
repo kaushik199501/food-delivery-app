@@ -11,6 +11,19 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AuditEvent struct {
+	ID      int64     `json:"id"`
+	At      time.Time `json:"at"`
+	ActorID uuid.UUID `json:"actor_id"`
+	Roles   []string  `json:"roles"`
+	Service string    `json:"service"`
+	Method  string    `json:"method"`
+	Path    string    `json:"path"`
+	Status  int32     `json:"status"`
+	Body    []byte    `json:"body"`
+	Ip      string    `json:"ip"`
+}
+
 type CatalogAddon struct {
 	ID          uuid.UUID `json:"id"`
 	GroupID     uuid.UUID `json:"group_id"`
@@ -147,15 +160,16 @@ type CatalogRestaurantHour struct {
 }
 
 type CatalogZone struct {
-	ID           uuid.UUID   `json:"id"`
-	Name         string      `json:"name"`
-	Area         interface{} `json:"area"`
-	IsPaused     bool        `json:"is_paused"`
-	PauseReason  string      `json:"pause_reason"`
-	CreatedAt    time.Time   `json:"created_at"`
-	UpdatedAt    time.Time   `json:"updated_at"`
-	DelayMinutes int16       `json:"delay_minutes"`
-	DelayReason  string      `json:"delay_reason"`
+	ID            uuid.UUID   `json:"id"`
+	Name          string      `json:"name"`
+	Area          interface{} `json:"area"`
+	IsPaused      bool        `json:"is_paused"`
+	PauseReason   string      `json:"pause_reason"`
+	CreatedAt     time.Time   `json:"created_at"`
+	UpdatedAt     time.Time   `json:"updated_at"`
+	DelayMinutes  int16       `json:"delay_minutes"`
+	DelayReason   string      `json:"delay_reason"`
+	ExtraFeePaise int32       `json:"extra_fee_paise"`
 }
 
 type DispatchCashDeposit struct {

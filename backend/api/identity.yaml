@@ -281,6 +281,71 @@ paths:
                   users: { type: array, items: { $ref: "#/components/schemas/AdminUser" } }
                   has_more: { type: boolean }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/admin/staff:
+    get:
+      operationId: listStaff
+      summary: Everyone who can use the admin panel, with their areas (admin)
+      security: [{ bearer: [] }]
+      responses:
+        "200":
+          description: Staff
+          content: { application/json: { schema: { type: object, required: [staff], properties: { staff: { type: array, items: { $ref: "#/components/schemas/StaffMember" } } } } } }
+    post:
+      operationId: createStaff
+      summary: Add a colleague; returns a one-time password to hand over (admin)
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, full_name, roles]
+              additionalProperties: false
+              properties:
+                email: { type: string, format: email }
+                full_name: { type: string }
+                roles: { type: array, minItems: 1, items: { $ref: "#/components/schemas/StaffRole" } }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/StaffMember" }
+                  - { type: object, required: [temporary_password], properties: { temporary_password: { type: string } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/admin/staff/{id}/roles:
+    put:
+      operationId: setStaffRoles
+      summary: Replace a colleague's areas; an empty list removes their access (admin; not your own, and one admin always stays)
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [roles], additionalProperties: false, properties: { roles: { type: array, items: { $ref: "#/components/schemas/StaffRole" } } } }
+      responses:
+        "204": { description: Saved }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/admin/audit:
+    get:
+      operationId: auditLog
+      summary: Every change staff made in any service, newest first (admin)
+      security: [{ bearer: [] }]
+      parameters:
+        - { name: actor_id, in: query, schema: { type: string, format: uuid } }
+        - { name: before_id, in: query, schema: { type: integer }, description: Page back from this event }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: Events
+          content: { application/json: { schema: { type: object, required: [events], properties: { events: { type: array, items: { $ref: "#/components/schemas/AuditEvent" } } } } } }
   /v1/admin/users/{id}/status:
     put:
       operationId: setUserStatus
@@ -336,6 +401,34 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/LoginResult" }
   schemas:
+    StaffRole: { type: string, enum: [admin, staff_ops, staff_support, staff_catalog, staff_finance, staff_marketing] }
+    StaffMember:
+      type: object
+      required: [id, email, full_name, status, totp_enabled, roles, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        full_name: { type: string }
+        status: { type: string, enum: [active, disabled] }
+        totp_enabled: { type: boolean, description: Has finished the first sign-in }
+        roles: { type: array, items: { $ref: "#/components/schemas/StaffRole" } }
+        created_at: { type: string, format: date-time }
+    AuditEvent:
+      type: object
+      required: [id, at, actor_id, actor_name, actor_email, roles, service, method, path, status, ip]
+      properties:
+        id: { type: integer }
+        at: { type: string, format: date-time }
+        actor_id: { type: string, format: uuid }
+        actor_name: { type: string }
+        actor_email: { type: string }
+        roles: { type: array, items: { type: string } }
+        service: { type: string }
+        method: { type: string }
+        path: { type: string }
+        status: { type: integer }
+        body: { type: object, additionalProperties: true, description: The request, secrets removed }
+        ip: { type: string }
     PhoneApp: { type: string, enum: [customer, rider] }
     StaffApp: { type: string, enum: [restaurant, admin] }
     ErrorBody:

@@ -31,7 +31,7 @@ func NewMenuHandler(m *MenuEditor, v *auth.Verifier, log *slog.Logger) *MenuHand
 // Routes mounts the editor.
 func (h *MenuHandler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleAdmin))
+		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleAdmin, auth.RoleStaffCatalog))
 		r.Post("/v1/restaurants/{id}/categories", h.createCategory)
 		r.Put("/v1/restaurants/{id}/categories/order", h.orderCategories)
 		r.Put("/v1/restaurants/{id}/categories/{categoryID}", h.updateCategory)
@@ -69,7 +69,7 @@ func MediaRoutes(r chi.Router, store blob.Store) {
 // canEdit: an owner of this restaurant or an admin.
 func canEdit(r *http.Request, rid uuid.UUID) bool {
 	c, ok := auth.FromContext(r.Context())
-	return ok && (c.Has(auth.RoleAdmin) || c.HasScoped(auth.RoleRestaurantOwner, rid))
+	return ok && (c.Staff(auth.RoleStaffCatalog) || c.HasScoped(auth.RoleRestaurantOwner, rid))
 }
 
 // ids reads the path's restaurant id (checking the caller may edit it) and
@@ -220,7 +220,7 @@ func NewBannerHandler(b *BannerAdmin, v *auth.Verifier, log *slog.Logger) *Banne
 // Routes mounts /v1/admin/banners.
 func (h *BannerHandler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleAdmin))
+		r.Use(h.verifier.Staff())
 		r.Get("/v1/admin/banners", h.list)
 		r.Post("/v1/admin/banners", h.create)
 		r.Put("/v1/admin/banners/order", h.order)

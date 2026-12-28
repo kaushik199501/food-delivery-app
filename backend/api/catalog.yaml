@@ -429,6 +429,19 @@ paths:
       responses:
         "204": { description: Deleted }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/admin/zones/{id}/incident:
+    put:
+      operationId: adminZoneIncident
+      summary: "The incident switch: pause the zone, add minutes to its ETAs and/or add a fee to its orders, in one change; all off to end it (ops)"
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Incident" } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/Incident" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/admin/zones/{id}/delay:
     put:
       operationId: adminDelayZone
@@ -1072,10 +1085,11 @@ components:
         reason: { type: string, description: Why the zone is paused }
         delay_minutes: { type: integer, description: "Added to every ETA in the zone; 0 normally" }
         delay_reason: { $ref: "#/components/schemas/DelayReason" }
+        extra_fee_paise: { type: integer, description: "Incident fee on every order in the zone (#30); shown as the surge fee" }
     DelayReason: { type: string, enum: [rain, demand, traffic, festival] }
     Zone:
       type: object
-      required: [id, name, is_paused, pause_reason, delay_minutes, delay_reason, polygon, updated_at]
+      required: [id, name, is_paused, pause_reason, delay_minutes, delay_reason, extra_fee_paise, polygon, updated_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -1083,8 +1097,19 @@ components:
         pause_reason: { type: string }
         delay_minutes: { type: integer }
         delay_reason: { type: string, enum: ["", rain, demand, traffic, festival] }
+        extra_fee_paise: { type: integer, description: Incident fee on every order in the zone }
         polygon: { type: array, items: { type: array, items: { type: number }, minItems: 2, maxItems: 2 }, description: "Closed ring of [lng, lat]" }
         updated_at: { type: string, format: date-time }
+    Incident:
+      type: object
+      required: [paused, delay_minutes, extra_fee_paise]
+      additionalProperties: false
+      properties:
+        paused: { type: boolean }
+        pause_reason: { type: string, maxLength: 120, description: Shown to customers; required when paused }
+        delay_minutes: { type: integer, minimum: 0, maximum: 60 }
+        delay_reason: { type: string, enum: ["", rain, demand, traffic, festival], description: Required with minutes or a fee }
+        extra_fee_paise: { type: integer, minimum: 0, maximum: 10000 }
     ZoneInput:
       type: object
       required: [name, polygon]

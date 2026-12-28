@@ -113,9 +113,9 @@ func createStaff(args []string) error {
 	}
 	scopeID := uuid.NullUUID{}
 	switch *role {
-	case auth.RoleAdmin:
+	case auth.RoleAdmin, auth.RoleStaffOps, auth.RoleStaffSupport, auth.RoleStaffCatalog, auth.RoleStaffFinance, auth.RoleStaffMarketing:
 		if *scope != "" {
-			return errors.New("admin is not scoped")
+			return errors.New("admin and staff roles are not scoped")
 		}
 	case auth.RoleRestaurantOwner, auth.RoleRestaurantStaff:
 		id, err := uuid.Parse(*scope)
@@ -124,7 +124,7 @@ func createStaff(args []string) error {
 		}
 		scopeID = uuid.NullUUID{UUID: id, Valid: true}
 	default:
-		return errors.New("-role must be admin, restaurant_owner or restaurant_staff")
+		return errors.New("-role must be admin, staff_ops, staff_support, staff_catalog, staff_finance, staff_marketing, restaurant_owner or restaurant_staff")
 	}
 	hash, err := identity.HashPassword(pw)
 	if err != nil {

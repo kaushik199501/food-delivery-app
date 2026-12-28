@@ -17,6 +17,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog/catalogdb"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/orders/ordersdb"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/cache"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/config"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
 )
@@ -39,7 +40,7 @@ func run(ctx context.Context) error {
 	}
 	defer pool.Close()
 
-	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		n, err := Seed(ctx, catalogdb.New(tx))
 		if err != nil {
 			return err
@@ -54,6 +55,43 @@ func run(ctx context.Context) error {
 		fmt.Printf("seeded %d restaurants\n", n)
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return clearPages(ctx, pool)
+}
+
+// clearPages drops the cached restaurant pages: the seed rewrites menus with
+// new dish ids, and a cached page would offer dishes that no longer exist.
+func clearPages(ctx context.Context, pool interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}) error {
+	url := os.Getenv("REDIS_URL")
+	if url == "" {
+		return nil
+	}
+	c, err := cache.NewRedis(ctx, url)
+	if err != nil {
+		return fmt.Errorf("clear cached pages: %w", err)
+	}
+	defer c.Client.Close()
+	slugs := make([]string, len(restaurants))
+	for i, r := range restaurants {
+		slugs[i] = r.Slug
+	}
+	rows, err := pool.Query(ctx, `SELECT id FROM catalog.restaurants WHERE slug = ANY($1)`, slugs)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	keys := make([]string, len(ids))
+	for i, id := range ids {
+		keys[i] = catalog.PageKey(id)
+	}
+	return c.Delete(ctx, keys...)
 }
 
 // Seed writes every seed restaurant and its menu using q.

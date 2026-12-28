@@ -7,6 +7,7 @@ import { useParams } from "next/navigation";
 
 import { ErrorNote, Pill, rupees, when } from "@/components/ui";
 import { CancelOrder } from "@/components/CancelOrder";
+import { OrderActions } from "@/components/OrderActions";
 import { outcomeText } from "@/lib/cancel";
 import { payLabel } from "@/lib/payments";
 
@@ -49,7 +50,10 @@ export default function OrderShow() {
           <p>{o.delivery_address}</p>
           {o.delivery_note && <p className="note">{o.delivery_note}</p>}
           <h2>Rider</h2>
-          <p>{o.rider_id ? <code>{o.rider_id}</code> : <span className="muted">Not assigned</span>}</p>
+          <p>
+            {o.rider_id ? <code>{o.rider_id}</code> : <span className="muted">Not assigned</span>}{" "}
+            {["accepted", "ready", "picked_up"].includes(o.status) && <Link href={`/live?order=${o.id}`}>See on the live map</Link>}
+          </p>
           {o.cancel_reason && (
             <>
               <h2>Reason</h2>
@@ -65,6 +69,7 @@ export default function OrderShow() {
           {["awaiting_payment", "placed", "accepted", "ready", "picked_up"].includes(o.status) && (
             <CancelOrder o={o} onDone={() => void query.refetch()} />
           )}
+          <OrderActions o={o} onDone={() => void query.refetch()} />
         </section>
         <section className="panel">
           <h2>Items</h2>

@@ -69,19 +69,24 @@ export default function ZonesPage() {
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
   });
 
-  // Slower deliveries (rain, rush…): every ETA in the zone grows and customers see why.
+  // Slower deliveries and an extra fee (rain, rush…): every ETA in the zone
+  // grows, riders earn more and customers see why (#23, #30). One call
+  // saves the zone's whole incident so the two never disagree.
   const delay = useMutation({
-    mutationFn: async ({ id, minutes, reason }: { id: string; minutes: number; reason: DelayReason | "" }) => {
-      const { error } = await api.catalog.PUT("/v1/admin/zones/{id}/delay", {
-        params: { path: { id } },
-        body: minutes ? { minutes, reason: reason as DelayReason } : { minutes: 0 },
+    mutationFn: async ({ z, minutes, reason, fee }: { z: Zone; minutes: number; reason: DelayReason | ""; fee: number }) => {
+      const { error } = await api.catalog.PUT("/v1/admin/zones/{id}/incident", {
+        params: { path: { id: z.id } },
+        body: { paused: z.is_paused, pause_reason: z.pause_reason, delay_minutes: minutes, delay_reason: reason, extra_fee_paise: fee },
       });
       if (error) throw new Error(error.error.message);
     },
-    onMutate: async ({ id, minutes, reason }) => {
+    onMutate: async ({ z, minutes, reason, fee }) => {
       await qc.cancelQueries({ queryKey: key });
       const before = qc.getQueryData<Zone[]>(key);
-      qc.setQueryData<Zone[]>(key, (zs) => zs?.map((z) => (z.id === id ? { ...z, delay_minutes: minutes, delay_reason: minutes ? reason : "" } : z)));
+      const on = minutes > 0 || fee > 0;
+      qc.setQueryData<Zone[]>(key, (zs) =>
+        zs?.map((x) => (x.id === z.id ? { ...x, delay_minutes: minutes, extra_fee_paise: fee, delay_reason: on ? reason : "" } : x)),
+      );
       return { before };
     },
     onError: (_e, _v, ctx) => qc.setQueryData(key, ctx?.before),
@@ -166,7 +171,7 @@ export default function ZonesPage() {
                     value={z.delay_reason}
                     onChange={(e) => {
                       const reason = e.target.value as DelayReason | "";
-                      delay.mutate({ id: z.id, reason, minutes: reason ? z.delay_minutes || 15 : 0 });
+                      delay.mutate({ z, reason, minutes: reason ? z.delay_minutes || 15 : 0, fee: reason ? z.extra_fee_paise : 0 });
                     }}
                   >
                     <option value="">On time</option>
@@ -180,11 +185,26 @@ export default function ZonesPage() {
                     <select
                       aria-label="Extra minutes"
                       value={z.delay_minutes}
-                      onChange={(e) => delay.mutate({ id: z.id, reason: z.delay_reason as DelayReason, minutes: Number(e.target.value) })}
+                      onChange={(e) => delay.mutate({ z, reason: z.delay_reason as DelayReason, minutes: Number(e.target.value), fee: z.extra_fee_paise })}
                     >
+                      <option value={0}>no extra time</option>
                       {[10, 15, 20, 30, 45].map((m) => (
                         <option key={m} value={m}>
                           +{m} min
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+                  {z.delay_reason ? (
+                    <select
+                      aria-label="Extra delivery fee"
+                      title="Added to every order in this zone and shown on the bill as a surge fee"
+                      value={z.extra_fee_paise}
+                      onChange={(e) => delay.mutate({ z, reason: z.delay_reason as DelayReason, minutes: z.delay_minutes, fee: Number(e.target.value) })}
+                    >
+                      {[0, 1000, 2000, 3000, 5000].map((f) => (
+                        <option key={f} value={f}>
+                          {f ? `+₹${f / 100} fee` : "no extra fee"}
                         </option>
                       ))}
                     </select>

@@ -15,6 +15,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/notify"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/audit"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/config"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
@@ -68,6 +69,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	verifier.Audit = audit.New(pool, "notify", log) // every staff change (#30)
 
 	// Push: Expo's service when NOTIFY_PUSH=expo, else recorded only.
 	var push notify.Pusher = notify.SimPush{}

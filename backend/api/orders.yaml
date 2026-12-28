@@ -296,6 +296,29 @@ paths:
         "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/Coupon" } } } }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/admin/orders/{id}/refund:
+    post:
+      operationId: adminRefundOrder
+      summary: "Refund a delivered order without waiting for a complaint (support); decides the order's open complaint if there is one"
+      parameters: [{ $ref: "#/components/parameters/OrderID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refund_paise, fault, note]
+              additionalProperties: false
+              properties:
+                refund_paise: { type: integer, minimum: 1 }
+                refund_to: { type: string, enum: [source, wallet] }
+                fault: { type: string, enum: [restaurant, rider, platform, customer, none] }
+                note: { type: string, maxLength: 500, description: Shown to the customer }
+      responses:
+        "200": { description: Refunded, content: { application/json: { schema: { $ref: "#/components/schemas/Ticket" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /v1/admin/orders/{id}/cancel:
     post:
       operationId: adminCancelOrder

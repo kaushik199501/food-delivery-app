@@ -42,7 +42,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/wallet", h.wallet)
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleAdmin))
+		r.Use(h.verifier.Staff())
 		r.Get("/v1/admin/payments", h.listPayments)
 		r.Get("/v1/admin/refunds", h.listRefunds)
 		r.Get("/v1/admin/payments/recon", h.reconRuns)

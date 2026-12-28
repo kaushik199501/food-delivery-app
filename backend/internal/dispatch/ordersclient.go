@@ -70,3 +70,18 @@ func (c *HTTPOrders) Undeliverable(ctx context.Context, orderID, riderID uuid.UU
 	}
 	return fmt.Errorf("orders undeliverable: status %d", code)
 }
+
+// Unassign asks orders to take a trip back from its rider (ops reassigns it).
+func (c *HTTPOrders) Unassign(ctx context.Context, orderID, riderID uuid.UUID, note string) error {
+	code, err := c.post(ctx, "/internal/v1/orders/"+orderID.String()+"/unassign", map[string]any{"rider_id": riderID, "note": note})
+	if err != nil {
+		return fmt.Errorf("orders unassign: %w", err)
+	}
+	switch code {
+	case http.StatusNoContent, http.StatusOK:
+		return nil
+	case http.StatusConflict, http.StatusNotFound:
+		return newErr(http.StatusConflict, "not_assigned", "the order moved on; refresh and try again")
+	}
+	return fmt.Errorf("orders unassign: status %d", code)
+}

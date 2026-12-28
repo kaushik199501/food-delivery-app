@@ -61,6 +61,7 @@ var (
 type Orders interface {
 	Assign(ctx context.Context, orderID, riderID uuid.UUID) error
 	Undeliverable(ctx context.Context, orderID, riderID uuid.UUID) error
+	Unassign(ctx context.Context, orderID, riderID uuid.UUID, note string) error
 }
 
 // Publisher sends a JSON message. Nil means don't publish.
@@ -250,8 +251,17 @@ func (s *Service) round(ctx context.Context, q *dispatchdb.Queries, job dispatch
 	}
 	if len(cands) == 0 && len(offered) > 0 {
 		// Everyone nearby has seen it once. Offer it again to the riders
-		// who let it expire or declined, in case they're free now.
-		cands, err = s.nearby(ctx, q, job, rules.Radius(next), rules.RidersPerRound, nil)
+		// who let it expire or declined, in case they're free now; never to
+		// a rider ops took it from (#30).
+		taken, err := q.ReassignedRiders(ctx, job.OrderID)
+		if err != nil {
+			return err
+		}
+		never := make(map[uuid.UUID]bool, len(taken))
+		for _, r := range taken {
+			never[r] = true
+		}
+		cands, err = s.nearby(ctx, q, job, rules.Radius(next), rules.RidersPerRound, never)
 		if err != nil {
 			return err
 		}

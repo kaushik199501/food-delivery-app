@@ -33,7 +33,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/ledger/rider", h.rider)
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleAdmin))
+		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleAdmin, auth.RoleStaffFinance))
 		r.Get("/v1/ledger/restaurants/{restaurantID}", h.restaurant)
 		// Settlements (#25): the restaurant's payouts, invoices and statements.
 		r.Get("/v1/ledger/restaurants/{restaurantID}/payouts", h.restaurantPayouts)
@@ -41,7 +41,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/ledger/payouts/{payoutID}/lines.csv", h.payoutLines)
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleAdmin))
+		r.Use(h.verifier.Staff())
 		r.Get("/v1/ledger/accounts", h.accounts)
 		r.Get("/v1/ledger/accounts/{accountID}/postings", h.statement)
 		r.Get("/v1/ledger/orders/{orderID}", h.order)
@@ -92,7 +92,7 @@ func (h *Handler) ownerOf(w http.ResponseWriter, r *http.Request) (uuid.UUID, bo
 
 func canSeeMoney(r *http.Request, restaurantID uuid.UUID) bool {
 	c, _ := auth.FromContext(r.Context())
-	return c.Has(auth.RoleAdmin) || c.HasScoped(auth.RoleRestaurantOwner, restaurantID)
+	return c.Staff(auth.RoleStaffFinance) || c.HasScoped(auth.RoleRestaurantOwner, restaurantID)
 }
 
 func (h *Handler) accounts(w http.ResponseWriter, r *http.Request) {

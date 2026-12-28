@@ -45,7 +45,7 @@ func (h *OnboardingHandler) Routes(r chi.Router) {
 		})
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleAdmin))
+		r.Use(h.verifier.Staff())
 		r.Get("/v1/admin/applications", h.queue)
 		r.Get("/v1/admin/applications/{id}", h.get)
 		r.Get("/v1/admin/applications/{id}/documents/{kind}", h.adminDocument)

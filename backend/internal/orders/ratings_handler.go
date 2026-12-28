@@ -30,7 +30,7 @@ func (h *Handler) ratingRoutes(r chi.Router) {
 		r.Get("/v1/rider/rating", h.riderRating)
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleAdmin))
+		r.Use(h.verifier.Staff())
 		r.Get("/v1/admin/reviews", h.adminReviews)
 		r.Post("/v1/admin/reviews/{id}/moderate", h.moderate)
 		r.Get("/v1/admin/settings/ratings", h.getRatingRules)

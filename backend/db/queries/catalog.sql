@@ -122,7 +122,7 @@ SELECT count(*) FROM catalog.zones;
 
 -- name: ZoneAt :one
 -- The smallest zone covering a point. Uses zones_area_gist.
-SELECT id, name, is_paused, pause_reason, delay_minutes, delay_reason
+SELECT id, name, is_paused, pause_reason, delay_minutes, delay_reason, extra_fee_paise
 FROM catalog.zones
 WHERE ST_Covers(area, ST_MakePoint(@lng::float8, @lat::float8)::geography)
 ORDER BY ST_Area(area)
@@ -135,7 +135,7 @@ SELECT EXISTS (
 );
 
 -- name: ListZones :many
-SELECT id, name, is_paused, pause_reason, delay_minutes, delay_reason, ST_AsGeoJSON(area)::text AS geojson, updated_at
+SELECT id, name, is_paused, pause_reason, delay_minutes, delay_reason, extra_fee_paise, ST_AsGeoJSON(area)::text AS geojson, updated_at
 FROM catalog.zones ORDER BY name;
 
 -- name: CreateZone :one
@@ -152,7 +152,9 @@ UPDATE catalog.zones SET is_paused = @is_paused, pause_reason = @pause_reason, u
 WHERE id = @id;
 
 -- name: SetZoneDelay :execrows
-UPDATE catalog.zones SET delay_minutes = @delay_minutes, delay_reason = @delay_reason, updated_at = now()
+-- "On time" (0 minutes) also ends any extra fee: the zone is back to normal.
+UPDATE catalog.zones SET delay_minutes = @delay_minutes, delay_reason = @delay_reason,
+    extra_fee_paise = CASE WHEN @delay_minutes::smallint = 0 THEN 0 ELSE extra_fee_paise END, updated_at = now()
 WHERE id = @id;
 
 -- name: SetRestaurantBusy :execrows
@@ -487,4 +489,10 @@ WHERE r.id = ANY(@ids::uuid[]);
 -- name: SetRestaurantRating :execrows
 -- From orders' order.rated events (#28): the average of every food rating.
 UPDATE catalog.restaurants SET rating = @rating, rating_count = @rating_count, updated_at = now()
+WHERE id = @id;
+
+-- name: SetZoneIncident :execrows
+-- The incident switch (#30): pause, extra minutes and an extra fee together.
+UPDATE catalog.zones SET is_paused = @is_paused, pause_reason = @pause_reason,
+    delay_minutes = @delay_minutes, delay_reason = @delay_reason, extra_fee_paise = @extra_fee_paise, updated_at = now()
 WHERE id = @id;

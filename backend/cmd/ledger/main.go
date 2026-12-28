@@ -13,6 +13,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/ledger"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/audit"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/config"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
@@ -58,6 +59,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	verifier.Audit = audit.New(pool, "ledger", log) // every staff change (#30)
 
 	trips := &ledger.HTTPTrips{BaseURL: config.Env("DISPATCH_INTERNAL_URL", "http://localhost:8084"), InternalKey: config.Env("INTERNAL_API_KEY", "")}
 	svc := ledger.NewService(pool, trips, ledger.DefaultRules(), log)

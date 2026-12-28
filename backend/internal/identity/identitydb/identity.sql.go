@@ -91,6 +91,70 @@ func (q *Queries) AdminListUsers(ctx context.Context, arg AdminListUsersParams) 
 	return items, nil
 }
 
+const auditEvents = `-- name: AuditEvents :many
+SELECT e.id, e.at, e.actor_id, coalesce(u.full_name, '')::text AS actor_name, coalesce(u.email::text, '')::text AS actor_email,
+       e.roles, e.service, e.method, e.path, e.status, e.body, e.ip
+FROM audit.events e LEFT JOIN identity.users u ON u.id = e.actor_id
+WHERE ($1::bigint IS NULL OR e.id < $1)
+  AND ($2::uuid IS NULL OR e.actor_id = $2)
+ORDER BY e.id DESC LIMIT $3
+`
+
+type AuditEventsParams struct {
+	BeforeID pgtype.Int8   `json:"before_id"`
+	ActorID  uuid.NullUUID `json:"actor_id"`
+	MaxRows  int32         `json:"max_rows"`
+}
+
+type AuditEventsRow struct {
+	ID         int64              `json:"id"`
+	At         pgtype.Timestamptz `json:"at"`
+	ActorID    uuid.UUID          `json:"actor_id"`
+	ActorName  string             `json:"actor_name"`
+	ActorEmail string             `json:"actor_email"`
+	Roles      []string           `json:"roles"`
+	Service    string             `json:"service"`
+	Method     string             `json:"method"`
+	Path       string             `json:"path"`
+	Status     int32              `json:"status"`
+	Body       []byte             `json:"body"`
+	Ip         string             `json:"ip"`
+}
+
+// Newest first; before_id pages back. actor_id filters to one person.
+func (q *Queries) AuditEvents(ctx context.Context, arg AuditEventsParams) ([]AuditEventsRow, error) {
+	rows, err := q.db.Query(ctx, auditEvents, arg.BeforeID, arg.ActorID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AuditEventsRow{}
+	for rows.Next() {
+		var i AuditEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.At,
+			&i.ActorID,
+			&i.ActorName,
+			&i.ActorEmail,
+			&i.Roles,
+			&i.Service,
+			&i.Method,
+			&i.Path,
+			&i.Status,
+			&i.Body,
+			&i.Ip,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const clearDefaultAddress = `-- name: ClearDefaultAddress :exec
 UPDATE identity.addresses SET is_default = false WHERE user_id = $1 AND is_default
 `
@@ -109,6 +173,18 @@ func (q *Queries) CountAddresses(ctx context.Context, userID uuid.UUID) (int64, 
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const countAdmins = `-- name: CountAdmins :one
+SELECT count(*)::int FROM identity.user_roles r JOIN identity.users u ON u.id = r.user_id
+WHERE r.role = 'admin' AND u.status = 'active'
+`
+
+func (q *Queries) CountAdmins(ctx context.Context) (int32, error) {
+	row := q.db.QueryRow(ctx, countAdmins)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const createAddress = `-- name: CreateAddress :one
@@ -493,6 +569,55 @@ func (q *Queries) ListRolesForUsers(ctx context.Context, userIds []uuid.UUID) ([
 	return items, nil
 }
 
+const listStaff = `-- name: ListStaff :many
+
+SELECT u.id, u.email, u.full_name, u.status, u.totp_enabled, u.created_at,
+       array_agg(r.role ORDER BY r.role)::text[] AS roles
+FROM identity.users u JOIN identity.user_roles r ON r.user_id = u.id
+WHERE r.role IN ('admin', 'staff_ops', 'staff_support', 'staff_catalog', 'staff_finance', 'staff_marketing')
+GROUP BY u.id ORDER BY u.full_name
+`
+
+type ListStaffRow struct {
+	ID          uuid.UUID          `json:"id"`
+	Email       pgtype.Text        `json:"email"`
+	FullName    string             `json:"full_name"`
+	Status      string             `json:"status"`
+	TotpEnabled bool               `json:"totp_enabled"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	Roles       []string           `json:"roles"`
+}
+
+// Admin operations (#30)
+// Everyone who can use the admin panel, with their staff roles.
+func (q *Queries) ListStaff(ctx context.Context) ([]ListStaffRow, error) {
+	rows, err := q.db.Query(ctx, listStaff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStaffRow{}
+	for rows.Next() {
+		var i ListStaffRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.FullName,
+			&i.Status,
+			&i.TotpEnabled,
+			&i.CreatedAt,
+			&i.Roles,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const promoteNewestAddress = `-- name: PromoteNewestAddress :exec
 UPDATE identity.addresses SET is_default = true
 WHERE id = (SELECT a.id FROM identity.addresses a WHERE a.user_id = $1 ORDER BY a.created_at DESC LIMIT 1)
@@ -514,6 +639,16 @@ type RemoveRoleParams struct {
 
 func (q *Queries) RemoveRole(ctx context.Context, arg RemoveRoleParams) error {
 	_, err := q.db.Exec(ctx, removeRole, arg.UserID, arg.Role)
+	return err
+}
+
+const removeStaffRoles = `-- name: RemoveStaffRoles :exec
+DELETE FROM identity.user_roles
+WHERE user_id = $1 AND role IN ('admin', 'staff_ops', 'staff_support', 'staff_catalog', 'staff_finance', 'staff_marketing')
+`
+
+func (q *Queries) RemoveStaffRoles(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, removeStaffRoles, userID)
 	return err
 }
 

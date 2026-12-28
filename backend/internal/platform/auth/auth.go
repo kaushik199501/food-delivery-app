@@ -114,6 +114,8 @@ func (s *Signer) Sign(c Claims, subject, audience string, ttl time.Duration) (st
 type Verifier struct {
 	pub ed25519.PublicKey
 	now func() time.Time
+	// Audit, when set, records every change staff make through this service (#30).
+	Audit Auditor
 }
 
 // NewVerifier takes a base64 Ed25519 public key.
@@ -182,7 +184,7 @@ func (v *Verifier) Middleware(roles ...string) func(http.Handler) http.Handler {
 				unauthorized(w, http.StatusForbidden, "forbidden", "missing required role")
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(WithClaims(r.Context(), c)))
+			v.audited(c, w, r.WithContext(WithClaims(r.Context(), c)), next)
 		})
 	}
 }

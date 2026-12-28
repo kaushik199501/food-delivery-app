@@ -416,6 +416,37 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
 - **Settings**: orders settings row `restaurant_ops` (admin **Settings → Restaurants that don't
   answer**).
 
+### Admin operations (#30)
+
+- **Staff roles**: `admin` (everything) plus `staff_ops`, `staff_support`, `staff_catalog`,
+  `staff_finance`, `staff_marketing`. One table in `platform/auth/staff.go` maps admin path
+  prefixes to the roles that may read or change them; every service's admin routes use
+  `Verifier.Staff()`, which checks it (403 "your staff role can't do this"). Settings, staff,
+  the audit log and any path not in the table are admin only. Business checks that used to say
+  "admin" call `claims.Staff(roles...)` (admin, or one of those roles). The admin panel hides
+  menu items with the same table (`apps/admin/src/lib/access.ts`); the server is what enforces it.
+- **Staff accounts**: admins add colleagues in **Staff** (`POST /v1/admin/staff` returns a
+  16-character temporary password shown once; 2FA is set up at first login) and tick their
+  areas (`PUT /v1/admin/staff/{id}/roles`; an empty list removes access). You can't change your
+  own roles or remove the last admin.
+- **Audit log**: the auth middleware records every staff request that changes something
+  (not GETs), including refused ones, into `audit.events` in the shared database (append-only
+  trigger): who, their roles, service, method, path, status, IP and the JSON body with
+  password/OTP/secret/token/bank/PAN/Aadhaar fields replaced by `"[hidden]"`, capped at 8 KB.
+  `GET /v1/admin/audit?actor_id&before_id` pages it newest first (admins only).
+- **Manual refund**: `POST /v1/admin/orders/{id}/refund` on a delivered order opens (or reuses)
+  the order's support ticket and decides it, so the money, ledger entries and customer message
+  follow the #27 complaint path exactly.
+- **Reassign**: `POST /v1/dispatch/admin/orders/{id}/reassign` (before pickup) takes the trip
+  from its rider (orders `/internal/v1/orders/{id}/unassign`), marks their offer
+  `reassigned` so they aren't offered it again, frees them and offers the trip to others at once.
+- **Live map**: `GET /v1/dispatch/admin/live` = online riders from the Redis geo set (positions,
+  busy flags pipelined, names in one query) + open jobs (partial index `jobs_open`). The admin
+  page polls every 10 s.
+- **Zone incidents**: `PUT /v1/admin/zones/{id}/incident` sets pause, extra minutes and an extra
+  fee (₹0–100, `catalog.zones.extra_fee_paise`) with one reason in one call. Orders adds the fee
+  to the surge line of every quote in that zone (reason rain stays rain, others show as demand).
+
 ### Running it all (#14)
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`
