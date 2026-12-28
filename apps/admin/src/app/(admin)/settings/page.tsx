@@ -253,6 +253,28 @@ const RATINGS: Field[] = [
   },
 ];
 
+const RESTAURANT_OPS: Field[] = [
+  {
+    key: "accept_minutes",
+    label: "Time for the kitchen to accept",
+    unit: "minutes",
+    hint: "An order nobody accepts in this time is rejected and the customer refunded in full. 0 turns this off.",
+  },
+  {
+    key: "alert_after",
+    label: "Missed orders before ops is alerted",
+    unit: "count",
+    hint: "Shows the restaurant in Restaurant alerts so someone can call them",
+  },
+  {
+    key: "pause_after",
+    label: "Missed orders before the restaurant is paused",
+    unit: "count",
+    hint: "Must be more than the alert. 0 never pauses. The kitchen switches itself back on.",
+  },
+  { key: "window_hours", label: "Count missed orders over", unit: "hours" },
+];
+
 const SUPPORT: Field[] = [
   {
     key: "complain_hours",
@@ -378,7 +400,8 @@ function SettingsForm({
     | "safeguards"
     | "rider_rules"
     | "support"
-    | "ratings";
+    | "ratings"
+    | "restaurant_ops";
   title: string;
   intro: string;
   fields: Field[];
@@ -418,7 +441,7 @@ function SettingsForm({
   }
 
   return (
-    <form className="panel" onSubmit={submit}>
+    <form className="panel" id={id} onSubmit={submit}>
       <h2>{title}</h2>
       <p className="muted">{intro}</p>
       <ErrorNote error={query.error ?? mutation.error} />
@@ -503,6 +526,12 @@ export default function SettingsPage() {
         title="Complaints"
         intro="How customers' complaints after delivery are handled. Small ones are refunded at once; the rest wait in the Support desk."
         fields={SUPPORT}
+      />
+      <SettingsForm
+        id="restaurant_ops"
+        title="Restaurants that don't answer"
+        intro="Customers shouldn't wait for a kitchen that isn't looking. Unanswered orders are rejected and refunded; a restaurant that keeps missing orders is flagged to ops first, then paused."
+        fields={RESTAURANT_OPS}
       />
       <SettingsForm
         id="ratings"

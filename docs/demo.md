@@ -180,6 +180,14 @@ the rider app on another. Admin on a second browser tab.
     count have changed; tap them to read the reviews. On the dashboard **Reviews** reply to the
     review: the reply shows under it in the app. Write a review with a phone number in it: it
     waits in admin **Reviews** until you **Publish** or **Hide** it.
+22. **Restaurant operations.** Place an order and leave it on the dashboard: the card counts down
+    "Accept within 8 min or it's cancelled". Let it run out and the order is rejected for the
+    kitchen and the customer refunded in full ("The restaurant didn't respond in time"). After 2
+    misses in a day the dashboard warns and admin **Restaurant alerts** lists the kitchen; after 3
+    the restaurant is paused until the kitchen switches **Taking orders** back on. (Change the
+    times in admin **Settings → Restaurants that don't answer**.) As the owner, open **Sales** for
+    the week's sales, the rush hours and best sellers. On a tablet held upright the board shows
+    new orders on the left and cooking/ready on the right.
 
 ## When something goes wrong
 

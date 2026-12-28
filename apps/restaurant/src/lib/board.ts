@@ -63,3 +63,14 @@ export function applyChange(orders: Order[], id: string, to: OrderStatus, prepMi
 export const PREP_CHOICES = [10, 15, 20, 30, 45] as const;
 export const REJECT_REASONS = ["items_unavailable", "too_busy", "closing_soon", "other"] as const;
 export type RejectReason = (typeof REJECT_REASONS)[number];
+
+/**
+ * Whole minutes left before an unanswered order is rejected for the kitchen
+ * and the customer refunded (#29), or null once it's accepted or when the
+ * admin has turned auto-reject off.
+ */
+export function acceptLeft(o: Order, now: number, acceptMinutes: number | undefined): number | null {
+  if (o.status !== "placed" || !acceptMinutes) return null;
+  const ms = Date.parse(o.placed_at) + acceptMinutes * 60_000 - now;
+  return Math.max(0, Math.ceil(ms / 60_000));
+}

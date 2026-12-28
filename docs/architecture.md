@@ -392,6 +392,30 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   ledger credits all of it to the rider (`after_delivery_tip`) and notify pushes the rider.
 - **Settings**: orders settings row `ratings` (admin **Settings → Ratings and tips**).
 
+### Restaurant operations (#29)
+
+- **Busy mode** (from #23) adds prep minutes instead of taking the kitchen offline.
+- **Auto-reject**: a worker in orders (`RunAcceptTimeout`, every 30 s) rejects `placed` orders the
+  kitchen hasn't accepted within `accept_minutes` (default 8) as the `system` actor with reason
+  `no_response`. The restaurant is at fault, nothing was cooked, so the customer gets a full
+  refund. Index `orders_placed_waiting` (partial, `status = 'placed'`) finds them.
+- **Misses**: each auto-reject counts against the kitchen over `window_hours`, but only if it was
+  rejected within `accept_minutes + 5` of being placed, so a backlog swept after the orders service
+  was down isn't the kitchen's fault. At `alert_after` misses a `missed` row lands in
+  `orders.restaurant_alerts` (admin **Restaurant alerts**); at `pause_after` a `paused` row, and
+  `restaurant.missed` (pause = true) goes through the outbox. Catalog consumes it and switches
+  the restaurant off; the kitchen switches itself back on. One open alert of each kind at a time
+  (per-restaurant advisory lock).
+- **Kitchen screens**: new order cards count down to the auto-reject; the header warns at the
+  alert count and explains a pause (`GET /v1/restaurants/{id}/ops`). **Sales** tab (owners only,
+  `GET /v1/restaurants/{id}/sales?days=7|30`): food sales after the restaurant's own offers,
+  orders, average order, rating, rejection rate, time to accept and cook, sales by day, orders
+  by hour (the rush), best sellers. Kolkata days; one query per block, no N+1.
+- **Tablet layout**: three board columns from 1024 px, two below (new orders full height),
+  one on phones; bigger touch targets on touch screens.
+- **Settings**: orders settings row `restaurant_ops` (admin **Settings → Restaurants that don't
+  answer**).
+
 ### Running it all (#14)
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`

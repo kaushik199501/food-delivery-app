@@ -111,6 +111,7 @@ func run(log *slog.Logger) error {
 	}
 	go pay.Run(ctx)
 	go svc.RunPaymentExpiry(ctx)
+	go svc.RunAcceptTimeout(ctx) // orders the kitchen never answered (#29)
 
 	producer, err := events.NewProducer(config.Env("KAFKA_BROKERS", "localhost:9092"))
 	if err != nil {

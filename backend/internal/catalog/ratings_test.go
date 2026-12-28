@@ -46,3 +46,30 @@ func TestHandleRated(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestHandleMissed(t *testing.T) {
+	id := uuid.New()
+	q := &fakeQuerier{restaurants: map[uuid.UUID]catalogdb.GetRestaurantRow{id: {ID: id, Name: "Thakurbari", IsAcceptingOrders: true}}}
+	s := NewService(q, cache.NewMemory(), time.Minute, slog.Default())
+	ctx := context.Background()
+	// An alert alone doesn't pause.
+	if err := s.HandleEvent(ctx, TopicMissed, []byte(`{"restaurant_id":"`+id.String()+`","misses":2,"pause":false}`)); err != nil {
+		t.Fatal(err)
+	}
+	if !q.restaurants[id].IsAcceptingOrders {
+		t.Fatal("paused on an alert")
+	}
+	if err := s.HandleEvent(ctx, TopicMissed, []byte(`{"restaurant_id":"`+id.String()+`","misses":3,"pause":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if q.restaurants[id].IsAcceptingOrders {
+		t.Fatal("not paused")
+	}
+	// Unknown restaurants and bad messages are skipped.
+	if err := s.HandleEvent(ctx, TopicMissed, []byte(`{"restaurant_id":"`+uuid.NewString()+`","pause":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.HandleEvent(ctx, TopicMissed, []byte(`nope`)); err != nil {
+		t.Fatal(err)
+	}
+}

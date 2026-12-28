@@ -467,6 +467,50 @@ func TestOrderEndToEnd(t *testing.T) {
 	})
 	step("rated 5★ with a review (public, catalog rating updated); ₹30 tip from the wallet went to the rider")
 
+	// ---- Restaurant operations (#29) ----
+	// An order nobody accepts is rejected for the kitchen and refunded. The
+	// test backdates it rather than wait 8 minutes, then moves it outside the
+	// miss window so repeated runs never pause the demo restaurant.
+	cart["idempotency_key"] = "e2e-unanswered-" + run
+	var unanswered orderView
+	call(t, "POST", ordersURL+"/v1/orders", customer, cart, &unanswered)
+	if _, err := conn.Exec(ctx, `UPDATE orders.orders SET placed_at = now() - interval '9 minutes' WHERE id = $1`, unanswered.ID); err != nil {
+		t.Fatal(err)
+	}
+	var gone struct {
+		Status       string `json:"status"`
+		CancelReason string `json:"cancel_reason"`
+	}
+	waitFor(t, 45*time.Second, "the unanswered order to be rejected", func() bool {
+		call(t, "GET", ordersURL+"/v1/orders/"+unanswered.ID, customer, nil, &gone)
+		return gone.Status == "rejected"
+	})
+	if gone.CancelReason != "no_response" {
+		t.Fatalf("unanswered order reason %q", gone.CancelReason)
+	}
+	var ops struct {
+		Misses        int `json:"misses"`
+		AcceptMinutes int `json:"accept_minutes"`
+	}
+	call(t, "GET", ordersURL+"/v1/restaurants/"+restaurantID.String()+"/ops", owner, nil, &ops)
+	if ops.Misses < 1 || ops.AcceptMinutes == 0 {
+		t.Fatalf("ops status %+v", ops)
+	}
+	if _, err := conn.Exec(ctx, `UPDATE orders.orders SET placed_at = now() - interval '8 days' WHERE id = $1`, unanswered.ID); err != nil {
+		t.Fatal(err)
+	}
+	var sales struct {
+		Orders     int   `json:"orders"`
+		SalesPaise int64 `json:"sales_paise"`
+		Days       []any `json:"days"`
+		TopDishes  []any `json:"top_dishes"`
+	}
+	call(t, "GET", ordersURL+"/v1/restaurants/"+restaurantID.String()+"/sales?days=7", owner, nil, &sales)
+	if sales.Orders < 1 || sales.SalesPaise <= 0 || len(sales.Days) != 7 || len(sales.TopDishes) == 0 {
+		t.Fatalf("sales %+v", sales)
+	}
+	step("unanswered order %s auto-rejected after %d min; sales dashboard shows %d orders, ₹%.0f this week", unanswered.Code, ops.AcceptMinutes, sales.Orders, float64(sales.SalesPaise)/100)
+
 	// Leave the rider offline so the demo riders get the next offers.
 	call(t, "POST", dispatchURL+"/v1/dispatch/rider/offline", rider, nil, nil)
 }
