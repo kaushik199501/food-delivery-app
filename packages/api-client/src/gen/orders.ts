@@ -801,7 +801,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Sales dashboard for the last few Kolkata days (restaurant) */
+        /** Sales dashboard for the last few Kolkata days (restaurant owner) */
         get: operations["restaurantSales"];
         put?: never;
         post?: never;
