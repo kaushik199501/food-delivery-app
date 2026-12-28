@@ -99,7 +99,7 @@ The app needs one domain name with three addresses under it: `api.`, `restaurant
   shared by many people, so a certificate may be refused at busy times.
 
 ```sh
-cp deploy/env.example deploy/dev.env      # then fill in DOMAIN= and NOTIFY_MASKED_NUMBER=
+cp deploy/env.example deploy/dev.env      # then open it and fill in DOMAIN=
 echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> deploy/dev.env
 echo "INTERNAL_API_KEY=$(openssl rand -hex 32)" >> deploy/dev.env
 echo "PAYMENTS_WEBHOOK_SECRET=$(openssl rand -hex 32)" >> deploy/dev.env
@@ -320,7 +320,7 @@ database between deploys. These need to be in place first:
 - **An SMS provider.** `identity` refuses to start with `APP_ENV=production`, because
   login codes would only go to a log file.
 - **Message and call providers.** SMS, WhatsApp and email messages are only recorded, and
-  **Call** dials one fixed number instead of connecting the customer and the rider.
+  **Call** is off, or dials one fixed number instead of connecting the customer and the rider.
 - **A payment gateway.** Online payment uses a built-in test page that takes no money.
   Adding a real one, such as Razorpay or Cashfree, needs new code as well as an account.
 - **A payout provider** to send restaurants their money. Bank transfers are simulated today.

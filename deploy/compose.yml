@@ -176,7 +176,7 @@ services:
       NOTIFY_PUBLIC_URL: ${SCHEME:-https}://api.${DOMAIN:?}
       NOTIFY_PUSH: ${NOTIFY_PUSH:-sim}
       EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
-      NOTIFY_MASKED_NUMBER: ${NOTIFY_MASKED_NUMBER:?}
+      NOTIFY_MASKED_NUMBER: ${NOTIFY_MASKED_NUMBER:-}
     depends_on:
       <<: *backend-deps
       identity: { condition: service_healthy }

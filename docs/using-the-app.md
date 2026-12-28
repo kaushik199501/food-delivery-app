@@ -17,7 +17,7 @@ that takes one order through all four parts.
 
 - Login codes appear in a log instead of an SMS.
 - Notifications, SMS, WhatsApp and email are recorded under **Messages** in the admin panel, not
-  sent. **Call** dials one fixed test number. Chat is real.
+  sent. **Call** is off unless a test number is set. Chat is real.
 - Paying online takes no money, and payouts to restaurants don't reach a bank.
 - ID and bank checks for restaurants and riders are not real.
 - Tracking shows distance and time instead of a map.
