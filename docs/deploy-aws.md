@@ -7,7 +7,7 @@ later deploys are one command.
 You run every command from the repo root on your Mac. Nothing here has been
 created on AWS yet.
 
-**Status (27 Dec 2026):** all six services and both dashboards deploy this way. The
+**Status (28 Dec 2026):** all seven services and both dashboards deploy this way. The
 mobile apps connect to it but are installed separately (step 7). Production can't go
 live yet; see [Moving to production](#moving-to-production).
 
@@ -16,7 +16,7 @@ live yet; see [Moving to production](#moving-to-production).
 ```
 phones, browsers ──► Elastic IP ──► EC2 t3.small, Docker Compose
                                     └─ caddy :80 :443, automatic HTTPS
-                                       ├─ api.<domain>         six Go services
+                                       ├─ api.<domain>         seven Go services
                                        ├─ restaurant.<domain>  restaurant dashboard
                                        └─ admin.<domain>       admin panel
                                     postgres, redis, kafka (not reachable from outside)
@@ -99,10 +99,11 @@ The app needs one domain name with three addresses under it: `api.`, `restaurant
   shared by many people, so a certificate may be refused at busy times.
 
 ```sh
-cp deploy/env.example deploy/dev.env      # then open it and fill in DOMAIN=
+cp deploy/env.example deploy/dev.env      # then fill in DOMAIN= and NOTIFY_MASKED_NUMBER=
 echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> deploy/dev.env
 echo "INTERNAL_API_KEY=$(openssl rand -hex 32)" >> deploy/dev.env
 echo "PAYMENTS_WEBHOOK_SECRET=$(openssl rand -hex 32)" >> deploy/dev.env
+echo "NOTIFY_UNSUBSCRIBE_SECRET=$(openssl rand -hex 32)" >> deploy/dev.env
 go -C backend run ./cmd/idctl keygen >> deploy/dev.env
 
 aws ssm put-parameter --name /delivery/dev/env --type SecureString \
@@ -208,6 +209,7 @@ EXPO_PUBLIC_ORDERS_URL=https://api.dev.yourdomain.in
 EXPO_PUBLIC_DISPATCH_URL=https://api.dev.yourdomain.in
 EXPO_PUBLIC_REALTIME_URL=https://api.dev.yourdomain.in
 EXPO_PUBLIC_LEDGER_URL=https://api.dev.yourdomain.in
+EXPO_PUBLIC_NOTIFY_URL=https://api.dev.yourdomain.in
 ```
 
 In `apps/rider/.env` you can also set `EXPO_PUBLIC_SUPPORT_PHONE`, the number riders reach
@@ -220,6 +222,10 @@ SMS yet; read them on the server:
 ```sh
 docker compose logs --since 10m identity | grep OTP
 ```
+
+Phone notifications are only recorded, in the admin panel under **Messages**. To send real
+ones, set up an Expo (EAS) project for both apps, then set `NOTIFY_PUSH=expo` and
+`EXPO_ACCESS_TOKEN` in `deploy/dev.env`.
 
 Now follow [Using the app](using-the-app.md).
 
@@ -251,7 +257,7 @@ docker compose logs -f orders
 bucket=...                                    # "Bucket" from the stack outputs
 aws s3 ls "s3://$bucket/backups/"
 aws s3 cp "s3://$bucket/backups/db-....dump" restore.dump
-docker compose stop catalog identity orders dispatch realtime ledger
+docker compose stop catalog identity orders dispatch realtime ledger notify
 docker compose exec -T postgres sh -c 'dropdb -U delivery --force delivery &&
   createdb -U delivery delivery && pg_restore -U delivery -d delivery --exit-on-error' < restore.dump
 rm restore.dump
@@ -313,6 +319,8 @@ database between deploys. These need to be in place first:
 
 - **An SMS provider.** `identity` refuses to start with `APP_ENV=production`, because
   login codes would only go to a log file.
+- **Message and call providers.** SMS, WhatsApp and email messages are only recorded, and
+  **Call** dials one fixed number instead of connecting the customer and the rider.
 - **A payment gateway.** Online payment uses a built-in test page that takes no money.
   Adding a real one, such as Razorpay or Cashfree, needs new code as well as an account.
 - **A payout provider** to send restaurants their money. Bank transfers are simulated today.

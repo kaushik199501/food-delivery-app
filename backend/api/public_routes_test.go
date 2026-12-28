@@ -46,7 +46,7 @@ func proxied(routes []proxyRoute, path string) string {
 func TestProxyReachesEveryPublicEndpoint(t *testing.T) {
 	routes := proxyRoutes(t)
 	param := regexp.MustCompile(`\{[^}]+\}`)
-	for _, service := range []string{"catalog", "identity", "orders", "dispatch", "ledger"} {
+	for _, service := range []string{"catalog", "identity", "orders", "dispatch", "ledger", "notify"} {
 		for _, route := range specRoutes(t, service+".yaml") {
 			_, path, _ := strings.Cut(route, " ")
 			if got := proxied(routes, param.ReplaceAllString(path, "x")); got != service {

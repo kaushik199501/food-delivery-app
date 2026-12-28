@@ -16,6 +16,8 @@ that takes one order through all four parts.
 **Still simulated (28 Dec 2026):**
 
 - Login codes appear in a log instead of an SMS.
+- Notifications, SMS, WhatsApp and email are recorded under **Messages** in the admin panel, not
+  sent. **Call** dials one fixed test number. Chat is real.
 - Paying online takes no money, and payouts to restaurants don't reach a bank.
 - ID and bank checks for restaurants and riders are not real.
 - Tracking shows distance and time instead of a map.
@@ -41,6 +43,12 @@ Groceries come after food.
    how you paid.
 6. Watch the order move from the kitchen to your door. When the rider arrives, tell them the
    4-digit code on your screen.
+
+Once a rider is assigned, tap **Chat** or **Call** to reach them. Your numbers stay hidden from each
+other. For anything else, **Chat with support** is under **Your orders**.
+
+You get updates about your orders. Offers are off until you switch them on under
+**Notifications**, and you can stop them there at any time.
 
 Past orders are under **Your orders**, where **Order again** repeats one at today's prices. The app starts in your phone's language: English,
 Bengali or Hindi.
@@ -87,6 +95,9 @@ Riders can't sign up in the app; an account is created for them.
 5. Deliver the food and collect the cash if the screen says so. Type the customer's 4-digit
    code and tap **Mark delivered**.
 
+On the way, **Chat with customer** or **Call customer** if you can't find the door. You don't see
+each other's numbers. To reach the team, open **Insurance and help** and tap **Chat with support**.
+
 If nobody comes to the door, tap **Customer not answering** and follow the steps. You are still
 paid for the trip.
 
@@ -113,6 +124,8 @@ Log in like a restaurant does, with an admin account.
 - **Home banners** and **Coupons:** choose what customers see first, and create offers paid for
   by you or by a restaurant.
 - **Payments:** see every payment and refund, and a daily check against the payment gateway.
+- **Messages:** answer support chats from customers and riders, and tap **Mark done** when
+  finished. Send an offer to the people who switched offers on, and see every message in the log.
 - **Finance:** restaurant payouts are made every Monday at 6 am for the week before. Check them,
   send them, and download invoices and tax reports for your accountant.
 - **Settings:** change fees, delivery distance and rider pay, and switch on a surge fee.

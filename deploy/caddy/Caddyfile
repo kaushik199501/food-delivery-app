@@ -43,6 +43,11 @@
 		import service ledger:8086
 	}
 
+	@notify path /v1/notify/*
+	handle @notify {
+		import service notify:8087
+	}
+
 	@realtime path /socket.io/*
 	handle @realtime {
 		import service realtime:8085

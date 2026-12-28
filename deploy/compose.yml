@@ -167,6 +167,21 @@ services:
       dispatch: { condition: service_healthy }
     healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8086/readyz"] }
 
+  notify:
+    <<: *backend
+    command: ["notify"]
+    environment:
+      <<: *env
+      NOTIFY_UNSUBSCRIBE_SECRET: ${NOTIFY_UNSUBSCRIBE_SECRET:?}
+      NOTIFY_PUBLIC_URL: ${SCHEME:-https}://api.${DOMAIN:?}
+      NOTIFY_PUSH: ${NOTIFY_PUSH:-sim}
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
+      NOTIFY_MASKED_NUMBER: ${NOTIFY_MASKED_NUMBER:?}
+    depends_on:
+      <<: *backend-deps
+      identity: { condition: service_healthy }
+    healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8087/readyz"] }
+
   restaurant-web:
     <<: *web
     image: ${REPO:?}:restaurant-${TAG:?}

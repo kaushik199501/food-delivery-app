@@ -37,7 +37,7 @@ else
       --build-arg APP=$app --build-arg NEXT_PUBLIC_REALTIME_URL=/ \
       --build-arg NEXT_PUBLIC_IDENTITY_URL= --build-arg NEXT_PUBLIC_CATALOG_URL= \
       --build-arg NEXT_PUBLIC_ORDERS_URL= --build-arg NEXT_PUBLIC_DISPATCH_URL= \
-      --build-arg NEXT_PUBLIC_LEDGER_URL= .
+      --build-arg NEXT_PUBLIC_LEDGER_URL= --build-arg NEXT_PUBLIC_NOTIFY_URL= .
   done
 fi
 
