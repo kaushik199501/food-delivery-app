@@ -23,7 +23,7 @@
 		import service identity:8082
 	}
 
-	@orders path /v1/orders /v1/orders/* /v1/restaurants/*/orders/* /v1/rider/orders /v1/offers /v1/wallet /v1/payments/* /v1/admin/orders /v1/admin/orders/* /v1/admin/customers/* /v1/admin/settings/* /v1/admin/coupons /v1/admin/coupons/* /v1/admin/payments /v1/admin/payments/* /v1/admin/refunds
+	@orders path /v1/orders /v1/orders/* /v1/restaurants/*/orders/* /v1/restaurants/*/tickets /v1/tickets/* /v1/rider/orders /v1/offers /v1/wallet /v1/payments/* /v1/admin/orders /v1/admin/orders/* /v1/admin/customers/* /v1/admin/settings/* /v1/admin/coupons /v1/admin/coupons/* /v1/admin/payments /v1/admin/payments/* /v1/admin/refunds /v1/admin/tickets /v1/admin/tickets/*
 	handle @orders {
 		import service orders:8083
 	}

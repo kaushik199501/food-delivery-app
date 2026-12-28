@@ -37,7 +37,7 @@ x-backend: &backend
     CORS_ORIGINS: &origins "${SCHEME:-https}://restaurant.${DOMAIN:?},${SCHEME:-https}://admin.${DOMAIN:?}"
     REALTIME_CORS_ORIGINS: *origins
 
-# Private files: sign-up documents and doorstep photos. Access comes from the
+# Private files: sign-up documents, doorstep and complaint photos. Access comes from the
 # server's IAM role.
 x-kyc: &kyc
   KYC_S3_BUCKET: ${KYC_S3_BUCKET:?}
@@ -136,6 +136,9 @@ services:
       PAYMENTS_PROVIDER: sim
       PAYMENTS_WEBHOOK_SECRET: ${PAYMENTS_WEBHOOK_SECRET:?}
       PAYMENTS_PUBLIC_URL: ${SCHEME:-https}://api.${DOMAIN:?}
+      # Complaint photos. No KYC_ENCRYPTION_KEY: orders has no use for it.
+      KYC_S3_BUCKET: ${KYC_S3_BUCKET:?}
+      AWS_REGION: ${AWS_REGION:?}
     depends_on:
       <<: *backend-deps
       catalog: { condition: service_healthy }

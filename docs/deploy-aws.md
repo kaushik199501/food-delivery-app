@@ -22,7 +22,7 @@ phones, browsers ──► Elastic IP ──► EC2 t3.small, Docker Compose
                                     postgres, redis, kafka (not reachable from outside)
 ECR              Docker images, three per version
 S3 (private)     one bucket for deploy files and database backups (kept 14 days),
-                 one for sign-up documents and doorstep photos
+                 one for sign-up documents, doorstep and complaint photos
 Parameter Store  secrets, encrypted
 ```
 
@@ -264,7 +264,7 @@ rm restore.dump
 docker compose up -d --wait
 ```
 
-Sign-up documents and doorstep photos (in their own bucket) and dish photos (on the server's disk) aren't part
+Sign-up documents, doorstep and complaint photos (in their own bucket) and dish photos (on the server's disk) aren't part
 of these backups.
 Backups happen only when you deploy, which is fine for test data and not for real
 customers.

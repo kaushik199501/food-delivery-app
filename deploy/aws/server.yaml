@@ -50,7 +50,7 @@ Resources:
             Prefix: backups/
             ExpirationInDays: 14
 
-  # Sign-up documents and doorstep photos, kept apart from deploy files and backups.
+  # Sign-up documents, doorstep and complaint photos, kept apart from deploy files and backups.
   DocumentsBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Delete
@@ -128,7 +128,7 @@ Resources:
       IamInstanceProfile: !Ref InstanceProfile
       SecurityGroupIds: [!GetAtt SecurityGroup.GroupId]
       CreditSpecification: { CPUCredits: standard }
-      # Two hops, so the catalog and dispatch containers can use the role to reach the documents bucket.
+      # Two hops, so the catalog, orders and dispatch containers can use the role to reach the documents bucket.
       MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 2 }
       BlockDeviceMappings:
         - DeviceName: /dev/xvda
