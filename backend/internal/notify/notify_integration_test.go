@@ -337,3 +337,33 @@ func isCode(err error, code string) bool {
 	var e *Error
 	return errors.As(err, &e) && e.Code == code
 }
+
+// #27: the customer hears how their complaint ended, once.
+func TestComplaintNotifications(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if err := f.s.RegisterDevice(ctx, f.cust, Device{Token: "ExponentPushToken[ticketticketticket]", App: "customer", Locale: "en"}); err != nil {
+		t.Fatal(err)
+	}
+	ticket := map[string]any{"action": "resolved", "ticket_id": uuid.New(), "order_id": uuid.New(), "code": "K7P-2QX",
+		"customer_id": f.cust, "refund_paise": 26000, "refund_to": "wallet", "note": "Refunded automatically.", "at": time.Now()}
+	b, _ := json.Marshal(ticket)
+	for range 2 {
+		if err := f.s.HandleMessage(ctx, TopicTicket, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.push.count() != 1 || !strings.Contains(f.push.sent[0].Body, "₹260") || !strings.Contains(f.push.sent[0].Body, "wallet") {
+		t.Fatalf("refund push: %+v", f.push.sent)
+	}
+	// Turned down: the agent's note is the message. Charge waivers are not for customers.
+	ticket["ticket_id"], ticket["refund_paise"], ticket["note"] = uuid.New(), 0, "The photo shows the dish as made."
+	b, _ = json.Marshal(ticket)
+	_ = f.s.HandleMessage(ctx, TopicTicket, b)
+	ticket["ticket_id"], ticket["action"] = uuid.New(), "charge_waived"
+	b, _ = json.Marshal(ticket)
+	_ = f.s.HandleMessage(ctx, TopicTicket, b)
+	if f.push.count() != 2 || !strings.Contains(f.push.sent[1].Body, "dish as made") {
+		t.Fatalf("closed push: %+v", f.push.sent)
+	}
+}

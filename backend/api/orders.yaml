@@ -621,6 +621,7 @@ components:
         options: { type: string, description: "Size and add-ons as text, e.g. \"Full · Raita\"; empty for a plain dish" }
         variant_id: { type: string, format: uuid }
         addon_ids: { type: array, items: { type: string, format: uuid } }
+        line_no: { type: integer, description: "A placed order's line number (complaints name lines by it)" }
     Bill:
       type: object
       description: >-
