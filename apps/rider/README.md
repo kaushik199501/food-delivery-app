@@ -29,7 +29,9 @@ Background location needs a development build (Expo Go can't run it):
 5. **Deliver**: Navigate to the address, read the note, collect cash if it's cash on delivery
    (the amount is shown), type the customer's 4-digit code and tap Mark delivered.
 6. **Earnings**: today's pay, tips and bonus on the home screen; the Earnings screen shows pay owed,
-   cash held, the net (who pays whom), a weekly statement (arrows for past weeks) and recent trips.
+   cash held, the net (who pays whom), your rating from customers (after 5 rated deliveries) and
+   tips added after delivery in the last 30 days (a notification says when one arrives), a weekly
+   statement (arrows for past weeks) and recent trips.
 7. **Cash**: a bar shows the cash held against the limit (₹2,000 by default). At the limit the app
    says to deposit it at the hub or by UPI; until staff record it you get no cash orders.
 8. **Bonuses**: "8 trips today, ₹100" cards with progress. Paid automatically when reached.

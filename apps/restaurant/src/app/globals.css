@@ -84,6 +84,7 @@ a { color: inherit; }
 .pill-cod { background: #fff4d6; }
 .pill-ok { background: #dcf3e2; color: #135c2c; }
 .pill-warn { background: #fde7cf; color: #8a4b00; }
+.pill-bad { background: #fde2e2; color: #9b1c1c; }
 .money { width: 100%; border-collapse: collapse; margin: 8px 0; }
 .money td { padding: 4px 0; }
 .money td:last-child { text-align: right; font-variant-numeric: tabular-nums; }

@@ -369,6 +369,29 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   `complaint_waived`, the last two as payout adjustments) and notify tells the customer.
 - **Settings**: orders settings row `support` (admin **Settings → Complaints**).
 
+### Ratings, reviews and tips (#28)
+
+- **Ratings** live in `orders.ratings`, one per order: food stars (1 to 5) and, when a rider
+  delivered, delivery stars, quick tags from fixed lists, and an optional review. Customers can
+  rate and change their rating for `rate_days` after delivery (`PUT /v1/orders/{id}/rating`).
+- **Moderation**: a review with something that looks like a phone number, email, link or abuse
+  (`orders/moderation.go`, a short en/hi/bn list) waits in admin **Reviews**; the rest are public
+  at once (or all wait, with `hold_reviews`). Hidden reviews stay hidden until the text changes.
+  Stars always count. Restaurants answer in public (`POST /v1/ratings/{order}/reply`; the same
+  check refuses contact details).
+- **Restaurant rating**: every rating change writes `order.rated` (the restaurant's average and
+  count, computed in the same transaction under a per-restaurant lock) through the outbox. Catalog
+  consumes it, stores `catalog.restaurants.rating / rating_count` and drops the cached page, so
+  cards, the "Rating 4+" filter and the rating sort use real ratings. Public reviews:
+  `GET /v1/restaurants/{id}/reviews` (no names or order codes, cached 60 s).
+- **Riders** see their average over the last 100 rated trips (from 5 ratings) and their tips.
+- **Tips after delivery** (`orders.tips`, one per order, within `tip_days`, up to
+  `tip_max_paise`): from the wallet at once, or online through the payment page. Online payments
+  now carry a `purpose` (`order` or `tip`), so the webhook marks the tip paid instead of the
+  order, and a tip paid twice goes back as a `tip` refund. A paid tip writes `order.tip`: the
+  ledger credits all of it to the rider (`after_delivery_tip`) and notify pushes the rider.
+- **Settings**: orders settings row `ratings` (admin **Settings → Ratings and tips**).
+
 ### Running it all (#14)
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`

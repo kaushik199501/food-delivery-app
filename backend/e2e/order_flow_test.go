@@ -430,6 +430,43 @@ func TestOrderEndToEnd(t *testing.T) {
 	step("missing dish refunded ₹%.2f to the wallet; restaurant accepted a ₹%.2f charge; ledger booked both",
 		float64(ticket.RefundPaise)/100, float64(ticket.RestaurantChargePaise)/100)
 
+	// ---- Rated, reviewed and tipped after delivery (#28) ----
+	var earned struct {
+		EarnedPaise int64 `json:"earned_paise"`
+	}
+	call(t, "GET", ledgerURL+"/v1/ledger/rider", rider, nil, &earned)
+	before := earned.EarnedPaise
+	call(t, "PUT", ordersURL+"/v1/orders/"+order.ID+"/rating", customer, map[string]any{
+		"food_stars": 5, "delivery_stars": 5, "food_tags": []string{"tasty"}, "delivery_tags": []string{"polite"}, "review": "e2e: lovely food",
+	}, nil)
+	var reviews struct {
+		Summary struct {
+			RatingCount int `json:"rating_count"`
+		} `json:"summary"`
+		Reviews []struct {
+			Review string `json:"review"`
+		} `json:"reviews"`
+	}
+	call(t, "GET", ordersURL+"/v1/restaurants/"+restaurantID.String()+"/reviews", "", nil, &reviews)
+	if reviews.Summary.RatingCount < 1 || len(reviews.Reviews) == 0 || reviews.Reviews[0].Review != "e2e: lovely food" {
+		t.Fatalf("public reviews: %+v", reviews)
+	}
+	waitFor(t, 20*time.Second, "catalog to show the new rating count", func() bool {
+		var p struct {
+			Restaurant struct {
+				RatingCount int `json:"rating_count"`
+			} `json:"restaurant"`
+		}
+		call(t, "GET", catalogURL+"/v1/restaurants/"+restaurantID.String(), "", nil, &p)
+		return p.Restaurant.RatingCount == reviews.Summary.RatingCount
+	})
+	call(t, "POST", ordersURL+"/v1/orders/"+order.ID+"/tip", customer, map[string]any{"amount_paise": 3000, "method": "wallet"}, nil)
+	waitFor(t, 20*time.Second, "ledger to pay the rider the tip", func() bool {
+		call(t, "GET", ledgerURL+"/v1/ledger/rider", rider, nil, &earned)
+		return earned.EarnedPaise == before+3000
+	})
+	step("rated 5★ with a review (public, catalog rating updated); ₹30 tip from the wallet went to the rider")
+
 	// Leave the rider offline so the demo riders get the next offers.
 	call(t, "POST", dispatchURL+"/v1/dispatch/rider/offline", rider, nil, nil)
 }

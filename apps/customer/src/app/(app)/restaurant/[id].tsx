@@ -125,10 +125,14 @@ export default function RestaurantScreen() {
             <T variant="muted">
               {r.cuisines.join(", ")} · {r.area}
             </T>
-            <T variant="muted">
-              {r.rating > 0 ? `${r.rating.toFixed(1)} ★ · ` : ""}
-              {t("restaurant.costForTwo", { amount: formatMoney(locale, r.avg_cost_for_two_paise) })}
-            </T>
+            <T variant="muted">{t("restaurant.costForTwo", { amount: formatMoney(locale, r.avg_cost_for_two_paise) })}</T>
+            {r.rating > 0 ? (
+              <Button
+                kind="link"
+                title={`${r.rating.toFixed(1)} ★ · ${t("reviews.count", { count: r.rating_count })} ›`}
+                onPress={() => router.push({ pathname: "/reviews/[id]", params: { id: r.id, name: r.name } })}
+              />
+            ) : null}
             <OfferStrip id={r.id} />
             {r.busy_minutes > 0 && !closed ? (
               <View style={styles.closedBox} accessibilityLiveRegion="polite">

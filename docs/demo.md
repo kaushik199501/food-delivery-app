@@ -173,6 +173,13 @@ the rider app on another. Admin on a second browser tab.
     the next payout; **Dispute** one with a reason, then in admin **Support desk → Restaurant
     disputes** press **Give the charge back**. Complaint rules are in admin **Settings →
     Complaints**.
+21. **Ratings and tips.** On a delivered order tap **Rate this order**: pick stars for the food
+    and the delivery, tap a tag or two, write a short review and **Submit rating**. Under it, tip
+    the rider ₹30 from the wallet (or by UPI on the test page): the rider gets a notification and
+    the tip shows in **Earnings** with their rating. Back on the restaurant page the rating and
+    count have changed; tap them to read the reviews. On the dashboard **Reviews** reply to the
+    review: the reply shows under it in the app. Write a review with a phone number in it: it
+    waits in admin **Reviews** until you **Publish** or **Hide** it.
 
 ## When something goes wrong
 

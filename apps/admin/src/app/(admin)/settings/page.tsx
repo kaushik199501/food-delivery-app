@@ -231,6 +231,28 @@ const SUFFIX = {
   yesno: "",
 } as const;
 
+const RATINGS: Field[] = [
+  {
+    key: "rate_days",
+    label: "Days to rate an order",
+    unit: "count",
+    hint: "After delivery; customers can change their rating in this time",
+  },
+  {
+    key: "tip_days",
+    label: "Days to tip after delivery",
+    unit: "count",
+    hint: "0 turns tips after delivery off",
+  },
+  { key: "tip_max_paise", label: "Largest tip after delivery", unit: "rupees" },
+  {
+    key: "hold_reviews",
+    label: "Check every review before it shows",
+    unit: "yesno",
+    hint: "No: only reviews with contact details or rude words wait in Reviews",
+  },
+];
+
 const SUPPORT: Field[] = [
   {
     key: "complain_hours",
@@ -350,7 +372,13 @@ function SettingsForm({
   intro,
   fields,
 }: {
-  id: "pricing" | "dispatch" | "safeguards" | "rider_rules" | "support";
+  id:
+    | "pricing"
+    | "dispatch"
+    | "safeguards"
+    | "rider_rules"
+    | "support"
+    | "ratings";
   title: string;
   intro: string;
   fields: Field[];
@@ -475,6 +503,12 @@ export default function SettingsPage() {
         title="Complaints"
         intro="How customers' complaints after delivery are handled. Small ones are refunded at once; the rest wait in the Support desk."
         fields={SUPPORT}
+      />
+      <SettingsForm
+        id="ratings"
+        title="Ratings and tips"
+        intro="How long customers can rate an order and tip the rider afterwards, and whether reviews wait for a check."
+        fields={RATINGS}
       />
       <SettingsForm
         id="rider_rules"

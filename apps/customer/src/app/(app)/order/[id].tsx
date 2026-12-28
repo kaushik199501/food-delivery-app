@@ -361,6 +361,9 @@ export default function OrderScreen() {
       </ScrollView>
       {!isOpen(o.status) ? (
         <View style={styles.footer}>
+          {o.status === "delivered" ? (
+            <Button title={t("rate.cta")} onPress={() => router.push({ pathname: "/rate/[id]", params: { id: o.id } })} />
+          ) : null}
           <Button title={t("order.reorder")} loading={reordering} onPress={() => void reorder(o)} />
           <Button kind="link" title={t("order.getHelp")} onPress={() => router.push({ pathname: "/help/[id]", params: { id: o.id } })} />
         </View>
