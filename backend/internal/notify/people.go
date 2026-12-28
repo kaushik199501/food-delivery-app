@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/notify/notifydb"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/privacy"
 )
 
 var expoToken = regexp.MustCompile(`^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_\-]{10,100}\]$`)
@@ -73,12 +74,35 @@ func (s *Service) SavePreferences(ctx context.Context, user uuid.UUID, p Prefere
 	if !validLocale(p.Locale) {
 		return Preferences{}, errBadLocale
 	}
+	before := s.GetPreferences(ctx, user)
 	row, err := s.q.SavePreferences(ctx, notifydb.SavePreferencesParams{UserID: user, Locale: p.Locale, OrderPush: p.OrderPush, OrderSms: p.OrderSMS,
 		MarketingPush: p.MarketingPush, MarketingSms: p.MarketingSMS, MarketingWhatsapp: p.MarketingWhatsApp, MarketingEmail: p.MarketingEmail})
 	if err != nil {
 		return Preferences{}, err
 	}
-	return toPrefs(row), nil
+	after := toPrefs(row)
+	return after, s.recordConsent(ctx, user, before, after, "app")
+}
+
+// recordConsent adds each marketing channel switched on or off to the
+// consent history (#31, DPDP Act).
+func (s *Service) recordConsent(ctx context.Context, user uuid.UUID, before, after Preferences, source string) error {
+	for _, c := range []struct {
+		purpose string
+		was, is bool
+	}{
+		{privacy.MarketingPush, before.MarketingPush, after.MarketingPush},
+		{privacy.MarketingSMS, before.MarketingSMS, after.MarketingSMS},
+		{privacy.MarketingWhatsApp, before.MarketingWhatsApp, after.MarketingWhatsApp},
+		{privacy.MarketingEmail, before.MarketingEmail, after.MarketingEmail},
+	} {
+		if c.was != c.is {
+			if err := privacy.Record(ctx, s.pool, user, c.purpose, c.is, "", source); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func devicesFor(user uuid.UUID, app string) notifydb.DevicesForParams {

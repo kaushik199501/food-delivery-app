@@ -81,6 +81,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// Account deletion asks orders about open orders and the wallet (#31).
+	svc.SetOrders(&identity.HTTPOrders{BaseURL: config.Env("ORDERS_INTERNAL_URL", "http://localhost:8083"), InternalKey: config.Env("INTERNAL_API_KEY", "")})
 	// Map lookups for the address check. Without a key the check still runs,
 	// just without "the pin is somewhere else" warnings.
 	if key := config.Env("MAPPLS_REST_KEY", ""); key != "" {

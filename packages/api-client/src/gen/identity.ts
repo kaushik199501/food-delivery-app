@@ -318,6 +318,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download my data (identity part): profile, roles, saved addresses and consent history (DPDP Act) */
+        get: operations["myData"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete my account (customers). Identity forgets the person at once; other services erase their part within a minute. Order and payment records stay for tax law, without name, phone or address. */
+        post: operations["deleteAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/breaches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The personal-data breach log, newest first (admin) */
+        get: operations["breaches"];
+        put?: never;
+        /** Log a breach (admin) */
+        post: operations["addBreach"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/breaches/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update a breach, e.g. when the Board or the people affected were told (admin) */
+        put: operations["updateBreach"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/audit": {
         parameters: {
             query?: never;
@@ -370,6 +439,75 @@ export interface components {
             roles: components["schemas"]["StaffRole"][];
             /** Format: date-time */
             created_at: string;
+        };
+        Consent: {
+            /** @enum {string} */
+            purpose: "terms" | "privacy" | "marketing_push" | "marketing_sms" | "marketing_whatsapp" | "marketing_email";
+            granted: boolean;
+            version: string;
+            source: string;
+            /** Format: date-time */
+            at: string;
+        };
+        MyData: {
+            profile: {
+                /** Format: uuid */
+                id: string;
+                full_name: string;
+                phone?: string;
+                email?: string;
+                /** Format: date */
+                date_of_birth?: string;
+                /** Format: date-time */
+                created_at: string;
+            };
+            roles: {
+                name: string;
+                /** Format: uuid */
+                scope?: string;
+            }[];
+            addresses: {
+                [key: string]: unknown;
+            }[];
+            consents: components["schemas"]["Consent"][];
+        };
+        BreachInput: {
+            title: string;
+            description?: string;
+            data_kinds?: string[];
+            people_affected?: number;
+            /** Format: date-time */
+            detected_at: string;
+            /** Format: date-time */
+            board_notified_at?: string | null;
+            /** Format: date-time */
+            people_notified_at?: string | null;
+            actions?: string;
+            /** @enum {string} */
+            status?: "open" | "closed";
+        };
+        Breach: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            description: string;
+            data_kinds: string[];
+            people_affected: number;
+            /** Format: date-time */
+            detected_at: string;
+            /** Format: date-time */
+            board_notified_at: string | null;
+            /** Format: date-time */
+            people_notified_at: string | null;
+            actions: string;
+            /** @enum {string} */
+            status: "open" | "closed";
+            /** Format: uuid */
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
         };
         AuditEvent: {
             id: number;
@@ -1070,6 +1208,160 @@ export interface operations {
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    myData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The data */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyData"];
+                };
+            };
+        };
+    };
+    deleteAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Must equal the wallet balance when there is one */
+                    give_up_wallet_paise?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description open_orders, wallet_balance or not_self_serve (riders and partners ask support) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    breaches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Breaches and the kinds of data the form offers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        breaches: components["schemas"]["Breach"][];
+                        data_kinds: string[];
+                    };
+                };
+            };
+        };
+    };
+    addBreach: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreachInput"];
+            };
+        };
+        responses: {
+            /** @description Logged */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Breach"];
+                };
+            };
+            /** @description Bad input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    updateBreach: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreachInput"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Breach"];
+                };
+            };
+            /** @description Bad input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such breach */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     auditLog: {

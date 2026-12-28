@@ -25,6 +25,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/events"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/observability"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/privacy"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/seal"
 )
 
@@ -96,6 +97,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	go svc.RunRounds(ctx, 2*time.Second)
+	go privacy.RunErasures(ctx, pool, "dispatch", 15*time.Second, dispatch.Erase, log) // deleted accounts (#31)
 	go svc.RunOutbox(ctx, producer)
 	go func() {
 		err := events.Consume(ctx, consumer, func(ctx context.Context, r *kgo.Record) error {

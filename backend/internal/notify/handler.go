@@ -38,6 +38,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/notify/preferences", h.getPrefs)
 		r.Put("/v1/notify/preferences", h.putPrefs)
 		r.Post("/v1/notify/calls", h.call)
+		r.Get("/v1/notify/my-data", h.myData)
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware(auth.RoleCustomer, auth.RoleRider, auth.RoleAdmin, auth.RoleStaffSupport))

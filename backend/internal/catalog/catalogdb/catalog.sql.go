@@ -411,6 +411,18 @@ func (q *Queries) DeleteEmptyCategory(ctx context.Context, arg DeleteEmptyCatego
 	return result.RowsAffected(), nil
 }
 
+const deleteFlag = `-- name: DeleteFlag :execrows
+DELETE FROM catalog.flags WHERE key = $1
+`
+
+func (q *Queries) DeleteFlag(ctx context.Context, key string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteFlag, key)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteItem = `-- name: DeleteItem :one
 DELETE FROM catalog.menu_items WHERE id = $1 AND restaurant_id = $2
 RETURNING image_url
@@ -996,6 +1008,41 @@ func (q *Queries) ListBanners(ctx context.Context) ([]CatalogBanner, error) {
 			&i.IsActive,
 			&i.SortOrder,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFlags = `-- name: ListFlags :many
+
+SELECT key, description, enabled, zones, groups, percent, updated_at, updated_by FROM catalog.flags ORDER BY key
+`
+
+// ---------- Feature flags (#31) ----------
+func (q *Queries) ListFlags(ctx context.Context) ([]CatalogFlag, error) {
+	rows, err := q.db.Query(ctx, listFlags)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CatalogFlag{}
+	for rows.Next() {
+		var i CatalogFlag
+		if err := rows.Scan(
+			&i.Key,
+			&i.Description,
+			&i.Enabled,
+			&i.Zones,
+			&i.Groups,
+			&i.Percent,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -2206,6 +2253,36 @@ func (q *Queries) UpsertAddonGroup(ctx context.Context, arg UpsertAddonGroupPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const upsertFlag = `-- name: UpsertFlag :exec
+INSERT INTO catalog.flags (key, description, enabled, zones, groups, percent, updated_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (key) DO UPDATE SET description = EXCLUDED.description, enabled = EXCLUDED.enabled, zones = EXCLUDED.zones,
+    groups = EXCLUDED.groups, percent = EXCLUDED.percent, updated_by = EXCLUDED.updated_by, updated_at = now()
+`
+
+type UpsertFlagParams struct {
+	Key         string      `json:"key"`
+	Description string      `json:"description"`
+	Enabled     bool        `json:"enabled"`
+	Zones       []uuid.UUID `json:"zones"`
+	Groups      []string    `json:"groups"`
+	Percent     int16       `json:"percent"`
+	UpdatedBy   pgtype.UUID `json:"updated_by"`
+}
+
+func (q *Queries) UpsertFlag(ctx context.Context, arg UpsertFlagParams) error {
+	_, err := q.db.Exec(ctx, upsertFlag,
+		arg.Key,
+		arg.Description,
+		arg.Enabled,
+		arg.Zones,
+		arg.Groups,
+		arg.Percent,
+		arg.UpdatedBy,
+	)
+	return err
 }
 
 const upsertRestaurant = `-- name: UpsertRestaurant :one

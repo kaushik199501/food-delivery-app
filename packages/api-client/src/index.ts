@@ -263,3 +263,11 @@ export type LiveMap = DispatchSchemas["Live"];
 export type LiveRider = DispatchSchemas["LiveRider"];
 export type LiveJob = DispatchSchemas["LiveJob"];
 export type Incident = CatalogSchemas["Incident"];
+// Platform (#31)
+export type Flag = CatalogSchemas["Flag"];
+export type FlagInput = CatalogSchemas["FlagInput"];
+export type FlagGroup = CatalogSchemas["FlagGroup"];
+export type Breach = IdentitySchemas["Breach"];
+export type BreachInput = IdentitySchemas["BreachInput"];
+export type Consent = IdentitySchemas["Consent"];
+export type MyData = IdentitySchemas["MyData"];

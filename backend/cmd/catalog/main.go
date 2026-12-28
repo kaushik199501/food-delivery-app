@@ -108,6 +108,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	verifier.Audit = audit.New(pool, "catalog", log) // every staff change (#30)
 	h := catalog.NewHandler(svc, verifier, log)
 	h.Routes(r)
+	h.FlagRoutes(r, catalog.NewFlags(pool, svc, log))
 
 	onboarding, err := newOnboarding(ctx, pool, svc, log)
 	if err != nil {

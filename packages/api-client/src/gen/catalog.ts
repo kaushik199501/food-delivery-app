@@ -400,6 +400,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which feature flags are on for the caller (signed in or not) at an optional location; every flag is listed */
+        get: operations["flags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every feature flag with its targeting (admin) */
+        get: operations["adminFlags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/flags/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Create or change a flag (admin) */
+        put: operations["adminSaveFlag"];
+        post?: never;
+        /** Remove a flag; apps then treat it as off (admin) */
+        delete: operations["adminDeleteFlag"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/zones/{id}/incident": {
         parameters: {
             query?: never;
@@ -1033,6 +1087,23 @@ export interface components {
             extra_fee_paise: number;
             /** @description Closed ring of [lng, lat] */
             polygon: number[][];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        FlagInput: {
+            description?: string;
+            enabled: boolean;
+            /** @description Only in these zones; empty = everywhere */
+            zones?: string[];
+            /** @description Only for these groups; empty = everyone */
+            groups?: components["schemas"]["FlagGroup"][];
+            /** @description Share of signed-in people (sticky per person); guests only at 100 */
+            percent: number;
+        };
+        /** @enum {string} */
+        FlagGroup: "guest" | "customer" | "rider" | "restaurant" | "staff";
+        Flag: components["schemas"]["FlagInput"] & {
+            key: string;
             /** Format: date-time */
             updated_at: string;
         };
@@ -1900,6 +1971,102 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    flags: {
+        parameters: {
+            query?: {
+                lat?: number;
+                lng?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Flag name to on/off */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        flags: {
+                            [key: string]: boolean;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    adminFlags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Flags */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        flags: components["schemas"]["Flag"][];
+                    };
+                };
+            };
+        };
+    };
+    adminSaveFlag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlagInput"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    adminDeleteFlag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
             204: {
                 headers: {
                     [name: string]: unknown;

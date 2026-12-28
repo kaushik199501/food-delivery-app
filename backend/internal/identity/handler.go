@@ -49,6 +49,13 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Put("/v1/me/addresses/{id}/default", h.defaultAddress)
 		r.Get("/v1/places/reverse", h.reversePlace)
 	})
+	// Privacy (#31): anyone signed in can download their data; customers can
+	// delete their account themselves.
+	r.Group(func(r chi.Router) {
+		r.Use(h.svc.verify.Middleware())
+		r.Get("/v1/me/data", h.myData)
+		r.Post("/v1/me/delete", h.deleteAccount)
+	})
 	r.Group(func(r chi.Router) {
 		r.Use(h.svc.verify.Staff())
 		r.Get("/v1/admin/users", h.adminUsers)
@@ -57,6 +64,9 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/v1/admin/staff", h.createStaff)
 		r.Put("/v1/admin/staff/{id}/roles", h.setStaffRoles)
 		r.Get("/v1/admin/audit", h.auditLog)
+		r.Get("/v1/admin/breaches", h.listBreaches)
+		r.Post("/v1/admin/breaches", h.saveBreach)
+		r.Put("/v1/admin/breaches/{id}", h.saveBreach)
 	})
 }
 
@@ -542,4 +552,69 @@ func (h *Handler) reversePlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"place": p})
+}
+
+// ---------- privacy (#31) ----------
+
+func (h *Handler) myData(w http.ResponseWriter, r *http.Request) {
+	c, _ := auth.FromContext(r.Context())
+	d, err := h.svc.MyData(r.Context(), c)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.JSON(w, http.StatusOK, d)
+}
+
+func (h *Handler) deleteAccount(w http.ResponseWriter, r *http.Request) {
+	var d Deletion
+	if !decode(w, r, &d) {
+		return
+	}
+	c, _ := auth.FromContext(r.Context())
+	if err := h.svc.DeleteAccount(r.Context(), c, d); err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) listBreaches(w http.ResponseWriter, r *http.Request) {
+	list, err := h.svc.Breaches(r.Context())
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"breaches": list, "data_kinds": BreachDataKinds})
+}
+
+func (h *Handler) saveBreach(w http.ResponseWriter, r *http.Request) {
+	var in BreachInput
+	if !decode(w, r, &in) {
+		return
+	}
+	var id *uuid.UUID
+	if raw := chi.URLParam(r, "id"); raw != "" {
+		v, err := uuid.Parse(raw)
+		if err != nil {
+			httpx.Fail(w, http.StatusNotFound, "not_found", "no such breach")
+			return
+		}
+		id = &v
+	}
+	by, ok := h.userID(w, r)
+	if !ok {
+		return
+	}
+	b, err := h.svc.SaveBreach(r.Context(), id, in, by)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	status := http.StatusOK
+	if id == nil {
+		status = http.StatusCreated
+	}
+	httpx.JSON(w, status, b)
 }

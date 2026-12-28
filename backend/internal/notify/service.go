@@ -471,5 +471,9 @@ func (s *Service) Unsubscribe(ctx context.Context, user uuid.UUID, channel, sig 
 	if !hmac.Equal([]byte(sig), []byte(s.sign(user, channel))) {
 		return errNotFound
 	}
-	return s.q.Unsubscribe(ctx, notifydb.UnsubscribeParams{UserID: user, Channel: channel})
+	before := s.GetPreferences(ctx, user)
+	if err := s.q.Unsubscribe(ctx, notifydb.UnsubscribeParams{UserID: user, Channel: channel}); err != nil {
+		return err
+	}
+	return s.recordConsent(ctx, user, before, s.GetPreferences(ctx, user), "unsubscribe_link")
 }

@@ -252,6 +252,21 @@ func (s *Service) TipFromWallet(ctx context.Context, tx pgx.Tx, customerID, orde
 	return err
 }
 
+// Forfeit writes off the wallet of a customer who deleted their account and
+// gave up the balance (#31); the ledger books the same amount. Inside tx.
+func (s *Service) Forfeit(ctx context.Context, tx pgx.Tx, customerID uuid.UUID) error {
+	q := s.q.WithTx(tx)
+	w, err := q.GetWallet(ctx, customerID)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && w.BalancePaise == 0) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = moveWallet(ctx, q, customerID, -w.BalancePaise, "forfeit", uuid.Nil, "Given up when the account was deleted")
+	return err
+}
+
 // WalletTxn is one line of wallet history.
 type WalletTxn struct {
 	ID           int64      `json:"id"`

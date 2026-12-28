@@ -55,6 +55,13 @@ paths:
       responses:
         "200": { description: Preferences, content: { application/json: { schema: { $ref: "#/components/schemas/Preferences" } } } }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/notify/my-data:
+    get:
+      operationId: notifyMyData
+      summary: "Download my data (notify part): choices, devices, messages sent to me and what I wrote in chats"
+      security: [{ bearer: [] }]
+      responses:
+        "200": { description: The data, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
   /v1/notify/calls:
     post:
       operationId: startMaskedCall

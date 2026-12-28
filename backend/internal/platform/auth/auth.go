@@ -213,3 +213,19 @@ func InternalOnly(key string) func(http.Handler) http.Handler {
 		})
 	}
 }
+
+// Optional reads a bearer token when there is a valid one and carries on
+// either way: for public pages that answer differently for signed-in people
+// (feature flags). A bad or expired token is treated as no token.
+func (v *Verifier) Optional() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && tok != "" {
+				if c, err := v.Verify(tok, AudienceAccess); err == nil {
+					r = r.WithContext(WithClaims(r.Context(), c))
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}

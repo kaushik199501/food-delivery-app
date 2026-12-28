@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,6 +26,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/events"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/observability"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/privacy"
 )
 
 const service = "orders"
@@ -113,7 +115,8 @@ func run(log *slog.Logger) error {
 	}
 	go pay.Run(ctx)
 	go svc.RunPaymentExpiry(ctx)
-	go svc.RunAcceptTimeout(ctx) // orders the kitchen never answered (#29)
+	go svc.RunAcceptTimeout(ctx)                                                // orders the kitchen never answered (#29)
+	go privacy.RunErasures(ctx, pool, "orders", 15*time.Second, svc.Erase, log) // deleted accounts (#31)
 
 	producer, err := events.NewProducer(config.Env("KAFKA_BROKERS", "localhost:9092"))
 	if err != nil {
