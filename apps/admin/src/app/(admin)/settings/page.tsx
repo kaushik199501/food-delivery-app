@@ -6,7 +6,7 @@ import { useState, type FormEvent } from "react";
 
 import { ErrorNote } from "@/components/ui";
 
-type Field = { key: string; label: string; hint?: string; unit: "rupees" | "km" | "metres" | "seconds" | "count" | "percent" };
+type Field = { key: string; label: string; hint?: string; unit: "rupees" | "km" | "metres" | "seconds" | "minutes" | "count" | "percent" | "text"; optional?: boolean };
 
 const PRICING: Field[] = [
   { key: "base_delivery_paise", label: "Base delivery fee", unit: "rupees", hint: "Covers the first few km" },
@@ -113,9 +113,21 @@ const DISPATCH: Field[] = [
 ];
 
 // Money is stored in paise; people type rupees.
-const toInput = (f: Field, v: number) => (f.unit === "rupees" ? String(v / 100) : String(v));
-const fromInput = (f: Field, s: string) => (f.unit === "rupees" ? Math.round(Number(s) * 100) : Number(s));
-const SUFFIX = { rupees: "₹", km: "km", metres: "m", seconds: "s", count: "", percent: "%" } as const;
+const toInput = (f: Field, v: number | string) => (f.unit === "rupees" ? String(Number(v) / 100) : String(v));
+const fromInput = (f: Field, s: string) => (f.unit === "text" ? s.trim() : f.unit === "rupees" ? Math.round(Number(s) * 100) : Number(s));
+const SUFFIX = { rupees: "₹", km: "km", metres: "m", seconds: "s", minutes: "min", count: "", percent: "%", text: "" } as const;
+
+const RIDER_RULES: Field[] = [
+  { key: "cash_limit_paise", label: "Cash a rider may hold", unit: "rupees", hint: "At this much, the rider gets no cash orders until they deposit" },
+  { key: "unreachable_wait_minutes", label: "Wait at a closed door", unit: "minutes", hint: "Before a rider can close a trip when the customer doesn't answer" },
+  { key: "unreachable_min_calls", label: "Calls before closing", unit: "count" },
+  { key: "return_within_m", label: "Return food if restaurant within", unit: "metres", hint: "Further away, the rider discards it" },
+  { key: "at_door_m", label: "Rider must be this close to the door", unit: "metres" },
+  { key: "accident_cover_paise", label: "Accident cover shown to riders", unit: "rupees" },
+  { key: "hospital_cover_paise", label: "Hospital cover shown to riders", unit: "rupees" },
+  { key: "insurer_name", label: "Insurer name", unit: "text", optional: true, hint: "Leave empty until the policy is signed" },
+  { key: "insurance_helpline", label: "Insurer helpline", unit: "text", optional: true },
+];
 
 const SAFEGUARDS: Field[] = [
   { key: "cancel_grace_seconds", label: "Free-cancel time after placing", unit: "seconds", hint: "Even if the restaurant accepts at once. Before it accepts, customers can always cancel." },
@@ -124,13 +136,13 @@ const SAFEGUARDS: Field[] = [
   { key: "monthly_refund_paise", label: "Refund amount per customer a month", unit: "rupees" },
 ];
 
-function SettingsForm({ id, title, intro, fields }: { id: "pricing" | "dispatch" | "safeguards"; title: string; intro: string; fields: Field[] }) {
+function SettingsForm({ id, title, intro, fields }: { id: "pricing" | "dispatch" | "safeguards" | "rider_rules"; title: string; intro: string; fields: Field[] }) {
   const { query } = useOne<(PricingSettings | DispatchSettings) & { id: string }>({ resource: "settings", id });
   const { mutate, mutation } = useUpdate();
   // Only what the admin has typed; everything else shows the saved value.
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
-  const data = query.data?.data as Record<string, number> | undefined;
+  const data = query.data?.data as Record<string, number | string> | undefined;
   const value = (f: Field) => edits[f.key] ?? (data ? toInput(f, data[f.key] ?? 0) : "");
 
   function submit(e: FormEvent) {
@@ -160,13 +172,13 @@ function SettingsForm({ id, title, intro, fields }: { id: "pricing" | "dispatch"
             <span className="with-unit">
               {f.unit === "rupees" && <span className="unit">₹</span>}
               <input
-                inputMode="decimal"
+                inputMode={f.unit === "text" ? "text" : "decimal"}
                 value={value(f)}
                 onChange={(e) => {
                   setSaved(false);
                   setEdits((v) => ({ ...v, [f.key]: e.target.value }));
                 }}
-                required
+                required={!f.optional}
               />
               {f.unit !== "rupees" && SUFFIX[f.unit] && <span className="unit">{SUFFIX[f.unit]}</span>}
             </span>
@@ -201,6 +213,12 @@ export default function SettingsPage() {
         title="Cancellations and refunds"
         intro="Who pays when an order fails: before the kitchen starts, the customer gets everything back. After it starts, a customer who cancels isn't refunded and the restaurant is paid for the food; if the restaurant cancels it pays a penalty; if a rider or we cause it, the customer gets everything back and we pay the restaurant for the food."
         fields={SAFEGUARDS}
+      />
+      <SettingsForm
+        id="rider_rules"
+        title="Rider cash, closed doors and insurance"
+        intro="Cash limits, what a rider must do before closing a trip the customer didn't answer, and the insurance riders see in their help page."
+        fields={RIDER_RULES}
       />
     </>
   );

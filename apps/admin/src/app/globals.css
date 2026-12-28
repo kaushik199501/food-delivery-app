@@ -173,3 +173,4 @@ a { color: inherit; }
 .filters label { align-self: center; font-weight: 600; }
 .filters input[type="date"] { min-height: 44px; border-radius: 10px; border: 1px solid var(--line); padding: 0 10px; font-size: 15px; }
 .btn-plain { background: none; border: 0; padding: 0; color: var(--brand); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
+.bad-text { color: #9b1c1c; font-weight: 600; }
