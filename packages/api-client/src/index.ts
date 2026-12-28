@@ -57,6 +57,14 @@ export type Quote = OrdersSchemas["Quote"];
 export type Bill = OrdersSchemas["Bill"];
 export type Cart = OrdersSchemas["Cart"];
 export type CartLine = OrdersSchemas["CartLine"];
+export type OrderLine = OrdersSchemas["Line"];
+export type Ticket = OrdersSchemas["Ticket"];
+export type TicketInput = OrdersSchemas["TicketInput"];
+export type TicketItem = OrdersSchemas["TicketItem"];
+export type TicketIssue = OrdersSchemas["Issue"];
+export type OrderHelp = OrdersSchemas["Help"];
+export type TicketDecision = OrdersSchemas["Decision"];
+export type SupportRules = OrdersSchemas["SupportRules"];
 export type RiderHome = DispatchSchemas["RiderHome"];
 export type Offer = DispatchSchemas["Offer"];
 export type Trip = DispatchSchemas["Trip"];
@@ -208,9 +216,13 @@ export function createApi(config: ApiConfig) {
    * Signed-in request for paths the typed clients can't express well, such
    * as file uploads and downloads. Same token handling and refresh.
    */
-  const raw = (service: "catalog" | "identity", path: string, init?: RequestInit): Promise<Response> => {
-    const base = service === "catalog" ? config.catalogUrl : config.identityUrl;
-    return authFetch(new Request(base + path, init));
+  const bases = {
+    catalog: config.catalogUrl,
+    identity: config.identityUrl,
+    orders: config.ordersUrl,
+  } as const;
+  const raw = (service: keyof typeof bases, path: string, init?: RequestInit): Promise<Response> => {
+    return authFetch(new Request(bases[service] + path, init));
   };
 
   return {

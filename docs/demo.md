@@ -164,6 +164,15 @@ the rider app on another. Admin on a second browser tab.
     switch on offers by SMS; in admin **Messages → Send an offer** the count goes up by one: send
     one, then see it (with its unsubscribe link) in **Message log**. Without push keys and SMS
     providers every message is "simulated": recorded in the log, not delivered.
+20. **Complaints.** Open a delivered order in the customer app and tap **Get help with this
+    order**. Pick **Something is missing**, tap + next to one dish and **Send**: it is refunded to
+    the wallet at once. On another delivered order pick **Food quality**, add a photo and send: it
+    says a person will reply. In admin **Support desk** open it, see the photo and the customer's
+    refunds this month, refund part of it with a note: the customer's help screen shows it and a
+    notification arrives. On the dashboard **Complaints** shows both with the charge to come off
+    the next payout; **Dispute** one with a reason, then in admin **Support desk → Restaurant
+    disputes** press **Give the charge back**. Complaint rules are in admin **Settings →
+    Complaints**.
 
 ## When something goes wrong
 

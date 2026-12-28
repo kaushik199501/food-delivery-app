@@ -738,6 +738,8 @@ export interface components {
             /** Format: uuid */
             variant_id?: string;
             addon_ids: string[];
+            /** @description A placed order's line number (complaints name lines by it) */
+            line_no?: number;
         };
         /** @description total = items + delivery + platform + small_cart + surge + tax + tip - discount. tax = food_tax (5% on food after a food discount) + 18% on fees. */
         Bill: {

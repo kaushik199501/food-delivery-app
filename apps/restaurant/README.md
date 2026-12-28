@@ -49,6 +49,9 @@ page reloads for 30 days through an httpOnly cookie.
 - **Hours**: your opening times for each day, up to 3 periods a day (a period can run past
   midnight). Copy Monday to every day, or set open 24 hours. Outside these hours customers see
   "Closed now · Opens at …" and can't order; the top bar shows a banner.
+- **Complaints** (#27): what customers reported about your orders (dishes, note, photos), what
+  they got back and what comes off your next payout. Ones waiting for your answer are first:
+  **Accept**, or **Dispute** with a reason and our support team decides.
 - **Payouts** (owners only): the next Monday payout so far (food sold, commission and its GST,
   failed-order payments and penalties, TDS, what reaches the bank), warnings when no bank account or
   PAN is on file, and every past payout with its status, bank reference, commission invoice (PDF) and

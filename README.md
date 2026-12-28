@@ -175,6 +175,24 @@ curl -XPOST localhost:8087/v1/notify/admin/campaigns -H "Authorization: Bearer $
 curl localhost:8087/v1/notify/admin/messages -H "Authorization: Bearer $ADMIN"
 ```
 
+### Complaints (orders)
+
+```sh
+# Customer: what can be reported for an order, then report a missing dish (photos: add -F photo=@pic.jpg)
+curl localhost:8083/v1/orders/<order_id>/help -H "Authorization: Bearer $CT"
+curl -XPOST localhost:8083/v1/orders/<order_id>/tickets -H "Authorization: Bearer $CT" \
+  -F 'ticket={"issue":"missing_items","items":[{"line_no":2,"quantity":1}]}'
+# Restaurant: complaints and charges; accept or dispute
+curl localhost:8083/v1/restaurants/<restaurant_id>/tickets -H "Authorization: Bearer $OWNER"
+curl -XPOST localhost:8083/v1/tickets/<ticket_id>/respond -H "Authorization: Bearer $OWNER" -d '{"accept":false,"note":"Bag was sealed"}'
+# Admin: the desk, a decision, a dispute, the rules
+curl "localhost:8083/v1/admin/tickets?view=open" -H "Authorization: Bearer $ADMIN"
+curl -XPOST localhost:8083/v1/admin/tickets/<ticket_id>/decide -H "Authorization: Bearer $ADMIN" \
+  -d '{"refund_paise":20000,"fault":"restaurant","note":"Sorry about that"}'
+curl -XPOST localhost:8083/v1/admin/tickets/<ticket_id>/dispute -H "Authorization: Bearer $ADMIN" -d '{"waive":true}'
+curl localhost:8083/v1/admin/settings/support -H "Authorization: Bearer $ADMIN"
+```
+
 ### Live updates (realtime)
 
 Apps keep one Socket.IO connection open instead of polling:

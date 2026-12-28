@@ -362,6 +362,7 @@ export default function OrderScreen() {
       {!isOpen(o.status) ? (
         <View style={styles.footer}>
           <Button title={t("order.reorder")} loading={reordering} onPress={() => void reorder(o)} />
+          <Button kind="link" title={t("order.getHelp")} onPress={() => router.push({ pathname: "/help/[id]", params: { id: o.id } })} />
         </View>
       ) : o.can_cancel && (!o.cancel_until || timeLeft(o.cancel_until, now)) ? (
         <View style={styles.footer}>
@@ -375,8 +376,13 @@ export default function OrderScreen() {
           <T variant="muted" style={styles.centerText}>
             {t("order.cantCancel")}
           </T>
+          <Button kind="link" title={t("order.getHelp")} onPress={() => router.push({ pathname: "/help/[id]", params: { id: o.id } })} />
         </View>
-      ) : null}
+      ) : (
+        <View style={styles.footer}>
+          <Button kind="link" title={t("order.getHelp")} onPress={() => router.push({ pathname: "/help/[id]", params: { id: o.id } })} />
+        </View>
+      )}
     </Screen>
   );
 }

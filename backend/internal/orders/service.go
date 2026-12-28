@@ -154,6 +154,8 @@ type QuoteLine struct {
 	Options   string      `json:"options"`
 	VariantID *uuid.UUID  `json:"variant_id,omitempty"`
 	AddonIDs  []uuid.UUID `json:"addon_ids"`
+	// LineNo identifies a placed order's line (complaints name lines by it).
+	LineNo int32 `json:"line_no,omitempty"`
 }
 
 // Quote is the bill for a cart before it is placed.
@@ -569,7 +571,7 @@ func toView(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, actor stri
 		v.RiderID = &r
 	}
 	for _, it := range items {
-		line := QuoteLine{ItemID: it.ItemID, Name: it.Name, UnitPricePaise: it.UnitPricePaise, Quantity: int(it.Quantity), IsVeg: it.IsVeg,
+		line := QuoteLine{LineNo: it.LineNo, ItemID: it.ItemID, Name: it.Name, UnitPricePaise: it.UnitPricePaise, Quantity: int(it.Quantity), IsVeg: it.IsVeg,
 			Options: it.Options, AddonIDs: it.AddonIds}
 		if it.VariantID.Valid {
 			vid := it.VariantID.UUID
