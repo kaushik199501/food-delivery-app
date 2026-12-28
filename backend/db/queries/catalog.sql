@@ -496,3 +496,17 @@ WHERE id = @id;
 UPDATE catalog.zones SET is_paused = @is_paused, pause_reason = @pause_reason,
     delay_minutes = @delay_minutes, delay_reason = @delay_reason, extra_fee_paise = @extra_fee_paise, updated_at = now()
 WHERE id = @id;
+
+-- ---------- Feature flags (#31) ----------
+
+-- name: ListFlags :many
+SELECT key, description, enabled, zones, groups, percent, updated_at, updated_by FROM catalog.flags ORDER BY key;
+
+-- name: UpsertFlag :exec
+INSERT INTO catalog.flags (key, description, enabled, zones, groups, percent, updated_by)
+VALUES (@key, @description, @enabled, @zones, @groups, @percent, @updated_by)
+ON CONFLICT (key) DO UPDATE SET description = EXCLUDED.description, enabled = EXCLUDED.enabled, zones = EXCLUDED.zones,
+    groups = EXCLUDED.groups, percent = EXCLUDED.percent, updated_by = EXCLUDED.updated_by, updated_at = now();
+
+-- name: DeleteFlag :execrows
+DELETE FROM catalog.flags WHERE key = @key;

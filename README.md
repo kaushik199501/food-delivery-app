@@ -224,6 +224,28 @@ curl localhost:8083/v1/admin/restaurant-alerts -H "Authorization: Bearer $ADMIN"
 curl -XPUT localhost:8083/v1/admin/settings/restaurant-ops -H "Authorization: Bearer $ADMIN" -d '{"accept_minutes":10}'
 ```
 
+### Flags, privacy and monitoring (#31)
+
+```sh
+# Anyone: which feature flags are on for me (sign-in optional; lat/lng for zone flags)
+curl "localhost:8081/v1/flags?lat=22.57&lng=88.36" -H "Authorization: Bearer $CT"
+# Admin: list, change or remove flags
+curl localhost:8081/v1/admin/flags -H "Authorization: Bearer $ADMIN"
+curl -XPUT localhost:8081/v1/admin/flags/tips -H "Authorization: Bearer $ADMIN" \
+  -d '{"description":"Tip the rider after delivery","enabled":true,"groups":["customer"],"zones":[],"percent":100}'
+# Customer: everything we hold about me (three parts the app joins into one file)
+curl localhost:8082/v1/me/data -H "Authorization: Bearer $CT"
+curl localhost:8083/v1/orders/my-data -H "Authorization: Bearer $CT"
+curl localhost:8087/v1/notify/my-data -H "Authorization: Bearer $CT"
+# Customer: delete my account (refused while an order is under way, or with wallet money unless given up)
+curl -XPOST localhost:8082/v1/me/delete -H "Authorization: Bearer $CT" -d '{"give_up_wallet_paise":0}'
+# Admin: the breach log
+curl localhost:8082/v1/admin/breaches -H "Authorization: Bearer $ADMIN"
+# Metrics (never public; METRICS_ADDR, :9464 inside compose) and backups
+make monitoring          # Prometheus with the alert rules on http://localhost:9090
+make backup && make restore-check
+```
+
 ### Live updates (realtime)
 
 Apps keep one Socket.IO connection open instead of polling:

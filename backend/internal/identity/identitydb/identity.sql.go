@@ -314,6 +314,33 @@ func (q *Queries) DeleteAddress(ctx context.Context, arg DeleteAddressParams) (b
 	return is_default, err
 }
 
+const deleteAddressesOf = `-- name: DeleteAddressesOf :exec
+DELETE FROM identity.addresses WHERE user_id = $1
+`
+
+func (q *Queries) DeleteAddressesOf(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteAddressesOf, userID)
+	return err
+}
+
+const deleteRefreshTokensOf = `-- name: DeleteRefreshTokensOf :exec
+DELETE FROM identity.refresh_tokens WHERE user_id = $1
+`
+
+func (q *Queries) DeleteRefreshTokensOf(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRefreshTokensOf, userID)
+	return err
+}
+
+const deleteRolesOf = `-- name: DeleteRolesOf :exec
+DELETE FROM identity.user_roles WHERE user_id = $1
+`
+
+func (q *Queries) DeleteRolesOf(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRolesOf, userID)
+	return err
+}
+
 const enableTOTP = `-- name: EnableTOTP :exec
 UPDATE identity.users SET totp_enabled = true, updated_at = now() WHERE id = $1
 `
@@ -321,6 +348,23 @@ UPDATE identity.users SET totp_enabled = true, updated_at = now() WHERE id = $1
 func (q *Queries) EnableTOTP(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, enableTOTP, id)
 	return err
+}
+
+const eraseUser = `-- name: EraseUser :execrows
+
+UPDATE identity.users SET phone = NULL, email = NULL, password_hash = NULL, totp_secret_enc = NULL, totp_enabled = false,
+    full_name = 'Deleted account', date_of_birth = NULL, status = 'deleted', updated_at = now()
+WHERE id = $1 AND status <> 'deleted'
+`
+
+// ---------- Privacy (#31) ----------
+// Keeps the id (orders and the ledger point at it) and nothing personal.
+func (q *Queries) EraseUser(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, eraseUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getRefreshTokenForUpdate = `-- name: GetRefreshTokenForUpdate :one
@@ -806,4 +850,33 @@ func (q *Queries) UserContacts(ctx context.Context, ids []uuid.UUID) ([]UserCont
 		return nil, err
 	}
 	return items, nil
+}
+
+const userProfile = `-- name: UserProfile :one
+SELECT id, phone, email, full_name, date_of_birth, status, created_at FROM identity.users WHERE id = $1
+`
+
+type UserProfileRow struct {
+	ID          uuid.UUID          `json:"id"`
+	Phone       pgtype.Text        `json:"phone"`
+	Email       pgtype.Text        `json:"email"`
+	FullName    string             `json:"full_name"`
+	DateOfBirth pgtype.Date        `json:"date_of_birth"`
+	Status      string             `json:"status"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) UserProfile(ctx context.Context, id uuid.UUID) (UserProfileRow, error) {
+	row := q.db.QueryRow(ctx, userProfile, id)
+	var i UserProfileRow
+	err := row.Scan(
+		&i.ID,
+		&i.Phone,
+		&i.Email,
+		&i.FullName,
+		&i.DateOfBirth,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
 }

@@ -429,6 +429,47 @@ paths:
       responses:
         "204": { description: Deleted }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/flags:
+    get:
+      operationId: flags
+      summary: Which feature flags are on for the caller (signed in or not) at an optional location; every flag is listed
+      security: [{}, { bearer: [] }]
+      parameters:
+        - { name: lat, in: query, schema: { type: number } }
+        - { name: lng, in: query, schema: { type: number } }
+      responses:
+        "200":
+          description: Flag name to on/off
+          content: { application/json: { schema: { type: object, required: [flags], properties: { flags: { type: object, additionalProperties: { type: boolean } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/admin/flags:
+    get:
+      operationId: adminFlags
+      summary: Every feature flag with its targeting (admin)
+      security: [{ bearer: [] }]
+      responses:
+        "200":
+          description: Flags
+          content: { application/json: { schema: { type: object, required: [flags], properties: { flags: { type: array, items: { $ref: "#/components/schemas/Flag" } } } } } }
+  /v1/admin/flags/{key}:
+    parameters: [{ name: key, in: path, required: true, schema: { type: string, pattern: "^[a-z][a-z0-9_]{1,48}$" } }]
+    put:
+      operationId: adminSaveFlag
+      summary: Create or change a flag (admin)
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/FlagInput" } } }
+      responses:
+        "204": { description: Saved }
+        "400": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: adminDeleteFlag
+      summary: Remove a flag; apps then treat it as off (admin)
+      security: [{ bearer: [] }]
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/admin/zones/{id}/incident:
     put:
       operationId: adminZoneIncident
@@ -1100,6 +1141,25 @@ components:
         extra_fee_paise: { type: integer, description: Incident fee on every order in the zone }
         polygon: { type: array, items: { type: array, items: { type: number }, minItems: 2, maxItems: 2 }, description: "Closed ring of [lng, lat]" }
         updated_at: { type: string, format: date-time }
+    FlagInput:
+      type: object
+      required: [enabled, percent]
+      additionalProperties: false
+      properties:
+        description: { type: string, maxLength: 200 }
+        enabled: { type: boolean }
+        zones: { type: array, items: { type: string, format: uuid }, description: "Only in these zones; empty = everywhere" }
+        groups: { type: array, items: { $ref: "#/components/schemas/FlagGroup" }, description: "Only for these groups; empty = everyone" }
+        percent: { type: integer, minimum: 0, maximum: 100, description: "Share of signed-in people (sticky per person); guests only at 100" }
+    FlagGroup: { type: string, enum: [guest, customer, rider, restaurant, staff] }
+    Flag:
+      allOf:
+        - $ref: "#/components/schemas/FlagInput"
+        - type: object
+          required: [key, description, zones, groups, updated_at]
+          properties:
+            key: { type: string }
+            updated_at: { type: string, format: date-time }
     Incident:
       type: object
       required: [paused, delay_minutes, extra_fee_paise]

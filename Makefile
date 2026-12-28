@@ -9,7 +9,7 @@ TEST_DATABASE_URL ?= postgres://delivery:delivery@localhost:5432/delivery_test?s
 TEST_REDIS_URL ?= redis://localhost:6379/15
 MIGRATE := migrate -path backend/db/migrations -database "$(DATABASE_URL)"
 
-.PHONY: demo demo-down otp e2e up down tools keys migrate migrate-down seed sqlc test test-db vet run-catalog run-identity run-orders run-dispatch run-realtime run-ledger run-notify
+.PHONY: demo monitoring backup restore-check demo-down otp e2e up down tools keys migrate migrate-down seed sqlc test test-db vet run-catalog run-identity run-orders run-dispatch run-realtime run-ledger run-notify
 
 demo:          ## Build and start the whole app (services, web apps, seed data, demo logins); see docs/demo.md
 	docker compose --profile app up -d --build --wait
@@ -21,6 +21,15 @@ demo-down:     ## Stop the whole app (data is kept; add -v by hand to wipe it)
 otp:           ## Show the latest login codes sent by "SMS" (dev only)
 	@docker compose logs --no-log-prefix --since 30m identity 2>/dev/null | grep -o '"phone":"[^"]*","code":"[0-9]*"' | tail -5 \
 		|| tail -n 300 /tmp/identity.log 2>/dev/null | grep -o '"phone":"[^"]*","code":"[0-9]*"' | tail -5
+
+monitoring:    ## Start Prometheus with the alert rules (http://localhost:9090) next to the running app
+	docker compose --profile app --profile monitoring up -d prometheus
+
+backup:        ## Dump the database (BACKUP_DIR or BACKUP_S3_URI); see docs/runbooks/backup-restore.md
+	./scripts/backup.sh
+
+restore-check: ## Restore the newest backup into a scratch database and check it
+	./scripts/restore-check.sh
 
 e2e:           ## End-to-end order test against the running app (make demo first)
 	cd backend && go test -tags e2e -count=1 -v ./e2e/

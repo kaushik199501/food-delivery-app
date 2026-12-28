@@ -198,6 +198,14 @@ the rider app on another. Admin on a second browser tab.
     In **Delivery zones** pick **Slower: rain** and **+₹20 fee**: the next quote in the app
     shows a ₹20 rain surge. Set it back to **On time** afterwards.
 
+24. **Privacy and flags.** In admin **Feature flags** switch **tips** off: within five minutes
+    (or after reopening the app) a delivered order's rating screen has no tip box. Switch it back
+    on. In the customer app open **Orders → Your data and privacy**: it lists what you agreed to
+    and when, **Download my data** shares one file with everything we hold, and **Delete my
+    account** explains what happens to orders and wallet money before it asks. Admin **Breach
+    log** is where a data leak is written down; it shows how many of the 72 hours to report are
+    left.
+
 ## When something goes wrong
 
 - `make demo` says a port is in use: something else is on 3000, 3001, 5432, 6379, 9092 or 8081-8087.
@@ -208,6 +216,8 @@ the rider app on another. Admin on a second browser tab.
   `localhost`, and the computer's firewall must allow ports 8081-8087.
 - See what a service is doing: `docker compose logs -f orders` (or catalog, identity, dispatch,
   realtime, ledger, notify).
+- Something failed and you want to see the numbers: `make monitoring`, then open
+  http://localhost:9090/alerts (alert rules) or query `http_request_duration_seconds_count`.
 - Start fresh: `docker compose --profile app down -v && make demo`.
 
 ## Legal checklist (checked for this demo)
@@ -218,4 +228,5 @@ the rider app on another. Admin on a second browser tab.
 | Self-hosted fonts | Web apps bundle Noto Sans with `@fontsource`; mobile apps bundle the font files. No request goes to Google Fonts. |
 | No session replay | No replay or heatmap tool anywhere; Sentry (when turned on) is errors only. |
 | Unsubscribe links | Offers go only to people who switched that channel on (consent time recorded); every SMS, WhatsApp and email offer carries a signed one-tap unsubscribe link, and the app's Notifications screen turns any channel off. |
+| Consent and erasure (DPDP) | Every consent is recorded with the policy version; people can download their data and delete their account in the app; erasure reaches every service; breaches are logged with the 72-hour clock. |
 | Two more rules | Not named yet. |

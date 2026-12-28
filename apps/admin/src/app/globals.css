@@ -105,9 +105,9 @@ a { color: inherit; }
 
 /* Admin shell */
 .shell { display: flex; min-height: 100vh; }
-.side { width: 220px; flex-shrink: 0; background: var(--card); border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh; }
+.side { width: 220px; flex-shrink: 0; background: var(--card); border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
 .side .brand { font-weight: 800; font-size: 20px; padding: 4px 10px 14px; }
-.side a { padding: 10px 12px; border-radius: 8px; color: var(--ink); text-decoration: none; font-weight: 600; }
+.side a { padding: 8px 12px; border-radius: 8px; color: var(--ink); text-decoration: none; font-weight: 600; }
 .side a:hover { background: var(--bg); }
 .side a[aria-current="page"] { background: var(--ink); color: #fff; }
 .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px; }

@@ -111,6 +111,13 @@ in **Staff**; `idctl create-staff -role staff_support` works too.
   once and roll back if refused. **Add a colleague** shows a one-time password.
 - **Audit log** (#30, admins): every change staff made, in plain words (refused ones in red),
   newest first, with **Details** for the request; click a name to see only that person.
+- **Feature flags** (#31, admins): switch a feature on or off at once (the switch flips before
+  the server answers and flips back if it refuses), or **Edit** who gets it: groups of people,
+  zones, and a rollout percent. People stay in their slice as the percent grows.
+- **Breach log** (#31, admins): write down a data leak the moment it is found; each row shows
+  how many of the 72 hours to tell the Data Protection Board are left, and who has been told.
+- Error reporting (#31): set `NEXT_PUBLIC_SENTRY_DSN` when building and `SENTRY_DSN` when
+  running to send errors to Sentry. Errors only: no session replay, no tracing, no user details.
 
 ## Code
 

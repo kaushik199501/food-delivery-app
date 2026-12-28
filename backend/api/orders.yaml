@@ -54,6 +54,13 @@ paths:
         - { name: before, in: query, description: "placed_at of the last order seen", schema: { type: string, format: date-time } }
       responses:
         "200": { $ref: "#/components/responses/OrderList" }
+  /v1/orders/my-data:
+    get:
+      operationId: ordersMyData
+      summary: "Download my data (orders part): orders with items, ratings, complaints, tips, wallet and payments"
+      security: [{ bearer: [] }]
+      responses:
+        "200": { description: The data, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
   /v1/offers:
     get:
       operationId: listOfferBadges

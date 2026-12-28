@@ -33,6 +33,8 @@ export const PAGE_ROLES: Record<string, StaffRoleName[]> = {
   "/users": ["staff_support"],
   "/staff": [],
   "/audit": [],
+  "/flags": [],
+  "/breaches": [],
   "/settings": [],
 };
 

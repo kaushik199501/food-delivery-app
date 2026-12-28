@@ -93,6 +93,17 @@ type CatalogBanner struct {
 	CreatedAt  time.Time  `json:"created_at"`
 }
 
+type CatalogFlag struct {
+	Key         string        `json:"key"`
+	Description string        `json:"description"`
+	Enabled     bool          `json:"enabled"`
+	Zones       []uuid.UUID   `json:"zones"`
+	Groups      []string      `json:"groups"`
+	Percent     int16         `json:"percent"`
+	UpdatedAt   time.Time     `json:"updated_at"`
+	UpdatedBy   uuid.NullUUID `json:"updated_by"`
+}
+
 type CatalogMenuCategory struct {
 	ID             uuid.UUID   `json:"id"`
 	RestaurantID   uuid.UUID   `json:"restaurant_id"`
@@ -803,4 +814,42 @@ type PaymentsWalletTxn struct {
 	Note              string        `json:"note"`
 	BalanceAfterPaise int64         `json:"balance_after_paise"`
 	CreatedAt         time.Time     `json:"created_at"`
+}
+
+type PrivacyBreach struct {
+	ID               uuid.UUID  `json:"id"`
+	Title            string     `json:"title"`
+	Description      string     `json:"description"`
+	DataKinds        []string   `json:"data_kinds"`
+	PeopleAffected   int32      `json:"people_affected"`
+	DetectedAt       time.Time  `json:"detected_at"`
+	BoardNotifiedAt  *time.Time `json:"board_notified_at"`
+	PeopleNotifiedAt *time.Time `json:"people_notified_at"`
+	Actions          string     `json:"actions"`
+	Status           string     `json:"status"`
+	CreatedBy        uuid.UUID  `json:"created_by"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+}
+
+type PrivacyConsent struct {
+	ID      int64     `json:"id"`
+	UserID  uuid.UUID `json:"user_id"`
+	Purpose string    `json:"purpose"`
+	Granted bool      `json:"granted"`
+	Version string    `json:"version"`
+	Source  string    `json:"source"`
+	At      time.Time `json:"at"`
+}
+
+type PrivacyErasure struct {
+	UserID      uuid.UUID `json:"user_id"`
+	RequestedAt time.Time `json:"requested_at"`
+	WalletPaise int64     `json:"wallet_paise"`
+}
+
+type PrivacyErasureStep struct {
+	UserID  uuid.UUID `json:"user_id"`
+	Service string    `json:"service"`
+	DoneAt  time.Time `json:"done_at"`
 }

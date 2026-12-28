@@ -87,6 +87,7 @@ export default function OrdersScreen() {
       <View style={styles.links}>
         <Button kind="link" title={t("help.open")} onPress={() => router.push({ pathname: "/chat", params: { thread: "support:me" } })} />
         <Button kind="link" title={t("notify.title")} onPress={() => router.push("/notifications")} />
+        <Button kind="link" title={t("privacy.title")} onPress={() => router.push("/privacy")} />
       </View>
       <Button kind="link" title={t("auth.logout")} onPress={() => void signOut()} />
     </Screen>

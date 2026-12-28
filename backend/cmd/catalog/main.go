@@ -53,6 +53,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	// Metrics on METRICS_ADDR for Prometheus (#31); never public.
+	observability.ServeMetrics(ctx, config.Env("METRICS_ADDR", ""), log)
 
 	var c cache.Cache
 	if url := config.Env("REDIS_URL", ""); url != "" {
@@ -108,6 +110,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	verifier.Audit = audit.New(pool, "catalog", log) // every staff change (#30)
 	h := catalog.NewHandler(svc, verifier, log)
 	h.Routes(r)
+	h.FlagRoutes(r, catalog.NewFlags(pool, svc, log))
 
 	onboarding, err := newOnboarding(ctx, pool, svc, log)
 	if err != nil {

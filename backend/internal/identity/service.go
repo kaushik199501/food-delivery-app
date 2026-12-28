@@ -28,6 +28,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/audit"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/privacy"
 )
 
 // Apps that can request tokens.
@@ -120,7 +121,8 @@ type Service struct {
 	cfg    Config
 	now    func() time.Time
 	log    *slog.Logger
-	places geo.Places // nil: no map lookups
+	places geo.Places   // nil: no map lookups
+	orders OrdersClient // account deletion (#31)
 }
 
 // NewService wires the identity service.
@@ -351,6 +353,13 @@ func (s *Service) SignupCustomer(ctx context.Context, signupToken, rawName, rawD
 		}
 		if err := q.AddRole(ctx, identitydb.AddRoleParams{UserID: id, Role: auth.RoleCustomer}); err != nil {
 			return err
+		}
+		// Signing up is agreeing to the terms and privacy notice shown on
+		// that screen (#31): keep the proof, with the version.
+		for _, p := range []string{privacy.Terms, privacy.Privacy} {
+			if err := privacy.Record(ctx, tx, id, p, true, privacy.PolicyVersion, AppCustomer); err != nil {
+				return err
+			}
 		}
 		t, err = s.issue(ctx, q, id, AppCustomer, uuid.New())
 		return err

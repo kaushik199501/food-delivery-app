@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,6 +26,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/events"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/observability"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/privacy"
 )
 
 const service = "orders"
@@ -90,6 +92,12 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	// Metrics on METRICS_ADDR for Prometheus (#31); never public.
+	observability.ServeMetrics(ctx, config.Env("METRICS_ADDR", ""), log)
+	observability.DBGauge(pool, "orders_outbox_unpublished", "Order events not yet sent to Kafka",
+		`SELECT count(*) FROM orders.outbox WHERE published_at IS NULL`, log)
+	observability.DBGauge(pool, "orders_waiting_accept_5m", "Orders placed over 5 minutes ago that no kitchen has accepted",
+		`SELECT count(*) FROM orders.orders WHERE status = 'placed' AND placed_at < now() - interval '5 minutes'`, log)
 	verifier.Audit = audit.New(pool, "orders", log) // every staff change (#30)
 
 	internalKey := config.Env("INTERNAL_API_KEY", "")
@@ -113,7 +121,8 @@ func run(log *slog.Logger) error {
 	}
 	go pay.Run(ctx)
 	go svc.RunPaymentExpiry(ctx)
-	go svc.RunAcceptTimeout(ctx) // orders the kitchen never answered (#29)
+	go svc.RunAcceptTimeout(ctx)                                                // orders the kitchen never answered (#29)
+	go privacy.RunErasures(ctx, pool, "orders", 15*time.Second, svc.Erase, log) // deleted accounts (#31)
 
 	producer, err := events.NewProducer(config.Env("KAFKA_BROKERS", "localhost:9092"))
 	if err != nil {

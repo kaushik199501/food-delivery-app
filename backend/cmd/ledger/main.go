@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/events"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/observability"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/privacy"
 )
 
 const service = "ledger"
@@ -59,6 +61,10 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	// Metrics on METRICS_ADDR for Prometheus (#31); never public.
+	observability.ServeMetrics(ctx, config.Env("METRICS_ADDR", ""), log)
+	observability.DBGauge(pool, "ledger_rejected_events", "Events the ledger could not book (need a person)",
+		`SELECT count(*) FROM ledger.rejected_events`, log)
 	verifier.Audit = audit.New(pool, "ledger", log) // every staff change (#30)
 
 	trips := &ledger.HTTPTrips{BaseURL: config.Env("DISPATCH_INTERNAL_URL", "http://localhost:8084"), InternalKey: config.Env("INTERNAL_API_KEY", "")}
@@ -67,6 +73,7 @@ func run(log *slog.Logger) error {
 	// payouts go through the simulated bank until a payout provider is chosen.
 	svc.SetSettlements(&ledger.HTTPRestaurants{BaseURL: config.Env("CATALOG_INTERNAL_URL", "http://localhost:8081"), InternalKey: config.Env("INTERNAL_API_KEY", "")}, nil)
 	go svc.RunScheduler(ctx)
+	go privacy.RunErasures(ctx, pool, "ledger", 15*time.Second, svc.Erase, log) // wallet balances given up (#31)
 
 	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "ledger", "order.placed", "order.status_changed", ledger.TopicRiderMoney, ledger.TopicTicket, ledger.TopicTip)
 	if err != nil {

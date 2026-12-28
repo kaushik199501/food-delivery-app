@@ -1,8 +1,11 @@
 package httpx
 
 import (
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -37,5 +40,15 @@ func TestCORS(t *testing.T) {
 	}
 	if got := CORS(nil)(ok); got == nil {
 		t.Fatal("nil handler")
+	}
+}
+
+func TestPanicBecomes500(t *testing.T) {
+	r := NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r.Get("/boom", func(http.ResponseWriter, *http.Request) { panic("boom") })
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/boom", nil))
+	if w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), `"internal"`) {
+		t.Fatalf("panic answered %d %s", w.Code, w.Body)
 	}
 }

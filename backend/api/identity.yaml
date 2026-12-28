@@ -333,6 +333,65 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /v1/me/data:
+    get:
+      operationId: myData
+      summary: "Download my data (identity part): profile, roles, saved addresses and consent history (DPDP Act)"
+      security: [{ bearer: [] }]
+      responses:
+        "200": { description: The data, content: { application/json: { schema: { $ref: "#/components/schemas/MyData" } } } }
+  /v1/me/delete:
+    post:
+      operationId: deleteAccount
+      summary: "Delete my account (customers). Identity forgets the person at once; other services erase their part within a minute. Order and payment records stay for tax law, without name, phone or address."
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                give_up_wallet_paise: { type: integer, minimum: 0, description: "Must equal the wallet balance when there is one" }
+      responses:
+        "204": { description: Deleted }
+        "409": { description: "open_orders, wallet_balance or not_self_serve (riders and partners ask support)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } } }
+  /v1/admin/breaches:
+    get:
+      operationId: breaches
+      summary: The personal-data breach log, newest first (admin)
+      security: [{ bearer: [] }]
+      responses:
+        "200":
+          description: Breaches and the kinds of data the form offers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [breaches, data_kinds]
+                properties:
+                  breaches: { type: array, items: { $ref: "#/components/schemas/Breach" } }
+                  data_kinds: { type: array, items: { type: string } }
+    post:
+      operationId: addBreach
+      summary: Log a breach (admin)
+      security: [{ bearer: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BreachInput" } } } }
+      responses:
+        "201": { description: Logged, content: { application/json: { schema: { $ref: "#/components/schemas/Breach" } } } }
+        "400": { description: Bad input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } } }
+  /v1/admin/breaches/{id}:
+    put:
+      operationId: updateBreach
+      summary: Update a breach, e.g. when the Board or the people affected were told (admin)
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BreachInput" } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/Breach" } } } }
+        "400": { description: Bad input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } } }
+        "404": { description: No such breach, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } } }
   /v1/admin/audit:
     get:
       operationId: auditLog
@@ -413,6 +472,63 @@ components:
         totp_enabled: { type: boolean, description: Has finished the first sign-in }
         roles: { type: array, items: { $ref: "#/components/schemas/StaffRole" } }
         created_at: { type: string, format: date-time }
+    Consent:
+      type: object
+      required: [purpose, granted, version, source, at]
+      properties:
+        purpose: { type: string, enum: [terms, privacy, marketing_push, marketing_sms, marketing_whatsapp, marketing_email] }
+        granted: { type: boolean }
+        version: { type: string }
+        source: { type: string }
+        at: { type: string, format: date-time }
+    MyData:
+      type: object
+      required: [profile, roles, addresses, consents]
+      properties:
+        profile:
+          type: object
+          required: [id, full_name, created_at]
+          properties:
+            id: { type: string, format: uuid }
+            full_name: { type: string }
+            phone: { type: string }
+            email: { type: string }
+            date_of_birth: { type: string, format: date }
+            created_at: { type: string, format: date-time }
+        roles: { type: array, items: { type: object, required: [name], properties: { name: { type: string }, scope: { type: string, format: uuid } } } }
+        addresses: { type: array, items: { type: object, additionalProperties: true } }
+        consents: { type: array, items: { $ref: "#/components/schemas/Consent" } }
+    BreachInput:
+      type: object
+      required: [title, detected_at]
+      additionalProperties: false
+      properties:
+        title: { type: string, minLength: 3, maxLength: 200 }
+        description: { type: string, maxLength: 5000 }
+        data_kinds: { type: array, items: { type: string } }
+        people_affected: { type: integer, minimum: 0 }
+        detected_at: { type: string, format: date-time }
+        board_notified_at: { type: [string, "null"], format: date-time }
+        people_notified_at: { type: [string, "null"], format: date-time }
+        actions: { type: string, maxLength: 5000 }
+        status: { type: string, enum: [open, closed] }
+    Breach:
+      type: object
+      required: [id, title, description, data_kinds, people_affected, detected_at, board_notified_at, people_notified_at, actions, status, created_by, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: string }
+        data_kinds: { type: array, items: { type: string } }
+        people_affected: { type: integer }
+        detected_at: { type: string, format: date-time }
+        board_notified_at: { type: [string, "null"], format: date-time }
+        people_notified_at: { type: [string, "null"], format: date-time }
+        actions: { type: string }
+        status: { type: string, enum: [open, closed] }
+        created_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
     AuditEvent:
       type: object
       required: [id, at, actor_id, actor_name, actor_email, roles, service, method, path, status, ip]

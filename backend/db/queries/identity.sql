@@ -143,3 +143,23 @@ FROM audit.events e LEFT JOIN identity.users u ON u.id = e.actor_id
 WHERE (sqlc.narg('before_id')::bigint IS NULL OR e.id < sqlc.narg('before_id'))
   AND (sqlc.narg('actor_id')::uuid IS NULL OR e.actor_id = sqlc.narg('actor_id'))
 ORDER BY e.id DESC LIMIT @max_rows;
+
+-- ---------- Privacy (#31) ----------
+
+-- name: EraseUser :execrows
+-- Keeps the id (orders and the ledger point at it) and nothing personal.
+UPDATE identity.users SET phone = NULL, email = NULL, password_hash = NULL, totp_secret_enc = NULL, totp_enabled = false,
+    full_name = 'Deleted account', date_of_birth = NULL, status = 'deleted', updated_at = now()
+WHERE id = @id AND status <> 'deleted';
+
+-- name: DeleteAddressesOf :exec
+DELETE FROM identity.addresses WHERE user_id = @user_id;
+
+-- name: DeleteRolesOf :exec
+DELETE FROM identity.user_roles WHERE user_id = @user_id;
+
+-- name: DeleteRefreshTokensOf :exec
+DELETE FROM identity.refresh_tokens WHERE user_id = @user_id;
+
+-- name: UserProfile :one
+SELECT id, phone, email, full_name, date_of_birth, status, created_at FROM identity.users WHERE id = @id;

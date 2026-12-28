@@ -447,6 +447,50 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   fee (₹0–100, `catalog.zones.extra_fee_paise`) with one reason in one call. Orders adds the fee
   to the surge line of every quote in that zone (reason rain stays rain, others show as demand).
 
+### Platform: flags, privacy, monitoring, backups (#31)
+
+- **Feature flags**: `catalog.flags` (key, on/off, zones, audience groups guest/customer/rider/
+  restaurant/staff, rollout percent). `GET /v1/flags` (sign-in optional, `?lat&lng` for zone
+  flags) answers only the keys that are on for the caller; the rollout bucket is a hash of key +
+  user id, so a person stays in or out as the percent grows, and guests only see 100% flags.
+  Catalog caches the table for 30 s and looks up the zone only when some flag has zones.
+  Admins edit flags at `/v1/admin/flags` (admin panel **Feature flags**, optimistic toggles).
+  The customer app refetches every 5 minutes and falls back to its built-in default when a flag
+  is unknown; first flag: `tips` hides the tip box after delivery.
+- **Consent (DPDP)**: `privacy.consents` keeps every grant and withdrawal with the policy
+  version (`privacy.PolicyVersion`), source and time: terms and privacy at signup (identity),
+  marketing per channel when Notifications settings or an unsubscribe link change it (notify).
+- **Download my data**: `GET /v1/me/data` (identity: profile, roles, addresses, consents),
+  `/v1/orders/my-data` (orders, payments, wallet, reviews, tickets) and `/v1/notify/my-data`
+  (preferences, devices, messages). The app joins them into one JSON file to share or save.
+- **Delete my account**: `POST /v1/me/delete`, customers only. Refused with `open_orders` while
+  an order is under way and with `wallet_balance` unless the person ticks that they give up their
+  wallet balance (identity asks orders `/internal/v1/customers/{id}/standing`). Identity blanks
+  the user row (status `deleted`, phone/email/name gone), drops addresses, roles and sessions
+  and writes `privacy.erasures`; the app signs out at once (an access token already issued
+  expires within 15 minutes and can't be refreshed). Every other service runs `privacy.RunErasures` every 15 s and
+  does its part in one transaction with a row in `privacy.erasure_steps`: orders blanks
+  addresses, notes, reviews and complaint photos and rounds drop points to about 1 km (orders
+  and money stay, as tax law requires); payments forfeits the wallet; ledger posts
+  `wallet_forfeit`; notify deletes devices, preferences and messages; dispatch rounds drop points.
+- **Breach log**: `privacy.breaches` (when found, what data, how many people, Board and people
+  notified, fix). Admin **Breach log** shows the 72-hour reporting clock.
+- **Errors (Sentry)**: on only when `SENTRY_DSN` is set. Go services report panics (the router's
+  recoverer) and every error-level log line, without request bodies, cookies, headers or user
+  details beyond the id. The web apps use `@sentry/nextjs` with `NEXT_PUBLIC_SENTRY_DSN` (build
+  time, browser) and `SENTRY_DSN` (run time, server), errors only: no replay, no tracing.
+  The mobile apps don't report errors yet.
+- **Metrics (Prometheus)**: every service serves `/metrics` on `METRICS_ADDR` (`:9464`), a port
+  the load balancer never exposes. `http_request_duration_seconds` by method, chi route pattern
+  (never raw ids) and status, Go runtime metrics, and gauges read from the database at each
+  scrape: orders waiting for a kitchen, trips waiting for a rider, outbox backlog, rejected
+  ledger events, overdue erasures. Rules in `monitoring/alerts.yml`; `make monitoring` runs
+  Prometheus on :9090 locally.
+- **Backups**: `scripts/backup.sh` (`make backup`) writes a `pg_dump -Fc` of the whole database
+  and copies it to `BACKUP_S3_URI`; `scripts/restore-check.sh` (`make restore-check`) restores the
+  newest dump into a scratch database and checks the migration version, row counts and that
+  the ledger balances to zero. See `docs/runbooks/backup-restore.md`.
+
 ### Running it all (#14)
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`

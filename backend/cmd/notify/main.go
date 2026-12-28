@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/events"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/observability"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/privacy"
 )
 
 const service = "notify"
@@ -69,6 +71,8 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer pool.Close()
+	// Metrics on METRICS_ADDR for Prometheus (#31); never public.
+	observability.ServeMetrics(ctx, config.Env("METRICS_ADDR", ""), log)
 	verifier.Audit = audit.New(pool, "notify", log) // every staff change (#30)
 
 	// Push: Expo's service when NOTIFY_PUSH=expo, else recorded only.
@@ -90,6 +94,8 @@ func run(log *slog.Logger) error {
 		PublicURL:         config.Env("NOTIFY_PUBLIC_URL", "http://localhost:8087"),
 		MaskedNumber:      config.Env("NOTIFY_MASKED_NUMBER", ""),
 	}, log)
+
+	go privacy.RunErasures(ctx, pool, "notify", 15*time.Second, svc.Erase, log) // deleted accounts (#31)
 
 	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "notify", notify.TopicOrderPlaced, notify.TopicOrderStatusChanged, notify.TopicOffersChanged, notify.TopicTicket, notify.TopicTip)
 	if err != nil {

@@ -34,6 +34,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/v1/orders", h.place)
 		r.Get("/v1/orders", h.listMine)
 		r.Get("/v1/offers", h.badges)
+		r.Get("/v1/orders/my-data", h.myData)
 		r.Post("/v1/orders/{id}/cancel", h.change(StatusCancelled))
 		r.Post("/v1/orders/{id}/pay", h.payOrder)
 		r.Post("/v1/orders/{id}/pay-cash", h.payCash)
@@ -80,6 +81,7 @@ func (h *Handler) InternalRoutes(r chi.Router) {
 	r.Post("/internal/v1/orders/{id}/assign", h.assign)
 	r.Post("/internal/v1/orders/{id}/undeliverable", h.undeliverable)
 	r.Post("/internal/v1/orders/{id}/unassign", h.unassign)
+	r.Get("/internal/v1/customers/{id}/standing", h.standing)
 }
 
 func (h *Handler) quote(w http.ResponseWriter, r *http.Request) {

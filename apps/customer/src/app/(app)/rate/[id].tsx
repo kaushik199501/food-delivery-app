@@ -8,6 +8,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View }
 import { StarPicker } from "@/components/Stars";
 import { Button, Screen, T } from "@/components/ui";
 import { errorKey } from "@/lib/errors";
+import { isOn, useFlags } from "@/lib/flags";
 import { useI18n } from "@/lib/i18n";
 import { tipOnline } from "@/lib/payments";
 import { keepFitting, tagKey, tagsFor, tipPaise, toggle } from "@/lib/rating";
@@ -227,6 +228,7 @@ function TipBox({ state: s, order: o }: { state: RatingState; order: Order }) {
   const [amount, setAmount] = useState<number | null>(s.tip_choices[1] ?? null);
   const [other, setOther] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const flags = useFlags(); // tips can be switched off without a release (#31)
   const key = ["order", o.id, "rating"];
   const wallet = useQuery({
     queryKey: ["wallet"],
@@ -264,7 +266,7 @@ function TipBox({ state: s, order: o }: { state: RatingState; order: Order }) {
       </View>
     );
   }
-  if (!s.can_tip) return null;
+  if (!s.can_tip || !isOn(flags.data, "tips", true)) return null;
   const semibold = { fontFamily: fontFamily(locale, "semibold") };
   const walletOk = (wallet.data ?? 0) >= (chosen ?? Infinity);
 
