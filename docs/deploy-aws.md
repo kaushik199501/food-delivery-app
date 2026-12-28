@@ -22,7 +22,7 @@ phones, browsers ──► Elastic IP ──► EC2 t3.small, Docker Compose
                                     postgres, redis, kafka (not reachable from outside)
 ECR              Docker images, three per version
 S3 (private)     one bucket for deploy files and database backups (kept 14 days),
-                 one for the documents restaurants upload when they sign up
+                 one for sign-up documents and doorstep photos
 Parameter Store  secrets, encrypted
 ```
 
@@ -117,7 +117,8 @@ Don't change these three after the first deploy:
 
 - `POSTGRES_PASSWORD`: Postgres only reads it when the database is first created.
 - `IDENTITY_ENC_KEY`: staff could no longer log in, because it encrypts their 2FA secrets.
-- `KYC_ENCRYPTION_KEY`: the bank account numbers restaurants gave could no longer be read.
+- `KYC_ENCRYPTION_KEY`: the bank and ID numbers restaurants and riders gave could no longer
+  be read.
 
 ## 4. Deploy
 
@@ -188,8 +189,9 @@ idctl create-rider -phone 98XXXXXXXX -name "Ravi" -dob 1998-04-02
 The restaurant id is the `id` in the restaurant list from step 5. Log in to both dashboards
 now, because an account has no 2FA until its first login.
 
-Restaurants can also sign themselves up from the dashboard's login page. Use only made-up
-details on this server: the ID and bank checks are simulated.
+Restaurants can also sign themselves up from the dashboard's login page, and riders enter their
+documents in the app. Use only made-up details on this server: the ID and bank checks are
+simulated.
 
 - Admin panel: `https://admin.dev.yourdomain.in`
 - Restaurant dashboard: `https://restaurant.dev.yourdomain.in`
@@ -207,6 +209,9 @@ EXPO_PUBLIC_DISPATCH_URL=https://api.dev.yourdomain.in
 EXPO_PUBLIC_REALTIME_URL=https://api.dev.yourdomain.in
 EXPO_PUBLIC_LEDGER_URL=https://api.dev.yourdomain.in
 ```
+
+In `apps/rider/.env` you can also set `EXPO_PUBLIC_SUPPORT_PHONE`, the number riders reach
+from the SOS screen.
 
 Then start them as in [demo.md, step 3](demo.md#3-put-the-apps-on-android-phones). The
 phones no longer need to be on your Wi-Fi to reach the backend. Login codes aren't sent by
@@ -253,7 +258,7 @@ rm restore.dump
 docker compose up -d --wait
 ```
 
-Sign-up documents (in their own bucket) and dish photos (on the server's disk) aren't part
+Sign-up documents and doorstep photos (in their own bucket) and dish photos (on the server's disk) aren't part
 of these backups.
 Backups happen only when you deploy, which is fine for test data and not for real
 customers.
@@ -310,7 +315,7 @@ database between deploys. These need to be in place first:
   login codes would only go to a log file.
 - **A payment gateway.** Online payment uses a built-in test page that takes no money.
   Adding a real one, such as Razorpay or Cashfree, needs new code as well as an account.
-- **Real ID and bank checks** for restaurant sign-ups. Today they are simulated.
+- **Real ID and bank checks** for restaurants and riders. Today they are simulated.
 - **Photo storage.** Dish photos sit on the server's disk here. Production needs an S3 bucket
   behind CloudFront, set with `MEDIA_S3_BUCKET` and `MEDIA_BASE_URL`; `catalog` refuses to
   start in production without them.

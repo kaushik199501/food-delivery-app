@@ -37,6 +37,13 @@ x-backend: &backend
     CORS_ORIGINS: &origins "${SCHEME:-https}://restaurant.${DOMAIN:?},${SCHEME:-https}://admin.${DOMAIN:?}"
     REALTIME_CORS_ORIGINS: *origins
 
+# Private files: sign-up documents and doorstep photos. Access comes from the
+# server's IAM role.
+x-kyc: &kyc
+  KYC_S3_BUCKET: ${KYC_S3_BUCKET:?}
+  KYC_ENCRYPTION_KEY: ${KYC_ENCRYPTION_KEY:?}
+  AWS_REGION: ${AWS_REGION:?}
+
 x-web: &web
   restart: unless-stopped
   logging: *logging
@@ -102,11 +109,7 @@ services:
     <<: *backend
     command: ["catalog"]
     environment:
-      <<: *env
-      # Restaurant sign-up documents. Access comes from the server's IAM role.
-      KYC_S3_BUCKET: ${KYC_S3_BUCKET:?}
-      KYC_ENCRYPTION_KEY: ${KYC_ENCRYPTION_KEY:?}
-      AWS_REGION: ${AWS_REGION:?}
+      <<: [*env, *kyc]
       # Dish photos stay on this server. Production uses S3 and CloudFront instead.
       MEDIA_DIR: /data/blobs/media
       MEDIA_BASE_URL: ${SCHEME:-https}://api.${DOMAIN:?}/media
@@ -141,6 +144,8 @@ services:
   dispatch:
     <<: *backend
     command: ["dispatch"]
+    environment:
+      <<: [*env, *kyc]
     depends_on:
       <<: *backend-deps
       orders: { condition: service_healthy }

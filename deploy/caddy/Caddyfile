@@ -28,7 +28,7 @@
 		import service orders:8083
 	}
 
-	@catalog path /v1/restaurants /v1/restaurants/* /v1/serviceability /v1/home /v1/search /v1/partner/* /v1/admin/restaurants /v1/admin/zones /v1/admin/zones/* /v1/admin/applications /v1/admin/applications/* /v1/admin/banners /v1/admin/banners/* /media/*
+	@catalog path /v1/restaurants /v1/restaurants/* /v1/serviceability /v1/zones /v1/home /v1/search /v1/partner/* /v1/admin/restaurants /v1/admin/zones /v1/admin/zones/* /v1/admin/applications /v1/admin/applications/* /v1/admin/banners /v1/admin/banners/* /media/*
 	handle @catalog {
 		import service catalog:8081
 	}

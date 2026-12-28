@@ -14,7 +14,7 @@ There are four parts, and they work together on one order:
 that takes one order through all four parts.
 
 **Still simulated (27 Dec 2026):** login codes appear in a log instead of an SMS, paying
-online takes no money, ID and bank checks for restaurants are not real, and tracking shows
+online takes no money, ID and bank checks are not real, and tracking shows
 distance and time instead of a map. Groceries come after food.
 
 ## Customer: order food
@@ -69,7 +69,8 @@ the top.
 
 Riders can't sign up in the app; an account is created for them.
 
-1. Log in with the registered number and the 6-digit code.
+1. Log in with the registered number and the 6-digit code. The first time, fill in **Your
+   documents** and pick your zone. You can go online once they're verified.
 2. Turn the big switch to go online. Set location to **Allow all the time**, so orders reach
    you with the screen off.
 3. An offer shows your pay, both distances and a 30-second countdown. Tap **Accept order**
@@ -78,7 +79,14 @@ Riders can't sign up in the app; an account is created for them.
 5. Deliver the food and collect the cash if the screen says so. Type the customer's 4-digit
    code and tap **Mark delivered**.
 
-**See earnings and trips** shows your pay, the cash you're holding, and who owes whom.
+If nobody comes to the door, tap **Customer not answering** and follow the steps. You are still
+paid for the trip.
+
+**See earnings and trips** shows your pay by week, the cash you're holding, and who owes whom.
+When your cash reaches the limit, deposit it at the hub or by UPI to get cash orders again.
+
+**In an emergency,** hold the red **SOS** button for one second. The team sees where you are.
+Someone must be watching the admin panel for this to work.
 
 ## Admin: run the service
 
@@ -91,7 +99,9 @@ Log in like a restaurant does, with an admin account.
   changes, or reject it with a reason.
 - **Delivery zones:** draw where you deliver on a map. Pause a zone or mark it slower,
   with a reason such as heavy rain that customers see.
-- **Riders** and **All users:** find a person, and disable or re-enable their account.
+- **Riders:** see each rider's documents, zone and cash, record a deposit, set up bonuses, and
+  answer **SOS** alerts.
+- **All users:** find a person, and disable or re-enable their account.
 - **Home banners** and **Coupons:** choose what customers see first, and create offers paid for
   by you or by a restaurant.
 - **Payments:** see every payment and refund, and a daily check against the payment gateway.
@@ -110,6 +120,6 @@ Accounts for admins, riders and extra restaurant staff are created with a comman
 | "Too many attempts" | Wait. A number can ask for a code every 30 seconds, and 5 times an hour |
 | Staff login is locked | After 5 wrong passwords, wait 15 minutes |
 | "No restaurants deliver here yet" | The samples cover Kolkata only. Turn off location for the app to use Park Street, or check that the delivery zone isn't paused |
-| The rider gets no offers | The rider must be online and near the restaurant, with no other delivery in progress |
+| The rider gets no offers | The rider must be online and near the restaurant, with no other delivery in progress. At the cash limit, they get no cash orders |
 | The restaurant shows as closed | Check its **Hours**. Then switch on **Taking orders** in the dashboard, or resume it in the admin panel |
 | The restaurant hears nothing | Tap **Turn on sound** again after reloading the page |
