@@ -198,7 +198,9 @@ func (s *Service) HandleMessage(ctx context.Context, topic string, value []byte)
 			return nil
 		}
 		_, err := s.send(ctx, outgoing{user: e.RiderID, app: "rider", channel: "push", kind: "order", template: "tip.received",
-			vars: func(string) map[string]string { return map[string]string{"code": e.Code, "amount": rupees(e.AmountPaise)} },
+			vars: func(string) map[string]string {
+				return map[string]string{"code": e.Code, "amount": rupees(e.AmountPaise)}
+			},
 			data: map[string]string{"type": "tip", "order_id": e.OrderID.String()}, dedupe: "tip:" + e.OrderID.String(), orderID: &e.OrderID})
 		return err
 	case TopicOffersChanged:

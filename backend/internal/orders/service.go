@@ -77,10 +77,10 @@ type Service struct {
 	support *settings.Store[SupportRules]
 	// ratingRules are the admin's settings for ratings and tips (#28).
 	ratingRules *settings.Store[RatingRules]
-	blobs   blob.Store // private files: complaint photos
-	badges  badgeCache
-	pay     *payments.Service
-	log     *slog.Logger
+	blobs       blob.Store // private files: complaint photos
+	badges      badgeCache
+	pay         *payments.Service
+	log         *slog.Logger
 }
 
 // NewService builds the service. pricing is the built-in default; an admin's

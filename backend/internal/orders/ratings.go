@@ -84,7 +84,7 @@ var (
 var (
 	errNotDelivered  = newErr(http.StatusConflict, "not_delivered", "you can rate an order once it's delivered")
 	errRateTooLate   = newErr(http.StatusConflict, "too_late", "it's too late to rate or tip for this order")
-	errNoRiderToTip       = newErr(http.StatusConflict, "no_rider", "this order had no rider to tip")
+	errNoRiderToTip  = newErr(http.StatusConflict, "no_rider", "this order had no rider to tip")
 	errAlreadyTipped = newErr(http.StatusConflict, "already_tipped", "you've already tipped for this order. Thank you!")
 	errReplyFlagged  = newErr(http.StatusBadRequest, "reply_flagged", "replies can't have phone numbers, links or rude words")
 	errNoReview      = newErr(http.StatusConflict, "no_review", "there's no review to answer or moderate")
