@@ -178,9 +178,12 @@ function Detail({ id }: { id: string }) {
           ? ` · reply by ${when(t.reply_by)}`
           : ""}
       </p>
-      {t.escalated_reason && (
-        <p className="bad-text">Why it&apos;s here: {t.escalated_reason}</p>
-      )}
+      {t.escalated_reason &&
+        (t.status === "open" ? (
+          <p className="bad-text">Why it&apos;s here: {t.escalated_reason}</p>
+        ) : (
+          <p className="muted">Sent to a person because: {t.escalated_reason}</p>
+        ))}
       {t.items.length > 0 && (
         <table className="grid">
           <tbody>
