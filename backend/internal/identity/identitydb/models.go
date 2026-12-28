@@ -420,6 +420,97 @@ type LedgerSetting struct {
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
+type NotifyCall struct {
+	ID         int64              `json:"id"`
+	OrderID    uuid.UUID          `json:"order_id"`
+	CallerID   uuid.UUID          `json:"caller_id"`
+	CallerRole string             `json:"caller_role"`
+	CalleeRole string             `json:"callee_role"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type NotifyCampaign struct {
+	ID         uuid.UUID          `json:"id"`
+	Name       string             `json:"name"`
+	Channel    string             `json:"channel"`
+	Content    []byte             `json:"content"`
+	Status     string             `json:"status"`
+	Recipients int32              `json:"recipients"`
+	CreatedBy  uuid.UUID          `json:"created_by"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	SentAt     pgtype.Timestamptz `json:"sent_at"`
+}
+
+type NotifyChatMessage struct {
+	ID         int64              `json:"id"`
+	Thread     string             `json:"thread"`
+	SenderID   uuid.UUID          `json:"sender_id"`
+	SenderRole string             `json:"sender_role"`
+	Body       string             `json:"body"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type NotifyChatThread struct {
+	Thread        string             `json:"thread"`
+	Kind          string             `json:"kind"`
+	UserID        uuid.UUID          `json:"user_id"`
+	UserRole      string             `json:"user_role"`
+	OrderID       uuid.NullUUID      `json:"order_id"`
+	Status        string             `json:"status"`
+	LastMessageAt pgtype.Timestamptz `json:"last_message_at"`
+	LastSender    string             `json:"last_sender"`
+	LastPreview   string             `json:"last_preview"`
+}
+
+type NotifyDevice struct {
+	Token      string             `json:"token"`
+	UserID     uuid.UUID          `json:"user_id"`
+	App        string             `json:"app"`
+	Platform   string             `json:"platform"`
+	Locale     string             `json:"locale"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	LastSeenAt pgtype.Timestamptz `json:"last_seen_at"`
+}
+
+type NotifyMessage struct {
+	ID         int64              `json:"id"`
+	UserID     uuid.UUID          `json:"user_id"`
+	Channel    string             `json:"channel"`
+	Kind       string             `json:"kind"`
+	Template   string             `json:"template"`
+	Title      string             `json:"title"`
+	Body       string             `json:"body"`
+	Status     string             `json:"status"`
+	Error      string             `json:"error"`
+	OrderID    uuid.NullUUID      `json:"order_id"`
+	CampaignID uuid.NullUUID      `json:"campaign_id"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	Dedupe     pgtype.Text        `json:"dedupe"`
+}
+
+type NotifyOrder struct {
+	OrderID      uuid.UUID          `json:"order_id"`
+	Code         string             `json:"code"`
+	CustomerID   uuid.UUID          `json:"customer_id"`
+	RestaurantID uuid.UUID          `json:"restaurant_id"`
+	RiderID      uuid.NullUUID      `json:"rider_id"`
+	Status       string             `json:"status"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type NotifyPreference struct {
+	UserID            uuid.UUID          `json:"user_id"`
+	Locale            string             `json:"locale"`
+	OrderPush         bool               `json:"order_push"`
+	OrderSms          bool               `json:"order_sms"`
+	MarketingPush     bool               `json:"marketing_push"`
+	MarketingSms      bool               `json:"marketing_sms"`
+	MarketingWhatsapp bool               `json:"marketing_whatsapp"`
+	MarketingEmail    bool               `json:"marketing_email"`
+	ConsentAt         pgtype.Timestamptz `json:"consent_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
 type OrdersCoupon struct {
 	ID               uuid.UUID          `json:"id"`
 	Code             string             `json:"code"`

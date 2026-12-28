@@ -9,7 +9,7 @@ TEST_DATABASE_URL ?= postgres://delivery:delivery@localhost:5432/delivery_test?s
 TEST_REDIS_URL ?= redis://localhost:6379/15
 MIGRATE := migrate -path backend/db/migrations -database "$(DATABASE_URL)"
 
-.PHONY: demo demo-down otp e2e up down tools keys migrate migrate-down seed sqlc test test-db vet run-catalog run-identity run-orders run-dispatch run-realtime run-ledger
+.PHONY: demo demo-down otp e2e up down tools keys migrate migrate-down seed sqlc test test-db vet run-catalog run-identity run-orders run-dispatch run-realtime run-ledger run-notify
 
 demo:          ## Build and start the whole app (services, web apps, seed data, demo logins); see docs/demo.md
 	docker compose --profile app up -d --build --wait
@@ -79,3 +79,6 @@ run-realtime:  ## Run the Socket.IO gateway on :8085 (needs orders running, Redi
 
 run-ledger:    ## Run the ledger service on :8086 (needs dispatch running and Kafka up)
 	cd backend && go run ./cmd/ledger
+
+run-notify:    ## Run the notification service on :8087 (needs identity running and Kafka up)
+	cd backend && go run ./cmd/notify

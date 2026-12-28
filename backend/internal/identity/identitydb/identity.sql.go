@@ -634,3 +634,41 @@ func (q *Queries) UpdateAddress(ctx context.Context, arg UpdateAddressParams) (I
 	)
 	return i, err
 }
+
+const userContacts = `-- name: UserContacts :many
+SELECT id, coalesce(phone, '')::text AS phone, coalesce(email::text, '')::text AS email, full_name
+FROM identity.users WHERE id = ANY($1::uuid[]) AND status = 'active'
+`
+
+type UserContactsRow struct {
+	ID       uuid.UUID `json:"id"`
+	Phone    string    `json:"phone"`
+	Email    string    `json:"email"`
+	FullName string    `json:"full_name"`
+}
+
+// For the notification service (#26): where to reach active users.
+func (q *Queries) UserContacts(ctx context.Context, ids []uuid.UUID) ([]UserContactsRow, error) {
+	rows, err := q.db.Query(ctx, userContacts, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UserContactsRow{}
+	for rows.Next() {
+		var i UserContactsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Phone,
+			&i.Email,
+			&i.FullName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

@@ -61,6 +61,27 @@ var knownRoles = map[string]bool{auth.RoleCustomer: true, auth.RoleRider: true, 
 // InternalRoutes are for other services only (shared key, never public).
 func (h *Handler) InternalRoutes(r chi.Router, key string) {
 	r.With(auth.InternalOnly(key)).Post("/internal/v1/users/{id}/grant-owner", h.grantOwner)
+	r.With(auth.InternalOnly(key)).Post("/internal/v1/users/contacts", h.contacts)
+}
+
+// contacts gives the notification service phone numbers and emails (#26).
+func (h *Handler) contacts(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		IDs []uuid.UUID `json:"ids"`
+	}
+	if !decode(w, r, &b) {
+		return
+	}
+	if len(b.IDs) == 0 || len(b.IDs) > 1000 {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "1 to 1000 ids are required")
+		return
+	}
+	out, err := h.svc.Contacts(r.Context(), b.IDs)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"users": out})
 }
 
 func (h *Handler) partnerSignup(w http.ResponseWriter, r *http.Request) {

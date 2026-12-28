@@ -17,6 +17,7 @@ backend/            Go services (one module, one binary per service)
   cmd/dispatch/     rider presence, offers, assignment (:8084)
   cmd/realtime/     Socket.IO gateway for live updates (:8085)
   cmd/ledger/       double-entry money records       (:8086)
+  cmd/notify/       push, SMS, offers, chat, masked calls (:8087)
   cmd/idctl/        create staff/admin/rider accounts, generate dev keys
   cmd/seed/         loads fake Kolkata restaurants
   db/migrations/    golang-migrate SQL migrations
@@ -56,6 +57,7 @@ make run-orders     # :8083
 make run-dispatch   # :8084
 make run-realtime   # :8085, Socket.IO at /socket.io/
 make run-ledger     # :8086
+make run-notify     # :8087, pushes and texts are only logged unless NOTIFY_PUSH=expo
 ```
 
 The web apps call the Go services straight from the browser, so each service only answers origins listed in
@@ -155,6 +157,22 @@ curl "localhost:8086/v1/ledger/admin/exports/sales.csv?from=2027-01-01&to=2027-0
 # Admin: every posting for one order, and the whole ledger's sum (always 0)
 curl localhost:8086/v1/ledger/orders/<order_id> -H "Authorization: Bearer $ADMIN"
 curl localhost:8086/v1/ledger/trial-balance -H "Authorization: Bearer $ADMIN"
+```
+
+### Messages (notify)
+
+```sh
+# Customer: what they get (offers stay off until switched on), chat with support, call the rider
+curl localhost:8087/v1/notify/preferences -H "Authorization: Bearer $CT"
+curl -XPUT localhost:8087/v1/notify/preferences -H "Authorization: Bearer $CT" -d '{"marketing_sms":true}'
+curl -XPOST localhost:8087/v1/notify/chat/support:me -H "Authorization: Bearer $CT" -d '{"body":"Where is my refund?"}'
+curl -XPOST localhost:8087/v1/notify/calls -H "Authorization: Bearer $CT" -d '{"order_id":"<order_id>"}'
+# Admin: support inbox, how many opted in, send an offer, everything sent
+curl "localhost:8087/v1/notify/admin/support?status=open" -H "Authorization: Bearer $ADMIN"
+curl "localhost:8087/v1/notify/admin/audience?channel=sms" -H "Authorization: Bearer $ADMIN"
+curl -XPOST localhost:8087/v1/notify/admin/campaigns -H "Authorization: Bearer $ADMIN" \
+  -d '{"name":"Rain offer","channel":"sms","content":{"en":{"title":"","body":"20% off tonight"}}}'
+curl localhost:8087/v1/notify/admin/messages -H "Authorization: Bearer $ADMIN"
 ```
 
 ### Live updates (realtime)

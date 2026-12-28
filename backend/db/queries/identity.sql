@@ -111,3 +111,8 @@ RETURNING id;
 
 -- name: RemoveRole :exec
 DELETE FROM identity.user_roles WHERE user_id = @user_id AND role = @role;
+
+-- name: UserContacts :many
+-- For the notification service (#26): where to reach active users.
+SELECT id, coalesce(phone, '')::text AS phone, coalesce(email::text, '')::text AS email, full_name
+FROM identity.users WHERE id = ANY(@ids::uuid[]) AND status = 'active';

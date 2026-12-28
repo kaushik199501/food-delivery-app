@@ -5,7 +5,8 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Vie
 
 import { Button, Screen, T } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
-import { api, logout } from "@/lib/session";
+import { signOut } from "@/lib/push";
+import { api } from "@/lib/session";
 import { colors, fontFamily, space } from "@/lib/theme";
 
 const LABEL: Record<string, MessageKey> = {
@@ -83,7 +84,11 @@ export default function OrdersScreen() {
         title={wallet.data ? t("wallet.open", { amount: formatMoney(locale, wallet.data.balance_paise) }) : t("wallet.title")}
         onPress={() => router.push("/wallet")}
       />
-      <Button kind="link" title={t("auth.logout")} onPress={logout} />
+      <View style={styles.links}>
+        <Button kind="link" title={t("help.open")} onPress={() => router.push({ pathname: "/chat", params: { thread: "support:me" } })} />
+        <Button kind="link" title={t("notify.title")} onPress={() => router.push("/notifications")} />
+      </View>
+      <Button kind="link" title={t("auth.logout")} onPress={() => void signOut()} />
     </Screen>
   );
 }
@@ -93,4 +98,5 @@ const styles = StyleSheet.create({
   sep: { height: 1, backgroundColor: colors.border },
   row: { paddingVertical: space.md, gap: 2 },
   pad: { paddingVertical: space.md },
+  links: { flexDirection: "row", flexWrap: "wrap", columnGap: space.lg },
 });

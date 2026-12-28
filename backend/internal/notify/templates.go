@@ -1,0 +1,115 @@
+package notify
+
+import "strings"
+
+// Message texts in the three app languages. {code}, {amount} and {text} are
+// filled in per message.
+type text struct{ Title, Body string }
+
+var templates = map[string]map[string]text{
+	"order.accepted": {
+		"en": {"Order {code} accepted", "The restaurant is preparing your food."},
+		"bn": {"অর্ডার {code} গৃহীত", "রেস্তোরাঁ আপনার খাবার তৈরি করছে।"},
+		"hi": {"ऑर्डर {code} स्वीकार हुआ", "रेस्टोरेंट आपका खाना बना रहा है।"},
+	},
+	"order.picked_up": {
+		"en": {"On the way", "Your rider has picked up order {code}."},
+		"bn": {"পথে আছে", "আপনার রাইডার অর্ডার {code} নিয়ে রওনা দিয়েছেন।"},
+		"hi": {"रास्ते में है", "आपके राइडर ने ऑर्डर {code} उठा लिया है।"},
+	},
+	"order.delivered": {
+		"en": {"Delivered. Enjoy your meal!", "Order {code} was delivered. Tell us how it was in the app."},
+		"bn": {"পৌঁছে গেছে। ভালো করে খান!", "অর্ডার {code} পৌঁছে গেছে। অ্যাপে জানান কেমন লাগল।"},
+		"hi": {"पहुँच गया। खाने का आनंद लें!", "ऑर्डर {code} पहुँच गया। ऐप में बताएँ कैसा लगा।"},
+	},
+	"order.cancelled": {
+		"en": {"Order {code} cancelled", "{text}"},
+		"bn": {"অর্ডার {code} বাতিল", "{text}"},
+		"hi": {"ऑर्डर {code} रद्द", "{text}"},
+	},
+	"order.rejected": {
+		"en": {"The restaurant couldn't take order {code}", "Sorry about that. {text}"},
+		"bn": {"রেস্তোরাঁ অর্ডার {code} নিতে পারেনি", "দুঃখিত। {text}"},
+		"hi": {"रेस्टोरेंट ऑर्डर {code} नहीं ले सका", "माफ़ कीजिए। {text}"},
+	},
+	"refund": {
+		"en": {"", "{amount} is on its way back to you."},
+		"bn": {"", "{amount} আপনাকে ফেরত পাঠানো হচ্ছে।"},
+		"hi": {"", "{amount} आपको वापस भेजा जा रहा है।"},
+	},
+	"no_refund": {
+		"en": {"", "Open the app for details."},
+		"bn": {"", "বিস্তারিত অ্যাপে দেখুন।"},
+		"hi": {"", "जानकारी ऐप में देखें।"},
+	},
+	"offer.new": {
+		"en": {"New delivery request", "Open the app to accept it before it goes to someone else."},
+		"bn": {"নতুন ডেলিভারির অনুরোধ", "অন্য কেউ নেওয়ার আগে অ্যাপ খুলে গ্রহণ করুন।"},
+		"hi": {"नई डिलीवरी का अनुरोध", "किसी और के लेने से पहले ऐप खोलकर स्वीकार करें।"},
+	},
+	"chat.from_rider": {
+		"en": {"Message from your rider", "{text}"},
+		"bn": {"আপনার রাইডারের বার্তা", "{text}"},
+		"hi": {"आपके राइडर का संदेश", "{text}"},
+	},
+	"chat.from_customer": {
+		"en": {"Message from the customer", "{text}"},
+		"bn": {"গ্রাহকের বার্তা", "{text}"},
+		"hi": {"ग्राहक का संदेश", "{text}"},
+	},
+	"chat.from_support": {
+		"en": {"Reply from support", "{text}"},
+		"bn": {"সাপোর্টের উত্তর", "{text}"},
+		"hi": {"सपोर्ट का जवाब", "{text}"},
+	},
+	"unsubscribe": {
+		"en": {"", "Stop these messages: {text}"},
+		"bn": {"", "এই বার্তা বন্ধ করুন: {text}"},
+		"hi": {"", "ये संदेश बंद करें: {text}"},
+	},
+}
+
+// render fills a template for a locale (English when missing).
+func render(key, locale string, vars map[string]string) text {
+	byLocale := templates[key]
+	t, ok := byLocale[locale]
+	if !ok {
+		t = byLocale["en"]
+	}
+	for k, v := range vars {
+		t.Title = strings.ReplaceAll(t.Title, "{"+k+"}", v)
+		t.Body = strings.ReplaceAll(t.Body, "{"+k+"}", v)
+	}
+	return t
+}
+
+// rupees formats paise as ₹1,234.50 (₹1,234 when whole).
+func rupees(paise int64) string {
+	whole, frac := paise/100, paise%100
+	s := []byte{}
+	digits := []byte(itoa(whole))
+	for i, d := range digits {
+		left := len(digits) - i
+		if i > 0 && left >= 3 && (left == 3 || (left > 3 && (left-3)%2 == 0)) {
+			s = append(s, ',')
+		}
+		s = append(s, d)
+	}
+	out := "₹" + string(s)
+	if frac != 0 {
+		out += "." + string([]byte{byte('0' + frac/10), byte('0' + frac%10)})
+	}
+	return out
+}
+
+func itoa(n int64) string {
+	if n == 0 {
+		return "0"
+	}
+	var b []byte
+	for n > 0 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+		n /= 10
+	}
+	return string(b)
+}

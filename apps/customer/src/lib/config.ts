@@ -6,6 +6,7 @@ export const config = {
   dispatchUrl: process.env.EXPO_PUBLIC_DISPATCH_URL ?? "http://10.0.2.2:8084",
   realtimeUrl: process.env.EXPO_PUBLIC_REALTIME_URL ?? "http://10.0.2.2:8085",
   ledgerUrl: process.env.EXPO_PUBLIC_LEDGER_URL ?? "http://10.0.2.2:8086",
+  notifyUrl: process.env.EXPO_PUBLIC_NOTIFY_URL ?? "http://10.0.2.2:8087",
   // Map tiles for the address pin. OpenStreetMap is fine for development only;
   // production uses the Mappls (MapmyIndia) tile URL with its key.
   mapTileUrl: process.env.EXPO_PUBLIC_MAP_TILE_URL ?? "https://tile.openstreetmap.org/{z}/{x}/{y}.png",

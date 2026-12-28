@@ -44,6 +44,7 @@ var (
 	ordersURL   = env("E2E_ORDERS_URL", "http://localhost:8083")
 	dispatchURL = env("E2E_DISPATCH_URL", "http://localhost:8084")
 	ledgerURL   = env("E2E_LEDGER_URL", "http://localhost:8086")
+	notifyURL   = env("E2E_NOTIFY_URL", "http://localhost:8087")
 	// Prints the identity service's log, where dev OTPs appear.
 	otpLogCmd = env("E2E_OTP_LOG_CMD", "docker compose logs --no-log-prefix --since 5m identity")
 )
@@ -224,6 +225,43 @@ func TestOrderEndToEnd(t *testing.T) {
 	expectError(t, "POST", ordersURL+"/v1/orders/"+order.ID+"/handover", owner, map[string]any{"otp": wrong})
 	call(t, "POST", ordersURL+"/v1/orders/"+order.ID+"/handover", owner, map[string]any{"otp": order.PickupOTP}, nil)
 	step("handed over to the rider (a wrong pickup code was refused first)")
+
+	// ---- Customer and rider message each other without seeing numbers ----
+	thread := "order:" + order.ID
+	call(t, "POST", notifyURL+"/v1/notify/devices", customer, map[string]any{"token": "ExponentPushToken[e2e-" + run + "]", "app": "customer", "locale": "en"}, nil)
+	var sent struct {
+		Body string `json:"body"`
+	}
+	waitFor(t, 20*time.Second, "the order chat to open", func() bool {
+		code, b := send(t, "POST", notifyURL+"/v1/notify/chat/"+thread, customer, map[string]any{"body": "Ring 98300 12345, gate 2"})
+		if code != 201 {
+			return false
+		}
+		return json.Unmarshal(b, &sent) == nil
+	})
+	if sent.Body != "Ring [number hidden], gate 2" {
+		t.Fatalf("number not hidden: %q", sent.Body)
+	}
+	var chat struct {
+		Messages []struct {
+			Mine bool   `json:"mine"`
+			Body string `json:"body"`
+		} `json:"messages"`
+	}
+	call(t, "GET", notifyURL+"/v1/notify/chat/"+thread, rider, nil, &chat)
+	if len(chat.Messages) != 1 || chat.Messages[0].Mine {
+		t.Fatalf("rider's view of the chat: %+v", chat.Messages)
+	}
+	var masked struct {
+		Number string `json:"number"`
+		PIN    string `json:"pin"`
+	}
+	call(t, "POST", notifyURL+"/v1/notify/calls", customer, map[string]any{"order_id": order.ID}, &masked)
+	if masked.Number == "" || len(masked.PIN) != 4 {
+		t.Fatalf("masked call: %+v", masked)
+	}
+	step("chat hid the phone number; masked call gives %s with a PIN", masked.Number)
+
 	var mine orderView
 	call(t, "GET", ordersURL+"/v1/orders/"+order.ID, customer, nil, &mine)
 	if mine.DeliveryOTP == "" {
@@ -302,6 +340,38 @@ func TestOrderEndToEnd(t *testing.T) {
 		t.Fatalf("next payout: %+v", payouts.Upcoming)
 	}
 	step("owner's next payout counts the order: %d orders, ₹%.2f to the bank so far", payouts.Upcoming.Orders, float64(payouts.Upcoming.PayPaise)/100)
+
+	// ---- The customer was told about each step (simulated without push keys) ----
+	waitFor(t, 20*time.Second, "a delivered message for the customer", func() bool {
+		var log struct {
+			Messages []struct {
+				Template string `json:"template"`
+				OrderID  string `json:"order_id"`
+			} `json:"messages"`
+		}
+		call(t, "GET", notifyURL+"/v1/notify/admin/messages", admin, nil, &log)
+		for _, m := range log.Messages {
+			if m.OrderID == order.ID && m.Template == "order.delivered" {
+				return true
+			}
+		}
+		return false
+	})
+	step("message log has the customer's delivered notification")
+
+	// ---- A support chat reaches the admin inbox ----
+	call(t, "POST", notifyURL+"/v1/notify/chat/support:me", customer, map[string]any{"body": "Was my order " + order.Code + " paid in cash?"}, nil)
+	var inbox struct {
+		Threads []struct {
+			Waiting     bool   `json:"waiting"`
+			LastPreview string `json:"last_preview"`
+		} `json:"threads"`
+	}
+	call(t, "GET", notifyURL+"/v1/notify/admin/support?status=open", admin, nil, &inbox)
+	if len(inbox.Threads) == 0 || !inbox.Threads[0].Waiting || !strings.Contains(inbox.Threads[0].LastPreview, order.Code) {
+		t.Fatalf("support inbox: %+v", inbox.Threads)
+	}
+	step("customer's support message is waiting in the admin inbox")
 
 	// Leave the rider offline so the demo riders get the next offers.
 	call(t, "POST", dispatchURL+"/v1/dispatch/rider/offline", rider, nil, nil)
