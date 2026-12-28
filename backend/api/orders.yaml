@@ -471,6 +471,120 @@ paths:
       responses:
         "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/SupportRules" } } } }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/orders/{id}/rating:
+    get:
+      operationId: orderRating
+      summary: The rating screen for a delivered order, with its rating and tip if any (customer)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: State, content: { application/json: { schema: { $ref: "#/components/schemas/RatingState" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: rateOrder
+      summary: Rate the food and the delivery, with an optional review; can be changed while rating is open (customer)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RatingInput" } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/Rating" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/orders/{id}/tip:
+    post:
+      operationId: tipAfterDelivery
+      summary: Tip the rider after delivery, from the wallet or online (customer)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/TipInput" } } } }
+      responses:
+        "200": { description: Tip, content: { application/json: { schema: { $ref: "#/components/schemas/TipResult" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/orders/{id}/tip-check:
+    post:
+      operationId: tipCheck
+      summary: Ask the gateway about an online tip after the payment page (customer)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: State, content: { application/json: { schema: { $ref: "#/components/schemas/RatingState" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{restaurantID}/reviews:
+    get:
+      operationId: restaurantReviews
+      summary: A restaurant's rating and published reviews, newest first (anyone; cached 60 s)
+      security: []
+      parameters:
+        - { name: restaurantID, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200": { description: Reviews, content: { application/json: { schema: { $ref: "#/components/schemas/Reviews" } } } }
+  /v1/restaurants/{restaurantID}/ratings:
+    get:
+      operationId: restaurantRatings
+      summary: Every rating of this restaurant's orders, newest first (restaurant)
+      parameters:
+        - { name: restaurantID, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200": { description: Ratings, content: { application/json: { schema: { $ref: "#/components/schemas/RestaurantRatings" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/ratings/{id}/reply:
+    post:
+      operationId: replyToReview
+      summary: Answer a review in public; writing again replaces the answer (restaurant)
+      parameters: [{ name: id, in: path, required: true, description: The order id, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [text], properties: { text: { type: string, maxLength: 500 } } } } }
+      responses:
+        "200": { description: Answered, content: { application/json: { schema: { $ref: "#/components/schemas/Rating" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/rider/rating:
+    get:
+      operationId: riderRating
+      summary: The rider's own rating and tips in the last 30 days (rider)
+      responses:
+        "200": { description: Rating, content: { application/json: { schema: { $ref: "#/components/schemas/RiderRating" } } } }
+  /v1/admin/reviews:
+    get:
+      operationId: adminReviews
+      summary: Reviews waiting for a moderator (pending, oldest first) or hidden ones (admin)
+      parameters:
+        - { name: view, in: query, schema: { type: string, enum: [pending, hidden], default: pending } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Reviews
+          content: { application/json: { schema: { type: object, required: [reviews], properties: { reviews: { type: array, items: { $ref: "#/components/schemas/Rating" } } } } } }
+  /v1/admin/reviews/{id}/moderate:
+    post:
+      operationId: moderateReview
+      summary: Publish or hide a review; the stars count either way (admin)
+      parameters: [{ name: id, in: path, required: true, description: The order id, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [publish], properties: { publish: { type: boolean } } } } }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/Rating" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/admin/settings/ratings:
+    get:
+      operationId: adminGetRatingRules
+      summary: How long ratings and tips stay open, the largest tip, and whether every review is checked first (admin)
+      responses:
+        "200": { description: Rules, content: { application/json: { schema: { $ref: "#/components/schemas/RatingRules" } } } }
+    put:
+      operationId: adminPutRatingRules
+      summary: Change the rating rules (fields left out keep their value) (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RatingRules" } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/RatingRules" } } } }
+        "400": { $ref: "#/components/responses/Error" }
   /v1/admin/payments:
     get:
       operationId: adminListPayments
@@ -728,6 +842,118 @@ components:
         auto_refund_max_paise: { type: integer, minimum: 0, maximum: 500000 }
         restaurant_charge_pct: { type: integer, minimum: 0, maximum: 100 }
         reply_hours: { type: integer, minimum: 1, maximum: 72 }
+    RatingInput:
+      type: object
+      required: [food_stars]
+      properties:
+        food_stars: { type: integer, minimum: 1, maximum: 5 }
+        delivery_stars: { type: integer, minimum: 1, maximum: 5, description: Only when a rider delivered }
+        food_tags: { type: array, items: { type: string } }
+        delivery_tags: { type: array, items: { type: string } }
+        review: { type: string, maxLength: 1000 }
+    Rating:
+      type: object
+      required: [order_id, order_code, restaurant_id, food_stars, food_tags, delivery_tags, review, review_status, reply, created_at, updated_at]
+      properties:
+        order_id: { type: string, format: uuid }
+        order_code: { type: string }
+        restaurant_id: { type: string, format: uuid }
+        food_stars: { type: integer }
+        delivery_stars: { type: integer, description: Not shown to restaurants }
+        food_tags: { type: array, items: { type: string } }
+        delivery_tags: { type: array, items: { type: string } }
+        review: { type: string, description: Empty for restaurants when a moderator hid it }
+        review_status: { type: string, enum: [none, published, pending, hidden] }
+        flag_reason: { type: string, description: Why it waits for a moderator (staff only) }
+        reply: { type: string }
+        reply_at: { type: string, format: date-time }
+        customer_id: { type: string, format: uuid, description: Admin only }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    Tip:
+      type: object
+      required: [amount_paise, method, status]
+      properties:
+        amount_paise: { type: integer }
+        method: { type: string, enum: [wallet, online] }
+        status: { type: string, enum: [pending, paid] }
+        paid_at: { type: string, format: date-time }
+    TipInput:
+      type: object
+      required: [amount_paise, method]
+      properties:
+        amount_paise: { type: integer, minimum: 100, description: Whole rupees }
+        method: { type: string, enum: [wallet, online] }
+        return_url: { type: string, description: Where the payment page sends the customer back (an allowed app link) }
+    TipResult:
+      type: object
+      required: [tip]
+      properties:
+        tip: { $ref: "#/components/schemas/Tip" }
+        checkout_url: { type: string, description: Payment page for an online tip (a path is relative to the orders service) }
+    RatingState:
+      type: object
+      required: [can_rate, has_rider, can_tip, tip_choices, tip_max_paise, checkout_tip_paise, food_tags, delivery_tags]
+      properties:
+        can_rate: { type: boolean }
+        rate_until: { type: string, format: date-time }
+        has_rider: { type: boolean }
+        rating: { $ref: "#/components/schemas/Rating" }
+        can_tip: { type: boolean }
+        tip: { $ref: "#/components/schemas/Tip" }
+        tip_choices: { type: array, items: { type: integer } }
+        tip_max_paise: { type: integer }
+        checkout_tip_paise: { type: integer }
+        food_tags: { type: array, items: { type: string } }
+        delivery_tags: { type: array, items: { type: string } }
+    RatingSummary:
+      type: object
+      required: [rating, rating_count, stars]
+      properties:
+        rating: { type: number }
+        rating_count: { type: integer }
+        stars: { type: array, minItems: 5, maxItems: 5, items: { type: integer }, description: "How many 1★ … 5★" }
+    PublicReview:
+      type: object
+      required: [food_stars, food_tags, review, at]
+      properties:
+        food_stars: { type: integer }
+        food_tags: { type: array, items: { type: string } }
+        review: { type: string }
+        reply: { type: string }
+        reply_at: { type: string, format: date-time }
+        at: { type: string, format: date-time }
+    Reviews:
+      type: object
+      required: [summary, reviews, has_more]
+      properties:
+        summary: { $ref: "#/components/schemas/RatingSummary" }
+        reviews: { type: array, items: { $ref: "#/components/schemas/PublicReview" } }
+        has_more: { type: boolean }
+    RestaurantRatings:
+      type: object
+      required: [summary, ratings, has_more]
+      properties:
+        summary: { $ref: "#/components/schemas/RatingSummary" }
+        ratings: { type: array, items: { $ref: "#/components/schemas/Rating" } }
+        has_more: { type: boolean }
+    RiderRating:
+      type: object
+      required: [rating, rating_count, tips_paise_30d, tips_count_30d, show_rating_min]
+      properties:
+        rating: { type: number }
+        rating_count: { type: integer }
+        tips_paise_30d: { type: integer }
+        tips_count_30d: { type: integer }
+        show_rating_min: { type: integer, description: Show the average only from this many ratings }
+    RatingRules:
+      type: object
+      required: [rate_days, tip_days, tip_max_paise, hold_reviews]
+      properties:
+        rate_days: { type: integer, minimum: 1, maximum: 30 }
+        tip_days: { type: integer, minimum: 0, maximum: 7 }
+        tip_max_paise: { type: integer }
+        hold_reviews: { type: boolean, description: Every written review waits for a moderator }
     RefundUse:
       type: object
       required: [count, paise, limit_count, limit_paise, over]

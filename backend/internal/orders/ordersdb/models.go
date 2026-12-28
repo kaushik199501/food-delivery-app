@@ -618,6 +618,27 @@ type OrdersOutbox struct {
 	PublishedAt *time.Time `json:"published_at"`
 }
 
+type OrdersRating struct {
+	OrderID       uuid.UUID     `json:"order_id"`
+	OrderCode     string        `json:"order_code"`
+	CustomerID    uuid.UUID     `json:"customer_id"`
+	RestaurantID  uuid.UUID     `json:"restaurant_id"`
+	RiderID       uuid.NullUUID `json:"rider_id"`
+	FoodStars     int16         `json:"food_stars"`
+	DeliveryStars pgtype.Int2   `json:"delivery_stars"`
+	FoodTags      []string      `json:"food_tags"`
+	DeliveryTags  []string      `json:"delivery_tags"`
+	Review        string        `json:"review"`
+	ReviewStatus  string        `json:"review_status"`
+	FlagReason    string        `json:"flag_reason"`
+	Reply         string        `json:"reply"`
+	ReplyAt       *time.Time    `json:"reply_at"`
+	ModeratedBy   uuid.NullUUID `json:"moderated_by"`
+	ModeratedAt   *time.Time    `json:"moderated_at"`
+	CreatedAt     time.Time     `json:"created_at"`
+	UpdatedAt     time.Time     `json:"updated_at"`
+}
+
 type OrdersSetting struct {
 	Key       string        `json:"key"`
 	Value     []byte        `json:"value"`
@@ -664,6 +685,18 @@ type OrdersTicket struct {
 	UpdatedAt             time.Time     `json:"updated_at"`
 }
 
+type OrdersTip struct {
+	OrderID     uuid.UUID  `json:"order_id"`
+	OrderCode   string     `json:"order_code"`
+	CustomerID  uuid.UUID  `json:"customer_id"`
+	RiderID     uuid.UUID  `json:"rider_id"`
+	AmountPaise int64      `json:"amount_paise"`
+	Method      string     `json:"method"`
+	Status      string     `json:"status"`
+	CreatedAt   time.Time  `json:"created_at"`
+	PaidAt      *time.Time `json:"paid_at"`
+}
+
 type PaymentsPayment struct {
 	ID                uuid.UUID   `json:"id"`
 	OrderID           uuid.UUID   `json:"order_id"`
@@ -678,6 +711,7 @@ type PaymentsPayment struct {
 	CreatedAt         time.Time   `json:"created_at"`
 	CapturedAt        *time.Time  `json:"captured_at"`
 	UpdatedAt         time.Time   `json:"updated_at"`
+	Purpose           string      `json:"purpose"`
 }
 
 type PaymentsReconItem struct {

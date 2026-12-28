@@ -58,6 +58,8 @@ type Querier interface {
 	// Search and discovery (#20)
 	SearchDishes(ctx context.Context, arg catalogdb.SearchDishesParams) ([]catalogdb.SearchDishesRow, error)
 	ListLiveBanners(ctx context.Context) ([]catalogdb.ListLiveBannersRow, error)
+	// Ratings (#28)
+	SetRestaurantRating(ctx context.Context, arg catalogdb.SetRestaurantRatingParams) (int64, error)
 }
 
 // Service holds catalog business logic.

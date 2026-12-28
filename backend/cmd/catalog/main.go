@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog/catalogdb"
@@ -19,6 +20,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/cache"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/config"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/events"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/observability"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/seal"
@@ -65,6 +67,24 @@ func run(ctx context.Context, log *slog.Logger) error {
 	}
 
 	svc := catalog.NewService(catalogdb.New(pool), c, config.Duration("CATALOG_MENU_TTL", 5*time.Minute), log)
+
+	// Ratings from orders keep each restaurant's average current (#28).
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "catalog", catalog.TopicRated)
+	if err != nil {
+		return err
+	}
+	defer consumer.Close()
+	go func() {
+		err := events.Consume(ctx, consumer, func(ctx context.Context, r *kgo.Record) error {
+			return svc.HandleRated(ctx, r.Value)
+		})
+		if err != nil {
+			log.Error("catalog: rating consumer stopped", "err", err)
+			stop()
+		}
+	}()
 
 	r := httpx.NewRouter(log)
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })

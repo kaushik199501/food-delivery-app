@@ -1,8 +1,8 @@
 -- ---------- attempts ----------
 
 -- name: CreatePayment :one
-INSERT INTO payments.payments (order_id, customer_id, amount_paise, provider, provider_order_id)
-VALUES (@order_id, @customer_id, @amount_paise, @provider, @provider_order_id)
+INSERT INTO payments.payments (order_id, customer_id, amount_paise, provider, provider_order_id, purpose)
+VALUES (@order_id, @customer_id, @amount_paise, @provider, @provider_order_id, @purpose)
 RETURNING *;
 
 -- name: GetPaymentByProviderOrder :one
@@ -19,7 +19,7 @@ UPDATE payments.payments SET status = 'failed', failure_reason = @failure_reason
 WHERE id = @id AND status = 'created';
 
 -- name: CapturedPaymentForOrder :one
-SELECT * FROM payments.payments WHERE order_id = @order_id AND status = 'captured'
+SELECT * FROM payments.payments WHERE order_id = @order_id AND status = 'captured' AND purpose = 'order'
 ORDER BY captured_at LIMIT 1;
 
 -- name: OpenAttemptsForOrders :many
@@ -29,7 +29,7 @@ SELECT * FROM payments.payments WHERE order_id = ANY(@order_ids::uuid[]) AND sta
 -- name: LatestPaymentsForOrders :many
 -- The newest attempt per order, for the admin order screens (one query).
 SELECT DISTINCT ON (order_id) * FROM payments.payments
-WHERE order_id = ANY(@order_ids::uuid[])
+WHERE order_id = ANY(@order_ids::uuid[]) AND purpose = 'order'
 ORDER BY order_id, created_at DESC;
 
 -- name: ListPayments :many

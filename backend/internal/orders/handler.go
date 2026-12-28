@@ -70,6 +70,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/v1/orders/{id}/deliver", h.change(StatusDelivered))
 	})
 	h.supportRoutes(r)
+	h.ratingRoutes(r)
 }
 
 // InternalRoutes mounts service-to-service endpoints (guarded by the caller).

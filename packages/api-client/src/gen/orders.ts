@@ -605,6 +605,178 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/orders/{id}/rating": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The rating screen for a delivered order, with its rating and tip if any (customer) */
+        get: operations["orderRating"];
+        /** Rate the food and the delivery, with an optional review; can be changed while rating is open (customer) */
+        put: operations["rateOrder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orders/{id}/tip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tip the rider after delivery, from the wallet or online (customer) */
+        post: operations["tipAfterDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orders/{id}/tip-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the gateway about an online tip after the payment page (customer) */
+        post: operations["tipCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A restaurant's rating and published reviews, newest first (anyone; cached 60 s) */
+        get: operations["restaurantReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/ratings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every rating of this restaurant's orders, newest first (restaurant) */
+        get: operations["restaurantRatings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ratings/{id}/reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer a review in public; writing again replaces the answer (restaurant) */
+        post: operations["replyToReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/rider/rating": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The rider's own rating and tips in the last 30 days (rider) */
+        get: operations["riderRating"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reviews waiting for a moderator (pending, oldest first) or hidden ones (admin) */
+        get: operations["adminReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/reviews/{id}/moderate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish or hide a review; the stars count either way (admin) */
+        post: operations["moderateReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/ratings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How long ratings and tips stay open, the largest tip, and whether every review is checked first (admin) */
+        get: operations["adminGetRatingRules"];
+        /** Change the rating rules (fields left out keep their value) (admin) */
+        put: operations["adminPutRatingRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/payments": {
         parameters: {
             query?: never;
@@ -872,6 +1044,121 @@ export interface components {
             auto_refund_max_paise: number;
             restaurant_charge_pct: number;
             reply_hours: number;
+        };
+        RatingInput: {
+            food_stars: number;
+            /** @description Only when a rider delivered */
+            delivery_stars?: number;
+            food_tags?: string[];
+            delivery_tags?: string[];
+            review?: string;
+        };
+        Rating: {
+            /** Format: uuid */
+            order_id: string;
+            order_code: string;
+            /** Format: uuid */
+            restaurant_id: string;
+            food_stars: number;
+            /** @description Not shown to restaurants */
+            delivery_stars?: number;
+            food_tags: string[];
+            delivery_tags: string[];
+            /** @description Empty for restaurants when a moderator hid it */
+            review: string;
+            /** @enum {string} */
+            review_status: "none" | "published" | "pending" | "hidden";
+            /** @description Why it waits for a moderator (staff only) */
+            flag_reason?: string;
+            reply: string;
+            /** Format: date-time */
+            reply_at?: string;
+            /**
+             * Format: uuid
+             * @description Admin only
+             */
+            customer_id?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        Tip: {
+            amount_paise: number;
+            /** @enum {string} */
+            method: "wallet" | "online";
+            /** @enum {string} */
+            status: "pending" | "paid";
+            /** Format: date-time */
+            paid_at?: string;
+        };
+        TipInput: {
+            /** @description Whole rupees */
+            amount_paise: number;
+            /** @enum {string} */
+            method: "wallet" | "online";
+            /** @description Where the payment page sends the customer back (an allowed app link) */
+            return_url?: string;
+        };
+        TipResult: {
+            tip: components["schemas"]["Tip"];
+            /** @description Payment page for an online tip (a path is relative to the orders service) */
+            checkout_url?: string;
+        };
+        RatingState: {
+            can_rate: boolean;
+            /** Format: date-time */
+            rate_until?: string;
+            has_rider: boolean;
+            rating?: components["schemas"]["Rating"];
+            can_tip: boolean;
+            tip?: components["schemas"]["Tip"];
+            tip_choices: number[];
+            tip_max_paise: number;
+            checkout_tip_paise: number;
+            food_tags: string[];
+            delivery_tags: string[];
+        };
+        RatingSummary: {
+            rating: number;
+            rating_count: number;
+            /** @description How many 1★ … 5★ */
+            stars: number[];
+        };
+        PublicReview: {
+            food_stars: number;
+            food_tags: string[];
+            review: string;
+            reply?: string;
+            /** Format: date-time */
+            reply_at?: string;
+            /** Format: date-time */
+            at: string;
+        };
+        Reviews: {
+            summary: components["schemas"]["RatingSummary"];
+            reviews: components["schemas"]["PublicReview"][];
+            has_more: boolean;
+        };
+        RestaurantRatings: {
+            summary: components["schemas"]["RatingSummary"];
+            ratings: components["schemas"]["Rating"][];
+            has_more: boolean;
+        };
+        RiderRating: {
+            rating: number;
+            rating_count: number;
+            tips_paise_30d: number;
+            tips_count_30d: number;
+            /** @description Show the average only from this many ratings */
+            show_rating_min: number;
+        };
+        RatingRules: {
+            rate_days: number;
+            tip_days: number;
+            tip_max_paise: number;
+            /** @description Every written review waits for a moderator */
+            hold_reviews: boolean;
         };
         RefundUse: {
             count: number;
@@ -2183,6 +2470,314 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SupportRules"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    orderRating: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description State */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatingState"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    rateOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RatingInput"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rating"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    tipAfterDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TipInput"];
+            };
+        };
+        responses: {
+            /** @description Tip */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TipResult"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    tipCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description State */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatingState"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    restaurantReviews: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reviews */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reviews"];
+                };
+            };
+        };
+    };
+    restaurantRatings: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ratings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestaurantRatings"];
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    replyToReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The order id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Answered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rating"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    riderRating: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rating */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderRating"];
+                };
+            };
+        };
+    };
+    adminReviews: {
+        parameters: {
+            query?: {
+                view?: "pending" | "hidden";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reviews */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        reviews: components["schemas"]["Rating"][];
+                    };
+                };
+            };
+        };
+    };
+    moderateReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The order id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    publish: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rating"];
+                };
+            };
+            409: components["responses"]["Error"];
+        };
+    };
+    adminGetRatingRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatingRules"];
+                };
+            };
+        };
+    };
+    adminPutRatingRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RatingRules"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RatingRules"];
                 };
             };
             400: components["responses"]["Error"];

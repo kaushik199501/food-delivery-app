@@ -1901,6 +1901,26 @@ func (q *Queries) SetRestaurantBusy(ctx context.Context, arg SetRestaurantBusyPa
 	return result.RowsAffected(), nil
 }
 
+const setRestaurantRating = `-- name: SetRestaurantRating :execrows
+UPDATE catalog.restaurants SET rating = $1, rating_count = $2, updated_at = now()
+WHERE id = $3
+`
+
+type SetRestaurantRatingParams struct {
+	Rating      float64   `json:"rating"`
+	RatingCount int32     `json:"rating_count"`
+	ID          uuid.UUID `json:"id"`
+}
+
+// From orders' order.rated events (#28): the average of every food rating.
+func (q *Queries) SetRestaurantRating(ctx context.Context, arg SetRestaurantRatingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRestaurantRating, arg.Rating, arg.RatingCount, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setZoneDelay = `-- name: SetZoneDelay :execrows
 UPDATE catalog.zones SET delay_minutes = $1, delay_reason = $2, updated_at = now()
 WHERE id = $3

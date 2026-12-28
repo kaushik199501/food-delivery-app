@@ -367,3 +367,21 @@ func TestComplaintNotifications(t *testing.T) {
 		t.Fatalf("closed push: %+v", f.push.sent)
 	}
 }
+
+// #28: the rider hears about a tip added after delivery, once.
+func TestTipNotification(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if err := f.s.RegisterDevice(ctx, f.rider, Device{Token: "ExponentPushToken[tiptiptiptiptip1]", App: "rider", Locale: "en"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(map[string]any{"order_id": uuid.New(), "code": "K7P-2QX", "rider_id": f.rider, "amount_paise": 3000, "method": "wallet", "at": time.Now()})
+	for range 2 {
+		if err := f.s.HandleMessage(ctx, TopicTip, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.push.count() != 1 || f.push.sent[0].Title != "You got a ₹30 tip" {
+		t.Fatalf("tip push: %+v", f.push.sent)
+	}
+}
