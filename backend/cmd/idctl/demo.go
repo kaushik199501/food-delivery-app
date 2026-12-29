@@ -101,7 +101,7 @@ func demoRiderAccount(ctx context.Context, tx pgx.Tx, q *identitydb.Queries, r d
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO dispatch.riders (rider_id, full_name, vehicle, vehicle_number, kyc_status, kyc_masked, kyc_checks, kyc_at)
-		VALUES ($1, $2, 'scooter', 'WB02DM0101', 'verified', '{"pan": "demo", "bank_account": "demo"}',
+		VALUES ($1, $2, 'scooter', 'WB02DM0101', 'verified', '{"pan": "•••• 234F", "bank_account": "•••• 4321", "ifsc": "SBIN0001234"}',
 		        '{"pan": {"status": "verified", "note": "Demo account", "simulated": true}, "bank": {"status": "verified", "note": "Demo account", "simulated": true}}', now())
 		ON CONFLICT (rider_id) DO NOTHING`, id, r.name)
 	return err

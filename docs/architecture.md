@@ -876,6 +876,10 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   | `customer.purchase` `refunded`, party order | `party_deposit_refund` / `party_balance_refund` | Dr party deposits, Cr gateway or wallet |
   | `customer.purchase` `kept` | `party_deposit_kept` | Dr party deposits, Cr restaurant payable (no commission) |
   | weekly payout paid | `restaurant_payout` (order_id = payout id) | Dr restaurant payable (net), Cr bank (pay), Cr TDS payable, Cr TCS payable |
+  | rider payout, weekly or withdrawn (#52) | `rider_paid` (order_id = payout id) | Dr rider payable, Cr bank, Cr withdrawal fees and GST |
+  | rider takes an advance | `rider_advance` | Dr rider advance, Cr bank |
+  | advance paid back from earnings | `rider_advance_repaid` | Dr rider payable, Cr rider advance |
+  | bank refuses a rider payout | `rider_payout_returned` | the first or second one undone |
 
 - Commission: 20% of items plus 18% GST on it (`ledger.Rules`), or the restaurant's contract rate from sign-up (#25).
   The order event carries the full bill so the ledger never calls orders.
@@ -883,5 +887,15 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   and the service exits; it retries from the same offset after restart.
 - Order GST is one account for now; the food (5%, section 9(5)) and fees (18%) split for GST
   returns is reported from `ledger.restaurant_lines` (#25); payouts are booked when paid. Rider cash deposits and bonuses are booked (#24).
+- **Rider pay (#52, `ledger/rider_pay.go`).** What a rider can take is pay, tips and bonuses less the cash they hold and any
+  advance. `RunRiderPay` works every 5 minutes: from Monday 06:00 India time it pays every rider once for the week, free
+  (`ledger.rider_runs`; one weekly payout per rider and week in `ledger.rider_payouts`), takes advances back from new
+  earnings, and asks again about payouts the bank never answered. In between, `POST /v1/ledger/rider/withdrawals` pays out
+  for a fee (₹5 with GST, ₹100 to ₹5,000 a day, 3 times) and `POST /v1/ledger/rider/advances` lends up to ₹1,000 or 30% of an
+  average week, one at a time, from 28 days after the first earnings, with no fee or interest, and only when there is nothing
+  to withdraw (or it would be a way around the fee) and the rider does not owe us cash. The entry is booked under a
+  lock per rider before the bank is called, the app's request id is the payout id, and the bank is always asked with that
+  id, so nothing is paid twice. A refusal books the money back. Bank details (last four digits, IFSC) come in one batched
+  call from dispatch (`POST /internal/v1/riders/banks`), verified riders only. Rules are the admin setting `rider_pay`.
 - Reads: rider earnings and cash in hand, restaurant payable (owner only), and for admins every
   account, statements, an order's postings and the trial balance (always 0).

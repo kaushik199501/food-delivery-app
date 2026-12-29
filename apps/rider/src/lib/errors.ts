@@ -49,6 +49,16 @@ export function errorKey(body: unknown): MessageKey {
       return "rider.shifts.err.clash";
     case "shift_too_late":
       return "rider.shifts.err.late";
+    case "bank_refused":
+      return "rider.pay.err.refused";
+    case "no_bank":
+      return "rider.pay.not.no_bank";
+    case "day_limit":
+      return "rider.pay.not.day_limit";
+    case "too_much":
+    case "too_little":
+    case "advance_unavailable":
+      return "rider.pay.err.changed";
     case "trip_over":
       return "rider.trip.changed";
     default:

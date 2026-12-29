@@ -435,6 +435,20 @@ const RIDER_LEVELS: Field[] = (["silver", "gold"] as const).flatMap((l) => {
   ] satisfies Field[];
 });
 
+const RIDER_PAY: Field[] = [
+  { key: "weekly_on", label: "Pay riders every Monday", unit: "yesno" },
+  { key: "weekly_min_paise", label: "Smallest weekly payout", unit: "rupees", hint: "Less than this waits for the next week" },
+  { key: "instant_fee_paise", label: "Withdrawal fee", unit: "rupees", hint: "GST included. 0 makes it free" },
+  { key: "instant_min_paise", label: "Smallest withdrawal", unit: "rupees" },
+  { key: "instant_day_paise", label: "Most a rider can withdraw in a day", unit: "rupees" },
+  { key: "instant_day_times", label: "Withdrawals in a day", unit: "count" },
+  { key: "advance_on", label: "Offer advances", unit: "yesno" },
+  { key: "advance_min_paise", label: "Smallest advance", unit: "rupees" },
+  { key: "advance_max_paise", label: "Largest advance", unit: "rupees" },
+  { key: "advance_pct", label: "Advance as a share of a week's earnings", unit: "percent", hint: "Of their average week over the last 4" },
+  { key: "advance_after_days", label: "Days of earning before a first advance", unit: "count" },
+];
+
 function SettingsForm({
   id,
   title,
@@ -447,6 +461,7 @@ function SettingsForm({
     | "safeguards"
     | "rider_rules"
     | "rider_levels"
+    | "rider_pay"
     | "support"
     | "ratings"
     | "restaurant_ops";
@@ -598,6 +613,12 @@ export default function SettingsPage() {
         title="Rider levels"
         intro="What silver and gold riders need and get. Riders move up as soon as they reach the targets and down only on a Monday. Levels never change which orders a rider is offered."
         fields={RIDER_LEVELS}
+      />
+      <SettingsForm
+        id="rider_pay"
+        title="Rider pay, withdrawals and advances"
+        intro="Every Monday from 6 am riders get what we owe them, free. In between they can withdraw for a fee, or take a small advance that their next earnings pay back."
+        fields={RIDER_PAY}
       />
     </>
   );

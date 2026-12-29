@@ -31,6 +31,7 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware(auth.RoleRider))
 		r.Get("/v1/ledger/rider", h.rider)
+		h.riderPayRoutes(r)
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleAdmin, auth.RoleStaffFinance))
@@ -55,6 +56,9 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/ledger/admin/summary", h.summary)
 		r.Get("/v1/ledger/admin/exports/sales.csv", h.exportSales)
 		r.Get("/v1/ledger/admin/exports/payouts.csv", h.exportPayouts)
+		r.Get("/v1/ledger/admin/rider-payouts", h.adminRiderPayouts)
+		r.Get("/v1/ledger/admin/rider-pay", h.getRiderPay)
+		r.Put("/v1/ledger/admin/rider-pay", h.putRiderPay)
 		r.Get("/v1/ledger/admin/finance", h.getFinance)
 		r.Put("/v1/ledger/admin/finance", h.putFinance)
 	})

@@ -97,6 +97,10 @@ rules are in admin **Settings → Dispatch**.
 
 In the admin panel, **Settings → Rider levels**, set silver to a few deliveries. Within ten minutes a rider who has them moves up and gets a notification. The rider app's home shows the level; tap it for the numbers, the targets and how it works.
 
+### Rider pay
+
+In the rider app open **Earnings → Withdraw or take an advance**. A verified rider with at least ₹100 due, after the cash they hold, can withdraw it for ₹5; the money goes through a test bank (an account ending 0000 is refused and the balance stays). For an advance without waiting four weeks, set **Settings → Rider pay → Days of earning before a first advance** to 0 in the admin panel. Finance sees every payout under **Finance → Rider payouts**.
+
 ### Connect a till
 
 1. In the restaurant dashboard, as an owner, open **Till (POS)**, name the till and press **Make a key**. Copy the key.

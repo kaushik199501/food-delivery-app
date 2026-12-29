@@ -521,3 +521,7 @@ UPDATE dispatch.riders SET level = @level, updated_at = now() WHERE rider_id = @
 
 -- name: MarkLevelsReviewed :exec
 UPDATE dispatch.riders SET level_reviewed = @monday WHERE level_reviewed < @monday;
+
+-- name: RiderBanks :many
+-- Where rider pay goes (#52): the masked bank details of verified riders.
+SELECT rider_id, full_name, kyc_masked FROM dispatch.riders WHERE rider_id = ANY(@rider_ids::uuid[]) AND kyc_status = 'verified';

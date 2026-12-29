@@ -72,7 +72,9 @@ func run(log *slog.Logger) error {
 	// Settlements (#25): billing details and contract commission from catalog;
 	// payouts go through the simulated bank until a payout provider is chosen.
 	svc.SetSettlements(&ledger.HTTPRestaurants{BaseURL: config.Env("CATALOG_INTERNAL_URL", "http://localhost:8081"), InternalKey: config.Env("INTERNAL_API_KEY", "")}, nil)
+	svc.SetRiders(&ledger.HTTPRiders{BaseURL: config.Env("DISPATCH_INTERNAL_URL", "http://localhost:8084"), InternalKey: config.Env("INTERNAL_API_KEY", "")}) // #52
 	go svc.RunScheduler(ctx)
+	go svc.RunRiderPay(ctx, 5*time.Minute)
 	go svc.RunAdBilling(ctx, &ledger.HTTPAds{BaseURL: config.Env("CATALOG_INTERNAL_URL", "http://localhost:8081"), InternalKey: config.Env("INTERNAL_API_KEY", "")}) // #46
 	go privacy.RunErasures(ctx, pool, "ledger", 15*time.Second, svc.Erase, log)                                                                                      // wallet balances given up (#31)
 

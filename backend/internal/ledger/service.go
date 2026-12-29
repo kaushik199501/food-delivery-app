@@ -18,6 +18,7 @@
 //	restaurant:{id}:payable liability  owed to the restaurant
 //	rider:{id}:payable      liability  owed to the rider (trip pay and tips)
 //	rider:{id}:cash         asset      COD cash the rider collected for us
+//	rider:{id}:advance      asset      pay lent in advance, taken back from earnings (#52)
 //	platform:bank           asset      our bank account (payouts go out of it)
 //	platform:tds_payable    liability  income tax withheld from restaurant payouts
 //	platform:tcs_payable    liability  GST TCS withheld from restaurant payouts
@@ -110,6 +111,10 @@ type Service struct {
 	payer       Payer
 	finance     *settings.Store[Finance]
 
+	// Rider payouts and advances (#52); see SetRiders.
+	riders   Riders
+	riderPay *settings.Store[RiderPay]
+
 	accounts sync.Map // code -> account id; accounts never change once created
 }
 
@@ -122,7 +127,13 @@ func NewService(pool *pgxpool.Pool, trips Trips, rules Rules, log *slog.Logger) 
 			return q.PutSetting(ctx, ledgerdb.PutSettingParams{Key: key, Value: value, UpdatedBy: by})
 		},
 	}, DefaultFinance, 30*time.Second, log)
-	return &Service{pool: pool, q: q, trips: trips, rules: rules, log: log, finance: fin, payer: SimPayer{}}
+	pay := settings.New("rider_pay", settings.Backend{
+		Get: q.GetSetting,
+		Put: func(ctx context.Context, key string, value []byte, by uuid.NullUUID) error {
+			return q.PutSetting(ctx, ledgerdb.PutSettingParams{Key: key, Value: value, UpdatedBy: by})
+		},
+	}, DefaultRiderPay, 30*time.Second, log)
+	return &Service{pool: pool, q: q, trips: trips, rules: rules, log: log, finance: fin, riderPay: pay, payer: SimPayer{}}
 }
 
 // SetSettlements connects restaurant billing details (catalog) and the bank

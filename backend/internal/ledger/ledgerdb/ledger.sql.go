@@ -13,6 +13,72 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const adminRiderPayouts = `-- name: AdminRiderPayouts :many
+SELECT id, rider_id, kind, amount_paise, fee_paise, pay_paise, status, reference, failure, bank_last4, period_start, created_at, tried_at, paid_at FROM ledger.rider_payouts
+WHERE created_at >= $1 AND created_at < $2 AND ($3::text IS NULL OR status = $3)
+  AND ($4::text IS NULL OR kind = $4)
+ORDER BY created_at DESC LIMIT 500
+`
+
+type AdminRiderPayoutsParams struct {
+	Since  time.Time   `json:"since"`
+	Until  time.Time   `json:"until"`
+	Status pgtype.Text `json:"status"`
+	Kind   pgtype.Text `json:"kind"`
+}
+
+func (q *Queries) AdminRiderPayouts(ctx context.Context, arg AdminRiderPayoutsParams) ([]LedgerRiderPayout, error) {
+	rows, err := q.db.Query(ctx, adminRiderPayouts,
+		arg.Since,
+		arg.Until,
+		arg.Status,
+		arg.Kind,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LedgerRiderPayout{}
+	for rows.Next() {
+		var i LedgerRiderPayout
+		if err := rows.Scan(
+			&i.ID,
+			&i.RiderID,
+			&i.Kind,
+			&i.AmountPaise,
+			&i.FeePaise,
+			&i.PayPaise,
+			&i.Status,
+			&i.Reference,
+			&i.Failure,
+			&i.BankLast4,
+			&i.PeriodStart,
+			&i.CreatedAt,
+			&i.TriedAt,
+			&i.PaidAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const advancesOut = `-- name: AdvancesOut :one
+SELECT coalesce(sum(p.amount_paise), 0)::bigint FROM ledger.postings p JOIN ledger.accounts a ON a.id = p.account_id
+WHERE a.owner_type = 'rider' AND a.name = 'Advance to rider'
+`
+
+func (q *Queries) AdvancesOut(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, advancesOut)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const claimPayouts = `-- name: ClaimPayouts :many
 UPDATE ledger.payouts SET status = 'sending', attempts = attempts + 1
 WHERE id IN (
@@ -64,6 +130,56 @@ func (q *Queries) ClaimPayouts(ctx context.Context, arg ClaimPayoutsParams) ([]L
 			&i.CreatedAt,
 			&i.AdsPaise,
 			&i.AdsGstPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const claimSendingRiderPayouts = `-- name: ClaimSendingRiderPayouts :many
+UPDATE ledger.rider_payouts SET tried_at = $1
+WHERE id IN (
+    SELECT x.id FROM ledger.rider_payouts x WHERE x.status = 'sending' AND x.tried_at < $2
+    ORDER BY x.created_at LIMIT 50 FOR UPDATE SKIP LOCKED
+)
+RETURNING id, rider_id, kind, amount_paise, fee_paise, pay_paise, status, reference, failure, bank_last4, period_start, created_at, tried_at, paid_at
+`
+
+type ClaimSendingRiderPayoutsParams struct {
+	Now    *time.Time `json:"now"`
+	Before *time.Time `json:"before"`
+}
+
+// Payouts whose bank call never answered: try again. The bank knows them by id.
+func (q *Queries) ClaimSendingRiderPayouts(ctx context.Context, arg ClaimSendingRiderPayoutsParams) ([]LedgerRiderPayout, error) {
+	rows, err := q.db.Query(ctx, claimSendingRiderPayouts, arg.Now, arg.Before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LedgerRiderPayout{}
+	for rows.Next() {
+		var i LedgerRiderPayout
+		if err := rows.Scan(
+			&i.ID,
+			&i.RiderID,
+			&i.Kind,
+			&i.AmountPaise,
+			&i.FeePaise,
+			&i.PayPaise,
+			&i.Status,
+			&i.Reference,
+			&i.Failure,
+			&i.BankLast4,
+			&i.PeriodStart,
+			&i.CreatedAt,
+			&i.TriedAt,
+			&i.PaidAt,
 		); err != nil {
 			return nil, err
 		}
@@ -209,6 +325,43 @@ func (q *Queries) GetPayoutRun(ctx context.Context, periodStart pgtype.Date) (Le
 		&i.RunBy,
 		&i.CreatedAt,
 	)
+	return i, err
+}
+
+const getRiderPayout = `-- name: GetRiderPayout :one
+SELECT id, rider_id, kind, amount_paise, fee_paise, pay_paise, status, reference, failure, bank_last4, period_start, created_at, tried_at, paid_at FROM ledger.rider_payouts WHERE id = $1
+`
+
+func (q *Queries) GetRiderPayout(ctx context.Context, id uuid.UUID) (LedgerRiderPayout, error) {
+	row := q.db.QueryRow(ctx, getRiderPayout, id)
+	var i LedgerRiderPayout
+	err := row.Scan(
+		&i.ID,
+		&i.RiderID,
+		&i.Kind,
+		&i.AmountPaise,
+		&i.FeePaise,
+		&i.PayPaise,
+		&i.Status,
+		&i.Reference,
+		&i.Failure,
+		&i.BankLast4,
+		&i.PeriodStart,
+		&i.CreatedAt,
+		&i.TriedAt,
+		&i.PaidAt,
+	)
+	return i, err
+}
+
+const getRiderRun = `-- name: GetRiderRun :one
+SELECT period_start, payouts, created_at FROM ledger.rider_runs WHERE period_start = $1
+`
+
+func (q *Queries) GetRiderRun(ctx context.Context, periodStart pgtype.Date) (LedgerRiderRun, error) {
+	row := q.db.QueryRow(ctx, getRiderRun, periodStart)
+	var i LedgerRiderRun
+	err := row.Scan(&i.PeriodStart, &i.Payouts, &i.CreatedAt)
 	return i, err
 }
 
@@ -363,6 +516,92 @@ func (q *Queries) InsertRestaurantLine(ctx context.Context, arg InsertRestaurant
 		arg.NetPaise,
 	)
 	return err
+}
+
+const insertRiderPayout = `-- name: InsertRiderPayout :one
+INSERT INTO ledger.rider_payouts (id, rider_id, kind, amount_paise, fee_paise, pay_paise, bank_last4, period_start, created_at, tried_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+RETURNING id, rider_id, kind, amount_paise, fee_paise, pay_paise, status, reference, failure, bank_last4, period_start, created_at, tried_at, paid_at
+`
+
+type InsertRiderPayoutParams struct {
+	ID          uuid.UUID   `json:"id"`
+	RiderID     uuid.UUID   `json:"rider_id"`
+	Kind        string      `json:"kind"`
+	AmountPaise int64       `json:"amount_paise"`
+	FeePaise    int64       `json:"fee_paise"`
+	PayPaise    int64       `json:"pay_paise"`
+	BankLast4   string      `json:"bank_last4"`
+	PeriodStart pgtype.Date `json:"period_start"`
+	CreatedAt   time.Time   `json:"created_at"`
+}
+
+func (q *Queries) InsertRiderPayout(ctx context.Context, arg InsertRiderPayoutParams) (LedgerRiderPayout, error) {
+	row := q.db.QueryRow(ctx, insertRiderPayout,
+		arg.ID,
+		arg.RiderID,
+		arg.Kind,
+		arg.AmountPaise,
+		arg.FeePaise,
+		arg.PayPaise,
+		arg.BankLast4,
+		arg.PeriodStart,
+		arg.CreatedAt,
+	)
+	var i LedgerRiderPayout
+	err := row.Scan(
+		&i.ID,
+		&i.RiderID,
+		&i.Kind,
+		&i.AmountPaise,
+		&i.FeePaise,
+		&i.PayPaise,
+		&i.Status,
+		&i.Reference,
+		&i.Failure,
+		&i.BankLast4,
+		&i.PeriodStart,
+		&i.CreatedAt,
+		&i.TriedAt,
+		&i.PaidAt,
+	)
+	return i, err
+}
+
+const insertRiderRun = `-- name: InsertRiderRun :exec
+INSERT INTO ledger.rider_runs (period_start, payouts) VALUES ($1, $2) ON CONFLICT DO NOTHING
+`
+
+type InsertRiderRunParams struct {
+	PeriodStart pgtype.Date `json:"period_start"`
+	Payouts     int32       `json:"payouts"`
+}
+
+func (q *Queries) InsertRiderRun(ctx context.Context, arg InsertRiderRunParams) error {
+	_, err := q.db.Exec(ctx, insertRiderRun, arg.PeriodStart, arg.Payouts)
+	return err
+}
+
+const instantToday = `-- name: InstantToday :one
+SELECT count(*)::int AS times, coalesce(sum(amount_paise), 0)::bigint AS amount_paise
+FROM ledger.rider_payouts WHERE rider_id = $1 AND kind = 'instant' AND status <> 'failed' AND created_at >= $2
+`
+
+type InstantTodayParams struct {
+	RiderID uuid.UUID `json:"rider_id"`
+	Since   time.Time `json:"since"`
+}
+
+type InstantTodayRow struct {
+	Times       int32 `json:"times"`
+	AmountPaise int64 `json:"amount_paise"`
+}
+
+func (q *Queries) InstantToday(ctx context.Context, arg InstantTodayParams) (InstantTodayRow, error) {
+	row := q.db.QueryRow(ctx, instantToday, arg.RiderID, arg.Since)
+	var i InstantTodayRow
+	err := row.Scan(&i.Times, &i.AmountPaise)
+	return i, err
 }
 
 const linesBetween = `-- name: LinesBetween :many
@@ -699,6 +938,57 @@ func (q *Queries) ListRejectedEvents(ctx context.Context) ([]LedgerRejectedEvent
 	return items, nil
 }
 
+const listRiderPayouts = `-- name: ListRiderPayouts :many
+SELECT id, rider_id, kind, amount_paise, fee_paise, pay_paise, status, reference, failure, bank_last4, period_start, created_at, tried_at, paid_at FROM ledger.rider_payouts WHERE rider_id = $1 ORDER BY created_at DESC LIMIT 30
+`
+
+func (q *Queries) ListRiderPayouts(ctx context.Context, riderID uuid.UUID) ([]LedgerRiderPayout, error) {
+	rows, err := q.db.Query(ctx, listRiderPayouts, riderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LedgerRiderPayout{}
+	for rows.Next() {
+		var i LedgerRiderPayout
+		if err := rows.Scan(
+			&i.ID,
+			&i.RiderID,
+			&i.Kind,
+			&i.AmountPaise,
+			&i.FeePaise,
+			&i.PayPaise,
+			&i.Status,
+			&i.Reference,
+			&i.Failure,
+			&i.BankLast4,
+			&i.PeriodStart,
+			&i.CreatedAt,
+			&i.TriedAt,
+			&i.PaidAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockRiderPay = `-- name: LockRiderPay :exec
+
+SELECT pg_advisory_xact_lock(hashtextextended(CAST($1::uuid AS text), 52))
+`
+
+// ---------- Rider pay (#52) ----------
+// One payout at a time per rider, until the transaction ends.
+func (q *Queries) LockRiderPay(ctx context.Context, riderID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockRiderPay, riderID)
+	return err
+}
+
 const markPayoutFailed = `-- name: MarkPayoutFailed :exec
 UPDATE ledger.payouts SET status = 'failed', failure = $1 WHERE id = $2 AND status = 'sending'
 `
@@ -755,6 +1045,41 @@ func (q *Queries) MarkPayoutPaid(ctx context.Context, arg MarkPayoutPaidParams) 
 		&i.AdsGstPaise,
 	)
 	return i, err
+}
+
+const markRiderPayoutFailed = `-- name: MarkRiderPayoutFailed :execrows
+UPDATE ledger.rider_payouts SET status = 'failed', failure = $1 WHERE id = $2 AND status = 'sending'
+`
+
+type MarkRiderPayoutFailedParams struct {
+	Failure string    `json:"failure"`
+	ID      uuid.UUID `json:"id"`
+}
+
+func (q *Queries) MarkRiderPayoutFailed(ctx context.Context, arg MarkRiderPayoutFailedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markRiderPayoutFailed, arg.Failure, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const markRiderPayoutPaid = `-- name: MarkRiderPayoutPaid :execrows
+UPDATE ledger.rider_payouts SET status = 'paid', reference = $1, paid_at = $2 WHERE id = $3 AND status = 'sending'
+`
+
+type MarkRiderPayoutPaidParams struct {
+	Reference string     `json:"reference"`
+	PaidAt    *time.Time `json:"paid_at"`
+	ID        uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) MarkRiderPayoutPaid(ctx context.Context, arg MarkRiderPayoutPaidParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markRiderPayoutPaid, arg.Reference, arg.PaidAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const nextInvoiceNumber = `-- name: NextInvoiceNumber :one
@@ -987,6 +1312,126 @@ type PutSettingParams struct {
 func (q *Queries) PutSetting(ctx context.Context, arg PutSettingParams) error {
 	_, err := q.db.Exec(ctx, putSetting, arg.Key, arg.Value, arg.UpdatedBy)
 	return err
+}
+
+const riderEarned = `-- name: RiderEarned :one
+SELECT coalesce(-sum(p.amount_paise) FILTER (WHERE p.created_at >= $1), 0)::bigint AS earned_paise,
+       coalesce(min(p.created_at), now())::timestamptz AS first_at
+FROM ledger.postings p
+JOIN ledger.accounts a ON a.id = p.account_id
+JOIN ledger.entries e ON e.id = p.entry_id
+WHERE a.code = $2 AND p.amount_paise < 0 AND e.kind <> 'rider_payout_returned'
+`
+
+type RiderEarnedParams struct {
+	Since       time.Time `json:"since"`
+	PayableCode string    `json:"payable_code"`
+}
+
+type RiderEarnedRow struct {
+	EarnedPaise int64     `json:"earned_paise"`
+	FirstAt     time.Time `json:"first_at"`
+}
+
+// Pay, tips and bonuses since a time, and when the first ever came in.
+func (q *Queries) RiderEarned(ctx context.Context, arg RiderEarnedParams) (RiderEarnedRow, error) {
+	row := q.db.QueryRow(ctx, riderEarned, arg.Since, arg.PayableCode)
+	var i RiderEarnedRow
+	err := row.Scan(&i.EarnedPaise, &i.FirstAt)
+	return i, err
+}
+
+const riderPaySummary = `-- name: RiderPaySummary :one
+SELECT coalesce(sum(pay_paise) FILTER (WHERE status = 'paid'), 0)::bigint AS paid_paise,
+       coalesce(sum(fee_paise) FILTER (WHERE status = 'paid'), 0)::bigint AS fee_paise,
+       count(*) FILTER (WHERE status = 'sending')::int AS sending
+FROM ledger.rider_payouts WHERE created_at >= $1 AND created_at < $2
+`
+
+type RiderPaySummaryParams struct {
+	Since time.Time `json:"since"`
+	Until time.Time `json:"until"`
+}
+
+type RiderPaySummaryRow struct {
+	PaidPaise int64 `json:"paid_paise"`
+	FeePaise  int64 `json:"fee_paise"`
+	Sending   int32 `json:"sending"`
+}
+
+func (q *Queries) RiderPaySummary(ctx context.Context, arg RiderPaySummaryParams) (RiderPaySummaryRow, error) {
+	row := q.db.QueryRow(ctx, riderPaySummary, arg.Since, arg.Until)
+	var i RiderPaySummaryRow
+	err := row.Scan(&i.PaidPaise, &i.FeePaise, &i.Sending)
+	return i, err
+}
+
+const ridersToPay = `-- name: RidersToPay :many
+SELECT a.owner_id, (-sum(p.amount_paise))::bigint AS net_paise
+FROM ledger.accounts a JOIN ledger.postings p ON p.account_id = a.id
+WHERE a.owner_type = 'rider'
+  AND NOT EXISTS (SELECT 1 FROM ledger.rider_payouts x WHERE x.rider_id = a.owner_id AND x.kind = 'weekly' AND x.period_start = $1)
+GROUP BY a.owner_id
+HAVING -sum(p.amount_paise) >= $2::bigint
+`
+
+type RidersToPayParams struct {
+	PeriodStart pgtype.Date `json:"period_start"`
+	MinPaise    int64       `json:"min_paise"`
+}
+
+type RidersToPayRow struct {
+	OwnerID  uuid.NullUUID `json:"owner_id"`
+	NetPaise int64         `json:"net_paise"`
+}
+
+// Riders we owe at least this much, after the cash they hold and any advance,
+// who have not had this week's payout. Every rider account counts: what we owe
+// is negative (credit), cash and advances are positive.
+func (q *Queries) RidersToPay(ctx context.Context, arg RidersToPayParams) ([]RidersToPayRow, error) {
+	rows, err := q.db.Query(ctx, ridersToPay, arg.PeriodStart, arg.MinPaise)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RidersToPayRow{}
+	for rows.Next() {
+		var i RidersToPayRow
+		if err := rows.Scan(&i.OwnerID, &i.NetPaise); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ridersWithAdvance = `-- name: RidersWithAdvance :many
+SELECT a.owner_id FROM ledger.accounts a JOIN ledger.postings p ON p.account_id = a.id
+WHERE a.owner_type = 'rider' AND a.name = 'Advance to rider'
+GROUP BY a.owner_id HAVING sum(p.amount_paise) > 0
+`
+
+func (q *Queries) RidersWithAdvance(ctx context.Context) ([]uuid.NullUUID, error) {
+	rows, err := q.db.Query(ctx, ridersWithAdvance)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.NullUUID{}
+	for rows.Next() {
+		var owner_id uuid.NullUUID
+		if err := rows.Scan(&owner_id); err != nil {
+			return nil, err
+		}
+		items = append(items, owner_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setPayoutRunCount = `-- name: SetPayoutRunCount :exec

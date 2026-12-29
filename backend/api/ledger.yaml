@@ -16,6 +16,32 @@ paths:
       summary: What the rider has earned and the COD cash they hold (rider)
       responses:
         "200": { description: Summary, content: { application/json: { schema: { $ref: "#/components/schemas/RiderSummary" } } } }
+  /v1/ledger/rider/money:
+    get:
+      operationId: getRiderPay
+      summary: What the rider can withdraw or take in advance now, and the last payouts (rider)
+      responses:
+        "200": { description: Money, content: { application/json: { schema: { $ref: "#/components/schemas/RiderPay" } } } }
+  /v1/ledger/rider/withdrawals:
+    post:
+      operationId: withdrawRiderPay
+      summary: Send earnings to the rider's bank now, for a fee; repeat with the same id is safe (rider)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RiderTake" } } } }
+      responses:
+        "200": { description: "Paid, or sending while the bank has not answered", content: { application/json: { schema: { $ref: "#/components/schemas/RiderPayout" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { description: "too_much, day_limit or no_bank", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } } }
+        "502": { description: "bank_refused; the balance is unchanged", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } } }
+  /v1/ledger/rider/advances:
+    post:
+      operationId: takeRiderAdvance
+      summary: Lend the rider a small amount, free, paid back from the next earnings (rider)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RiderTake" } } } }
+      responses:
+        "200": { description: "Paid, or sending while the bank has not answered", content: { application/json: { schema: { $ref: "#/components/schemas/RiderPayout" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { description: "too_much, advance_unavailable or no_bank", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } } }
+        "502": { description: "bank_refused; nothing is owed", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorBody" } } } }
   /v1/ledger/restaurants/{restaurantID}:
     get:
       operationId: getRestaurantMoney
@@ -208,6 +234,30 @@ paths:
       responses:
         "200": { description: CSV, content: { text/csv: { schema: { type: string } } } }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/ledger/admin/rider-payouts:
+    get:
+      operationId: listRiderPayouts
+      summary: A week's rider payouts with totals (admin)
+      parameters:
+        - { name: week, in: query, description: "Any day of the week; default this week", schema: { type: string, format: date } }
+        - { name: status, in: query, schema: { type: string, enum: [sending, paid, failed] } }
+        - { name: kind, in: query, schema: { type: string, enum: [weekly, instant, advance] } }
+      responses:
+        "200": { description: Payouts, content: { application/json: { schema: { $ref: "#/components/schemas/AdminRiderPayouts" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/ledger/admin/rider-pay:
+    get:
+      operationId: getRiderPayRules
+      summary: Weekly pay, withdrawal and advance rules (admin)
+      responses:
+        "200": { description: Rules, content: { application/json: { schema: { $ref: "#/components/schemas/RiderPayRules" } } } }
+    put:
+      operationId: putRiderPayRules
+      summary: Change the rules; fields left out keep their values (admin)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/RiderPayRules" } } } }
+        "400": { $ref: "#/components/responses/Error" }
   /v1/ledger/admin/finance:
     get:
       operationId: getFinanceSettings
@@ -245,11 +295,76 @@ components:
           properties: { code: { type: string }, message: { type: string } }
     RiderSummary:
       type: object
-      required: [earned_paise, cash_in_hand_paise, net_paise]
+      required: [earned_paise, cash_in_hand_paise, advance_paise, net_paise]
       properties:
+        advance_paise: { type: integer, format: int64, description: "Pay taken in advance and not paid back yet" }
         earned_paise: { type: integer, format: int64, description: "Trip pay and tips not yet paid out" }
         cash_in_hand_paise: { type: integer, format: int64, description: "COD cash collected that belongs to the platform" }
         net_paise: { type: integer, format: int64, description: "Positive: we pay the rider. Negative: the rider deposits cash." }
+    RiderTake:
+      type: object
+      required: [id, amount_paise]
+      properties:
+        id: { type: string, format: uuid, description: "Made by the app for this request" }
+        amount_paise: { type: integer, format: int64, description: "Before the fee" }
+    RiderPayout:
+      type: object
+      required: [id, rider_id, kind, amount_paise, fee_paise, pay_paise, status, bank_last4, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        rider_id: { type: string, format: uuid }
+        rider_name: { type: string, description: "In the admin list only" }
+        kind: { type: string, enum: [weekly, instant, advance] }
+        amount_paise: { type: integer, format: int64 }
+        fee_paise: { type: integer, format: int64, description: "Includes GST" }
+        pay_paise: { type: integer, format: int64, description: "What reaches the bank" }
+        status: { type: string, enum: [sending, paid, failed] }
+        reference: { type: string, description: "The bank's reference (UTR)" }
+        failure: { type: string }
+        bank_last4: { type: string }
+        created_at: { type: string, format: date-time }
+        paid_at: { type: string, format: date-time }
+    RiderPay:
+      allOf:
+        - $ref: "#/components/schemas/RiderSummary"
+        - type: object
+          required: [fee_paise, min_paise, max_paise, bank_last4, next_weekly_on, advance_min_paise, advance_max_paise, payouts]
+          properties:
+            fee_paise: { type: integer, format: int64 }
+            min_paise: { type: integer, format: int64 }
+            max_paise: { type: integer, format: int64, description: "Most that can be withdrawn now" }
+            why_not: { type: string, enum: [too_little, day_limit, no_bank] }
+            bank_last4: { type: string, description: "Empty until the documents are verified" }
+            next_weekly_on: { type: string, description: "The next free payout, YYYY-MM-DD; empty when off" }
+            advance_min_paise: { type: integer, format: int64 }
+            advance_max_paise: { type: integer, format: int64, description: "Most that can be taken in advance now" }
+            advance_why_not: { type: string, enum: ["off", no_bank, open, withdraw_first, cash_first, too_new, too_little] }
+            advance_from: { type: string, description: "With too_new, the first day, YYYY-MM-DD" }
+            payouts: { type: array, items: { $ref: "#/components/schemas/RiderPayout" } }
+    AdminRiderPayouts:
+      type: object
+      required: [payouts, paid_paise, fee_paise, sending, advances_paise]
+      properties:
+        payouts: { type: array, items: { $ref: "#/components/schemas/RiderPayout" } }
+        paid_paise: { type: integer, format: int64, description: "The week, whatever the filter" }
+        fee_paise: { type: integer, format: int64 }
+        sending: { type: integer }
+        advances_paise: { type: integer, format: int64, description: "Lent and not paid back yet, all riders" }
+    RiderPayRules:
+      type: object
+      required: [weekly_on, weekly_min_paise, instant_fee_paise, instant_min_paise, instant_day_paise, instant_day_times, advance_on, advance_min_paise, advance_max_paise, advance_pct, advance_after_days]
+      properties:
+        weekly_on: { type: boolean }
+        weekly_min_paise: { type: integer, format: int64 }
+        instant_fee_paise: { type: integer, format: int64 }
+        instant_min_paise: { type: integer, format: int64 }
+        instant_day_paise: { type: integer, format: int64, description: "Most in a day" }
+        instant_day_times: { type: integer }
+        advance_on: { type: boolean }
+        advance_min_paise: { type: integer, format: int64 }
+        advance_max_paise: { type: integer, format: int64 }
+        advance_pct: { type: integer, format: int64, description: "Share of an average week's earnings" }
+        advance_after_days: { type: integer, description: "Days since the first earnings" }
     RestaurantSummary:
       type: object
       required: [payable_paise]

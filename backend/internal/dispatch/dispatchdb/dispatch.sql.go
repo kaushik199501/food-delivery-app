@@ -2260,6 +2260,37 @@ func (q *Queries) ResolveSOS(ctx context.Context, arg ResolveSOSParams) (Dispatc
 	return i, err
 }
 
+const riderBanks = `-- name: RiderBanks :many
+SELECT rider_id, full_name, kyc_masked FROM dispatch.riders WHERE rider_id = ANY($1::uuid[]) AND kyc_status = 'verified'
+`
+
+type RiderBanksRow struct {
+	RiderID   uuid.UUID `json:"rider_id"`
+	FullName  string    `json:"full_name"`
+	KycMasked []byte    `json:"kyc_masked"`
+}
+
+// Where rider pay goes (#52): the masked bank details of verified riders.
+func (q *Queries) RiderBanks(ctx context.Context, riderIds []uuid.UUID) ([]RiderBanksRow, error) {
+	rows, err := q.db.Query(ctx, riderBanks, riderIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RiderBanksRow{}
+	for rows.Next() {
+		var i RiderBanksRow
+		if err := rows.Scan(&i.RiderID, &i.FullName, &i.KycMasked); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const riderEarnings = `-- name: RiderEarnings :one
 SELECT count(*)::int AS trips, coalesce(sum(payout_paise), 0)::bigint AS payout_paise,
        coalesce(sum(tip_paise) FILTER (WHERE status = 'delivered'), 0)::bigint AS tip_paise

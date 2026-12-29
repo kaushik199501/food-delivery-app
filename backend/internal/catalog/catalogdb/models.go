@@ -585,6 +585,29 @@ type LedgerRestaurantLine struct {
 	PayoutID           pgtype.UUID        `json:"payout_id"`
 }
 
+type LedgerRiderPayout struct {
+	ID          uuid.UUID          `json:"id"`
+	RiderID     uuid.UUID          `json:"rider_id"`
+	Kind        string             `json:"kind"`
+	AmountPaise int64              `json:"amount_paise"`
+	FeePaise    int64              `json:"fee_paise"`
+	PayPaise    int64              `json:"pay_paise"`
+	Status      string             `json:"status"`
+	Reference   string             `json:"reference"`
+	Failure     string             `json:"failure"`
+	BankLast4   string             `json:"bank_last4"`
+	PeriodStart pgtype.Date        `json:"period_start"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	TriedAt     pgtype.Timestamptz `json:"tried_at"`
+	PaidAt      pgtype.Timestamptz `json:"paid_at"`
+}
+
+type LedgerRiderRun struct {
+	PeriodStart pgtype.Date        `json:"period_start"`
+	Payouts     int32              `json:"payouts"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type LedgerSetting struct {
 	Key       string             `json:"key"`
 	Value     []byte             `json:"value"`

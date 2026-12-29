@@ -92,6 +92,7 @@ func (h *Handler) Routes(r chi.Router) {
 // InternalRoutes mounts service-to-service endpoints (guarded by the caller).
 func (h *Handler) InternalRoutes(r chi.Router) {
 	r.Get("/internal/v1/trips/{orderID}", h.trip)
+	r.Post("/internal/v1/riders/banks", h.riderBanks) // #52
 }
 
 func (h *Handler) trip(w http.ResponseWriter, r *http.Request) {

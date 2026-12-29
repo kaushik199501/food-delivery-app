@@ -315,6 +315,33 @@ func (s *Service) readyToWork(ctx context.Context, riderID uuid.UUID) error {
 	return nil
 }
 
+// RiderBank is where a rider's pay goes.
+type RiderBank struct {
+	RiderID    uuid.UUID `json:"rider_id"`
+	BankHolder string    `json:"bank_holder_name"`
+	BankLast4  string    `json:"bank_account_last4"`
+	BankIFSC   string    `json:"bank_ifsc"`
+}
+
+// RiderBanks answers for verified riders; others are left out.
+func (s *Service) RiderBanks(ctx context.Context, ids []uuid.UUID) ([]RiderBank, error) {
+	rows, err := s.q.RiderBanks(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RiderBank, len(rows))
+	for i, r := range rows {
+		var m map[string]string
+		_ = json.Unmarshal(r.KycMasked, &m)
+		digits := m["bank_account"]
+		if len(digits) > 4 {
+			digits = digits[len(digits)-4:]
+		}
+		out[i] = RiderBank{RiderID: r.RiderID, BankHolder: r.FullName, BankLast4: digits, BankIFSC: m["ifsc"]}
+	}
+	return out, nil
+}
+
 // ---------- After a delivery: cash and incentives ----------
 
 // afterDelivery runs in finish's transaction: adds cash collected to what

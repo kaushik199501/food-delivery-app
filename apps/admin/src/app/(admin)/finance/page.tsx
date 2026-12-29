@@ -4,11 +4,12 @@ import type { FinanceSettings, Payout } from "@fd/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
+import { RiderPayouts } from "@/components/RiderPayouts";
 import { Empty, ErrorNote, Pill, rupees } from "@/components/ui";
 import { bpsToPercent, istDate, lastWeek, percentToBps, utrProblem, week, weekLabel, weekOver } from "@/lib/finance";
 import { useSession } from "@/lib/session";
 
-type Tab = "payouts" | "tax" | "settings";
+type Tab = "payouts" | "riders" | "tax" | "settings";
 
 const STATUS_LABEL: Record<Payout["status"], string> = { ready: "ready to send", sending: "sending", paid: "paid", failed: "failed" };
 
@@ -37,6 +38,7 @@ export default function FinancePage() {
         {(
           [
             ["payouts", "Restaurant payouts"],
+            ["riders", "Rider payouts"],
             ["tax", "GST, TDS and exports"],
             ["settings", "Company and tax settings"],
           ] as const
@@ -46,7 +48,7 @@ export default function FinancePage() {
           </button>
         ))}
       </div>
-      {tab === "payouts" ? <PayoutsTab /> : tab === "tax" ? <TaxTab /> : <FinanceSettingsForm />}
+      {tab === "payouts" ? <PayoutsTab /> : tab === "riders" ? <RiderPayouts /> : tab === "tax" ? <TaxTab /> : <FinanceSettingsForm />}
     </main>
   );
 }
