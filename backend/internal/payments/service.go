@@ -63,7 +63,7 @@ type Service struct {
 	// Where a payment page may send people back to: app link schemes
 	// (fdcustomer) and website origins (https://www.example.in).
 	returnTo map[string]bool
-	kick          chan struct{}
+	kick     chan struct{}
 }
 
 // NewService wires payments. returnTo lists app link schemes and website

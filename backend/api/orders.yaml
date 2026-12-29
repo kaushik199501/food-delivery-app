@@ -1121,7 +1121,7 @@ components:
       properties:
         id: { type: integer }
         amount_paise: { type: integer, description: "+ in, - out" }
-        kind: { type: string, enum: [refund, order_payment, adjustment] }
+        kind: { type: string, enum: [refund, support_refund, order_payment, tip, adjustment, forfeit] }
         order_id: { type: string, format: uuid }
         note: { type: string }
         balance_after_paise: { type: integer }

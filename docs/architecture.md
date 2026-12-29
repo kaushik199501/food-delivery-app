@@ -37,6 +37,7 @@ PostGIS 16, Redis 7, Kafka 3.9 (single-node KRaft).
 |-----|-------|--------|
 | `customer` | Expo SDK 58, expo-router, React Query, zustand, socket.io-client | login, ordering and live tracking done (#12) |
 | `rider` | Expo SDK 58, expo-location + expo-task-manager, socket.io-client | done (#11) |
+| `web` | Next.js 16 (public pages rendered on the server), React Query, zustand, socket.io-client, leaflet | customer website (#33) |
 | `restaurant` | Next.js 16 (client pages), React Query, socket.io-client | done (#9) |
 | `admin` | Next.js 16 + Refine (headless) | done (#13) |
 
@@ -44,12 +45,28 @@ Apps import `@fd/api-client` (typed from `backend/api/*.yaml`) and `@fd/i18n`. S
 data goes through React Query (cache + optimistic updates); small client state
 (session, cart) in zustand. Tokens are kept in SecureStore on mobile.
 
-Web apps (restaurant dashboard, admin) log in through `@fd/web-auth`: a tiny route
+Web apps (customer website, restaurant dashboard, admin) log in through `@fd/web-auth`: a tiny route
 in the Next.js server (`/api/session/*`) talks to identity, keeps the refresh token in
 an httpOnly, SameSite=Strict cookie scoped to `/api/session`, and hands the page only
 the 15-minute access token (kept in memory). The page calls the Go APIs directly with
 that bearer token, so the services allow the web origins listed in `CORS_ORIGINS`
 (exact matches, no credentials). Fonts are self-hosted with `@fontsource`.
+
+### Customer website (#33)
+
+- `apps/web` has the whole customer journey in a browser: home, search, restaurant page, cart and
+  checkout, live tracking, chat, help, ratings, tips, wallet, addresses and privacy. Rules shared
+  with the mobile app (cart lines, order steps, help choices) live in `@fd/customer-core`.
+- Home, search, restaurant and review pages are rendered on the server, so they load fast and search
+  engines can read them (`sitemap.xml`, `robots.txt`, share cards and schema.org data). Personal
+  pages are rendered in the browser and marked `noindex`.
+- The delivery spot and language are plain cookies (`fd_spot`, `fd_locale`) so the server can render
+  the right page first time. The cart is in localStorage and works before login.
+- Two open tabs share one rotating refresh token. `@fd/web-auth` refreshes under a Web Lock, so the
+  tabs take turns and neither is logged out.
+- Online payment leaves the site and comes back. Orders only returns to origins listed in
+  `PAYMENTS_RETURN_ORIGINS`, so a forged return address can't send a customer elsewhere.
+- `GET /v1/offers` is public: the restaurant page shows offers before login.
 
 ### Saved addresses (#16)
 
@@ -495,7 +512,7 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`
   profile (`make demo`). One backend image (`docker/backend.Dockerfile`) holds every Go binary;
-  compose picks one per service. The two Next.js apps build as standalone servers
+  compose picks one per service. The three Next.js apps build as standalone servers
   (`docker/web.Dockerfile`, `NEXT_OUTPUT=standalone`); their browser URLs are baked in at build.
 - Compose services read secrets from `.env` and override host names (`postgres`, `kafka:19092`).
   Kafka advertises `localhost:9092` to your machine and `kafka:19092` inside compose.

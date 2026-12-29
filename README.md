@@ -1,6 +1,6 @@
 # Food delivery app
 
-Food (then groceries) delivery for Kolkata: customer app, restaurant dashboard,
+Food (then groceries) delivery for Kolkata: customer app and website, restaurant dashboard,
 rider app, admin, and Go microservices behind them.
 
 See [docs/architecture.md](docs/architecture.md) for how the pieces fit.
@@ -23,17 +23,18 @@ backend/            Go services (one module, one binary per service)
   api/              OpenAPI specs (a Go test keeps them in step with the routes)
   internal/         service code and shared platform packages
 apps/customer/      customer app (Expo, Android first): see its README
+apps/web/           customer website (Next.js, :3002): see its README
 apps/restaurant/    restaurant dashboard (Next.js, :3000): see its README
 apps/rider/         delivery partner app (Expo, Android first): see its README
 apps/admin/         admin panel (Next.js + Refine, :3001): see its README
-packages/           shared TypeScript: api-client, i18n, web-auth, config
+packages/           shared TypeScript: api-client, i18n, customer-core, web-auth, config
 docker-compose.yml  Postgres/PostGIS, Redis, Kafka for local dev
 ```
 
 ## See it working
 
 `cp .env.example .env && make keys && make demo` starts the whole app in Docker (all services, the
-restaurant dashboard and admin panel, seed data and demo logins). `make e2e` then runs a full order
+customer website, restaurant dashboard and admin panel, seed data and demo logins). `make e2e` then runs a full order
 end to end. Logins, phone setup and a 10-minute demo script are in [docs/demo.md](docs/demo.md).
 
 ## Run it locally
@@ -58,7 +59,7 @@ make run-notify     # :8087, pushes and texts are only logged unless NOTIFY_PUSH
 ```
 
 The web apps call the Go services straight from the browser, so each service only answers origins listed in
-`CORS_ORIGINS` (comma separated; the example `.env` has the restaurant dashboard on :3000 and admin on :3001).
+`CORS_ORIGINS` (comma separated; the example `.env` has the restaurant dashboard on :3000, admin on :3001 and the customer website on :3002).
 
 Try it:
 

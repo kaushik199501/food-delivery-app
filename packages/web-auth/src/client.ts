@@ -51,7 +51,11 @@ export function createWebSession(basePath = "/api/session", doFetch: typeof fetc
   async function refresh(): Promise<Tokens | null> {
     inflight ??= (async () => {
       try {
-        const res = await post("refresh");
+        // Refresh tokens work once. Two tabs refreshing at the same moment would
+        // send the same one and be logged out, so tabs take turns.
+        const send = () => post("refresh");
+        const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+        const res = await (locks ? locks.request(`fd-refresh:${basePath}`, send) : send());
         if (!res.ok) {
           set(null);
           return null;

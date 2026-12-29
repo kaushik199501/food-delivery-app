@@ -11,13 +11,14 @@ You need Docker, Go 1.26, Node 22 and pnpm 9.
 ```sh
 cp .env.example .env
 make keys        # once: dev signing and encryption keys, appended to .env
-make demo        # builds and starts every service, both web apps, seed data and demo logins
+make demo        # builds and starts every service, the three web apps, seed data and demo logins
 ```
 
 When it finishes:
 
 | What | Where |
 |---|---|
+| Customer website | http://localhost:3002 |
 | Restaurant dashboard | http://localhost:3000 |
 | Admin panel | http://localhost:3001 |
 | Backend services | http://localhost:8081 to 8087 |
@@ -34,7 +35,7 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
 | Admin panel | `admin@demo.test` | `Demo-Admin-2027` |
 | Restaurant dashboard (Thakurbari Kitchen, Park Street) | `owner@demo.test` | `Demo-Kitchen-2027` |
 | Rider app | `9830000101` (Ravi) or `9830000102` (Sumit) | code from `make otp` |
-| Customer app | any mobile number; first login asks for name and date of birth | code from `make otp` |
+| Customer app or website | any mobile number; first login asks for name and date of birth | code from `make otp` |
 
 - Staff logins ask for two-factor on first use: scan the QR code with Google Authenticator or
   any authenticator app, then type its 6-digit code. Next time only the 6-digit code is asked.
@@ -50,6 +51,14 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
    digits end in `0000` fails on purpose, so you can see that message.
 3. In the admin panel open **Sign-ups**, open it, look at the documents and **Approve**. The
    partner's screen then offers **Open my dashboard**.
+
+### Order on the website (no phone needed)
+
+1. Open http://localhost:3002, pick an area such as Park Street, and open **Thakurbari Kitchen**.
+2. Add dishes, open the cart, and log in with any mobile number (`make otp` shows the code).
+3. Save an address, apply `THAKUR20`, choose **Pay online** and press **Pay** on the test payment page,
+   or choose cash.
+4. Accept the order on the restaurant dashboard. The order page changes on its own.
 
 ## 3. Put the apps on Android phones
 
@@ -208,7 +217,7 @@ the rider app on another. Admin on a second browser tab.
 
 ## When something goes wrong
 
-- `make demo` says a port is in use: something else is on 3000, 3001, 5432, 6379, 9092 or 8081-8087.
+- `make demo` says a port is in use: something else is on 3000 to 3002, 5432, 6379, 9092 or 8081-8087.
   Stop it (or `make demo-down` an earlier run) and try again.
 - No offer reaches the rider: the rider must be **online** and within the delivery radius of the
   restaurant. Check the rider's location.

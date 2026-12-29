@@ -1372,7 +1372,7 @@ export interface components {
             /** @description + in, - out */
             amount_paise: number;
             /** @enum {string} */
-            kind: "refund" | "order_payment" | "adjustment";
+            kind: "refund" | "support_refund" | "order_payment" | "tip" | "adjustment" | "forfeit";
             /** Format: uuid */
             order_id?: string;
             note: string;
