@@ -80,6 +80,13 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
 2. **Account, Gift cards**: buy one with a test payment and press **Send**. Open the link in the other window and add it to the wallet.
 3. In the admin panel, **Invites** changes the rewards and **Gift cards** shows what unused cards still owe.
 
+### Restaurant team
+
+1. In the restaurant dashboard open **Team**, type an email, pick **Kitchen** and press **Make invite link**.
+2. Open the link in a private window, fill in the form and log in: only **Orders** and **Menu** show.
+3. Back in **Team**, change that person to **Manager**. Their next page load (within 15 minutes) shows hours, reviews and sales too.
+4. **Add another outlet** starts a second application. Once it's approved the top bar switches between outlets and **Sales** can show them all.
+
 ### Party orders
 
 1. In the restaurant dashboard open **Party orders**, tick **Take party orders** and save.

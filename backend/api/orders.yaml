@@ -1153,7 +1153,7 @@ paths:
   /v1/restaurants/{restaurantID}/sales:
     get:
       operationId: restaurantSales
-      summary: Sales dashboard for the last few Kolkata days (restaurant owner)
+      summary: Sales dashboard for the last few Kolkata days (owner or manager)
       parameters:
         - { name: restaurantID, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 90, default: 7 } }
@@ -1161,6 +1161,15 @@ paths:
         "200": { description: Sales, content: { application/json: { schema: { $ref: "#/components/schemas/Sales" } } } }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/sales:
+    get:
+      operationId: combinedSales
+      summary: Sales added up over every outlet the caller owns or manages
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 90, default: 7 } }
+      responses:
+        "200": { description: Sales, content: { application/json: { schema: { $ref: "#/components/schemas/CombinedSales" } } } }
+        "400": { $ref: "#/components/responses/Error" }
   /v1/admin/restaurant-alerts:
     get:
       operationId: adminRestaurantAlerts
@@ -1724,6 +1733,27 @@ components:
         prep_minutes: { type: number }
         rating: { type: number }
         rating_count: { type: integer }
+    CombinedSales:
+      type: object
+      required: [from, to, days, outlets, orders, sales_paise, avg_order_paise]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        days: { type: array, items: { $ref: "#/components/schemas/SalesDay" } }
+        outlets: { type: array, description: Best seller first, items: { $ref: "#/components/schemas/OutletSales" } }
+        orders: { type: integer, description: Delivered orders }
+        sales_paise: { type: integer }
+        avg_order_paise: { type: integer }
+    OutletSales:
+      type: object
+      required: [restaurant_id, orders, sales_paise, rejected, cancelled, missed]
+      properties:
+        restaurant_id: { type: string, format: uuid }
+        orders: { type: integer }
+        sales_paise: { type: integer }
+        rejected: { type: integer }
+        cancelled: { type: integer }
+        missed: { type: integer }
     RefundUse:
       type: object
       required: [count, paise, limit_count, limit_paise, over]

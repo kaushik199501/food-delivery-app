@@ -163,3 +163,57 @@ DELETE FROM identity.refresh_tokens WHERE user_id = @user_id;
 
 -- name: UserProfile :one
 SELECT id, phone, email, full_name, date_of_birth, status, created_at FROM identity.users WHERE id = @id;
+
+-- ---------- Restaurant teams (#44) ----------
+
+-- name: TeamMembers :many
+-- One row per person and outlet.
+SELECT u.id, coalesce(u.email::text, '')::text AS email, u.full_name, u.status, u.totp_enabled, r.role, r.scope_id
+FROM identity.user_roles r JOIN identity.users u ON u.id = r.user_id
+WHERE r.scope_id = ANY(@restaurant_ids::uuid[]) AND r.role IN ('restaurant_owner', 'restaurant_manager', 'restaurant_staff')
+ORDER BY u.full_name, u.id, r.scope_id;
+
+-- name: OpenTeamInvites :many
+SELECT * FROM identity.team_invites
+WHERE restaurant_ids && @restaurant_ids::uuid[] AND accepted_at IS NULL AND cancelled_at IS NULL AND expires_at > @now
+ORDER BY created_at DESC;
+
+-- name: InsertTeamInvite :one
+INSERT INTO identity.team_invites (email, role, restaurant_ids, invited_by, token_hash, expires_at)
+VALUES (@email, @role, @restaurant_ids::uuid[], @invited_by, @token_hash, @expires_at) RETURNING *;
+
+-- name: CountTeamInvitesSince :one
+SELECT count(*)::int FROM identity.team_invites WHERE invited_by = @invited_by AND created_at > @since;
+
+-- name: ReplaceTeamInvites :exec
+-- A new invite to the same address replaces the sender's older ones.
+UPDATE identity.team_invites SET cancelled_at = now()
+WHERE invited_by = @invited_by AND email = @email AND accepted_at IS NULL AND cancelled_at IS NULL;
+
+-- name: CancelTeamInvite :execrows
+-- Only somebody who owns every outlet on the invite can take it back.
+UPDATE identity.team_invites SET cancelled_at = now()
+WHERE id = @id AND restaurant_ids <@ @restaurant_ids::uuid[] AND accepted_at IS NULL AND cancelled_at IS NULL;
+
+-- name: TeamInviteByToken :one
+SELECT i.*, u.full_name AS inviter,
+       EXISTS (SELECT 1 FROM identity.users m WHERE m.email = i.email) AS has_account
+FROM identity.team_invites i JOIN identity.users u ON u.id = i.invited_by
+WHERE i.token_hash = @token_hash;
+
+-- name: AcceptTeamInvite :one
+-- Works once; the outlets still owned by the inviter are what counts.
+UPDATE identity.team_invites i SET accepted_at = now()
+WHERE i.token_hash = @token_hash AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at > @now
+RETURNING i.email, i.role,
+    ARRAY(SELECT r.scope_id FROM identity.user_roles r WHERE r.user_id = i.invited_by AND r.role = 'restaurant_owner'
+          AND r.scope_id = ANY(i.restaurant_ids))::uuid[] AS restaurant_ids;
+
+-- name: OwnersAmong :many
+-- Outlets where this person is an owner.
+SELECT scope_id FROM identity.user_roles
+WHERE user_id = @user_id AND role = 'restaurant_owner' AND scope_id = ANY(@restaurant_ids::uuid[]);
+
+-- name: RemoveTeamRoles :execrows
+DELETE FROM identity.user_roles
+WHERE user_id = @user_id AND scope_id = ANY(@restaurant_ids::uuid[]) AND role IN ('restaurant_manager', 'restaurant_staff');

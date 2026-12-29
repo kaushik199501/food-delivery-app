@@ -525,7 +525,7 @@ type RestaurantRatingsPage struct {
 // RestaurantRatings lists every rating of a restaurant's orders (hidden
 // reviews without their text), newest first.
 func (s *Service) RestaurantRatings(ctx context.Context, c *auth.Claims, restaurantID uuid.UUID, limit, offset int32) (*RestaurantRatingsPage, error) {
-	if !canActForRestaurant(c, restaurantID) {
+	if !c.Manages(restaurantID) {
 		return nil, errForbidden
 	}
 	sum, err := s.q.RestaurantRatingSummary(ctx, restaurantID)
@@ -555,7 +555,7 @@ func (s *Service) Reply(ctx context.Context, c *auth.Claims, orderID uuid.UUID, 
 	if err != nil {
 		return nil, err
 	}
-	if !canActForRestaurant(c, r.RestaurantID) {
+	if !c.Manages(r.RestaurantID) {
 		return nil, errForbidden
 	}
 	text = strings.TrimSpace(text)

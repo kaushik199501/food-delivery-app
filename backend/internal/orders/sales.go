@@ -1,7 +1,9 @@
 package orders
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -50,17 +52,15 @@ type Sales struct {
 }
 
 // SalesFor builds the dashboard for the last days (1-90) up to today, in
-// Kolkata days. Owners only (like payouts): staff run the kitchen, not the books.
+// Kolkata days. Owners and managers only.
 func (s *Service) SalesFor(ctx context.Context, c *auth.Claims, restaurantID uuid.UUID, days int, now time.Time) (*Sales, error) {
-	if !c.HasScoped(auth.RoleRestaurantOwner, restaurantID) && !c.Staff(auth.RoleStaffCatalog, auth.RoleStaffFinance) {
+	if !c.Manages(restaurantID) && !c.Staff(auth.RoleStaffCatalog, auth.RoleStaffFinance) {
 		return nil, errNotFound
 	}
 	if days < 1 || days > 90 {
 		return nil, invalid("days must be 1 to 90")
 	}
-	k := now.In(kolkata)
-	to := time.Date(k.Year(), k.Month(), k.Day(), 0, 0, 0, 0, kolkata).AddDate(0, 0, 1)
-	from := to.AddDate(0, 0, -days)
+	from, to := salesRange(days, now)
 	p := ordersdb.SalesByDayParams{RestaurantID: restaurantID, FromAt: from, ToAt: to}
 	byDay, err := s.q.SalesByDay(ctx, p)
 	if err != nil {
@@ -117,6 +117,82 @@ func (s *Service) SalesFor(ctx context.Context, c *auth.Claims, restaurantID uui
 		out.RejectionRate = float64(out.Rejected) / float64(n)
 	}
 	return out, nil
+}
+
+// OutletSales is one outlet's part of the combined page.
+type OutletSales struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	Orders       int       `json:"orders"`
+	SalesPaise   int64     `json:"sales_paise"`
+	Rejected     int       `json:"rejected"`
+	Cancelled    int       `json:"cancelled"`
+	Missed       int       `json:"missed"`
+}
+
+// CombinedSales adds up every outlet somebody owns or manages (#44).
+type CombinedSales struct {
+	From          string        `json:"from"`
+	To            string        `json:"to"`
+	Days          []SalesDay    `json:"days"`
+	Outlets       []OutletSales `json:"outlets"` // best seller first
+	Orders        int           `json:"orders"`
+	SalesPaise    int64         `json:"sales_paise"`
+	AvgOrderPaise int64         `json:"avg_order_paise"`
+}
+
+// SalesAcross is SalesFor over all the caller's outlets, in one query.
+func (s *Service) SalesAcross(ctx context.Context, c *auth.Claims, days int, now time.Time) (*CombinedSales, error) {
+	if days < 1 || days > 90 {
+		return nil, invalid("days must be 1 to 90")
+	}
+	ids := c.Outlets(auth.RoleRestaurantOwner, auth.RoleRestaurantManager)
+	if len(ids) == 0 {
+		return nil, errForbidden
+	}
+	from, to := salesRange(days, now)
+	rows, err := s.q.SalesByOutlet(ctx, ordersdb.SalesByOutletParams{RestaurantIds: ids, FromAt: from, ToAt: to})
+	if err != nil {
+		return nil, err
+	}
+	out := &CombinedSales{From: from.Format(time.DateOnly), To: to.AddDate(0, 0, -1).Format(time.DateOnly)}
+	at := map[string]int{}
+	for d := from; d.Before(to); d = d.AddDate(0, 0, 1) {
+		at[d.Format(time.DateOnly)] = len(out.Days)
+		out.Days = append(out.Days, SalesDay{Day: d.Format(time.DateOnly)})
+	}
+	by := map[uuid.UUID]*OutletSales{}
+	for _, id := range ids {
+		by[id] = &OutletSales{RestaurantID: id}
+	}
+	for _, r := range rows {
+		o, d := by[r.RestaurantID], &out.Days[at[r.Day.Time.Format(time.DateOnly)]]
+		o.Orders += int(r.Delivered)
+		o.SalesPaise += r.SalesPaise
+		o.Rejected += int(r.Rejected)
+		o.Cancelled += int(r.Cancelled)
+		o.Missed += int(r.Missed)
+		d.Delivered += int(r.Delivered)
+		d.Rejected += int(r.Rejected)
+		d.Cancelled += int(r.Cancelled)
+		d.SalesPaise += r.SalesPaise
+		out.Orders += int(r.Delivered)
+		out.SalesPaise += r.SalesPaise
+	}
+	for _, id := range ids {
+		out.Outlets = append(out.Outlets, *by[id])
+	}
+	slices.SortStableFunc(out.Outlets, func(a, b OutletSales) int { return cmp.Compare(b.SalesPaise, a.SalesPaise) })
+	if out.Orders > 0 {
+		out.AvgOrderPaise = out.SalesPaise / int64(out.Orders)
+	}
+	return out, nil
+}
+
+// salesRange is the last days up to the end of today, in Kolkata.
+func salesRange(days int, now time.Time) (from, to time.Time) {
+	k := now.In(kolkata)
+	to = time.Date(k.Year(), k.Month(), k.Day(), 0, 0, 0, 0, kolkata).AddDate(0, 0, 1)
+	return to.AddDate(0, 0, -days), to
 }
 
 func round1(f float64) float64 { return float64(int64(f*10+0.5)) / 10 }

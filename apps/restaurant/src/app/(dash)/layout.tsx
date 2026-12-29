@@ -1,6 +1,6 @@
 "use client";
 
-import { formatOpensAt } from "@fd/i18n";
+import { formatOpensAt, type MessageKey } from "@fd/i18n";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -8,16 +8,33 @@ import { useEffect, type ReactNode } from "react";
 
 import { BusyControl } from "@/components/BusyControl";
 import { LanguagePicker } from "@/components/LanguagePicker";
-import { isOwner, restaurantIds } from "@/lib/board";
+import { isManager, isOwner, PAGE_ACCESS, restaurantIds } from "@/lib/board";
 import { useI18n } from "@/lib/i18n";
 import { opsBanner } from "@/lib/ops";
-import { RestaurantProvider } from "@/lib/restaurant";
+import { RestaurantProvider, type Outlet } from "@/lib/restaurant";
 import { fetchRestaurantPage } from "@/lib/restaurantPage";
 import { useSession } from "@/lib/session";
 import { setStored, useStored } from "@/lib/stored";
 import { useOps } from "@/lib/useOps";
 
 const PICK_KEY = "fd.restaurant";
+
+const TABS: [string, MessageKey][] = [
+  ["/", "rest.tab.orders"],
+  ["/parties", "party.title"],
+  ["/menu", "rest.tab.menu"],
+  ["/hours", "rest.tab.hours"],
+  ["/reviews", "rest.tab.reviews"],
+  ["/complaints", "rest.tab.complaints"],
+  ["/sales", "rest.tab.sales"],
+  ["/payouts", "rest.tab.payouts"],
+  ["/team", "rest.tab.team"],
+];
+
+function allowed(o: Outlet, path: string): boolean {
+  const need = PAGE_ACCESS[path];
+  return !need || (need === "owner" ? o.isOwner : o.isManager);
+}
 
 export default function DashLayout({ children }: { children: ReactNode }) {
   const { api, session, tokens, ready } = useSession();
@@ -40,7 +57,7 @@ export default function DashLayout({ children }: { children: ReactNode }) {
   const picked = useStored(PICK_KEY);
   const current = ids.includes(picked ?? "") ? (picked as string) : ids[0];
 
-  // One small read per restaurant the user works for (almost always one).
+  // One small cached read per outlet this login works at (usually one).
   const pages = useQueries({
     queries: ids.map((id) => ({
       queryKey: ["restaurant", id],
@@ -87,18 +104,28 @@ export default function DashLayout({ children }: { children: ReactNode }) {
     );
   }
 
+  const outlets: Outlet[] = ids.map((id, i) => ({
+    id,
+    name: pages[i]?.data?.restaurant.name ?? "",
+    isOwner: isOwner(roles, id),
+    isManager: isManager(roles, id),
+  }));
+  const here = outlets[ids.indexOf(current)]!;
+
   return (
-    <RestaurantProvider value={{ id: current, name: page?.restaurant.name ?? "", isOwner: isOwner(roles, current) }}>
+    <RestaurantProvider value={{ ...here, outlets }}>
       <header className="topbar">
-        <span className="name">{page?.restaurant.name ?? "…"}</span>
-        {ids.length > 1 && (
+        {ids.length === 1 ? (
+          <span className="name">{page?.restaurant.name ?? "…"}</span>
+        ) : (
           <select
+            className="name"
             aria-label={t("rest.pick")}
             value={current}
             onChange={(e) => {
               setStored(PICK_KEY, e.target.value);
             }}
-            style={{ minHeight: 36, borderRadius: 8 }}
+            style={{ minHeight: 44, borderRadius: 8, maxWidth: "100%" }}
           >
             {ids.map((id, i) => (
               <option key={id} value={id}>
@@ -108,34 +135,11 @@ export default function DashLayout({ children }: { children: ReactNode }) {
           </select>
         )}
         <nav className="tabs">
-          <Link href="/" aria-current={path === "/" ? "page" : undefined}>
-            {t("rest.tab.orders")}
-          </Link>
-          <Link href="/parties" aria-current={path === "/parties" ? "page" : undefined}>
-            {t("party.title")}
-          </Link>
-          <Link href="/menu" aria-current={path === "/menu" ? "page" : undefined}>
-            {t("rest.tab.menu")}
-          </Link>
-          <Link href="/hours" aria-current={path === "/hours" ? "page" : undefined}>
-            {t("rest.tab.hours")}
-          </Link>
-          <Link href="/reviews" aria-current={path === "/reviews" ? "page" : undefined}>
-            {t("rest.tab.reviews")}
-          </Link>
-          <Link href="/complaints" aria-current={path === "/complaints" ? "page" : undefined}>
-            {t("rest.tab.complaints")}
-          </Link>
-          {isOwner(roles, current) && (
-            <Link href="/sales" aria-current={path === "/sales" ? "page" : undefined}>
-              {t("rest.tab.sales")}
+          {TABS.filter(([href]) => allowed(here, href)).map(([href, label]) => (
+            <Link key={href} href={href} aria-current={path === href ? "page" : undefined}>
+              {t(label)}
             </Link>
-          )}
-          {isOwner(roles, current) && (
-            <Link href="/payouts" aria-current={path === "/payouts" ? "page" : undefined}>
-              {t("rest.tab.payouts")}
-            </Link>
-          )}
+          ))}
         </nav>
         <button
           className="switch"
@@ -184,7 +188,17 @@ export default function DashLayout({ children }: { children: ReactNode }) {
         </div>
       ) : null}
       {toggle.isError && <div className="banner banner-warn">{t("common.error")}</div>}
-      {children}
+      {allowed(here, path) ? (
+        children
+      ) : (
+        <main className="page">
+          <h1 style={{ marginTop: 0 }}>{t("rest.noAccess.title")}</h1>
+          <p className="muted">{t(PAGE_ACCESS[path] === "owner" ? "rest.noAccess.owner" : "rest.noAccess.manager")}</p>
+          <Link className="btn" href="/">
+            {t("rest.tab.orders")}
+          </Link>
+        </main>
+      )}
     </RestaurantProvider>
   );
 }

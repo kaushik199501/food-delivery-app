@@ -5414,6 +5414,63 @@ func (q *Queries) SalesByHour(ctx context.Context, arg SalesByHourParams) ([]Sal
 	return items, nil
 }
 
+const salesByOutlet = `-- name: SalesByOutlet :many
+SELECT restaurant_id, (date_trunc('day', placed_at AT TIME ZONE 'Asia/Kolkata'))::date AS day,
+       count(*) FILTER (WHERE status = 'delivered')::int AS delivered,
+       count(*) FILTER (WHERE status = 'rejected')::int AS rejected,
+       count(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
+       count(*) FILTER (WHERE status = 'rejected' AND cancel_reason = 'no_response')::int AS missed,
+       coalesce(sum(items_total_paise - restaurant_discount_paise) FILTER (WHERE status = 'delivered'), 0)::bigint AS sales_paise
+FROM orders.orders
+WHERE restaurant_id = ANY($1::uuid[]) AND placed_at >= $2 AND placed_at < $3 AND status NOT IN ('awaiting_payment', 'scheduled')
+GROUP BY 1, 2
+`
+
+type SalesByOutletParams struct {
+	RestaurantIds []uuid.UUID `json:"restaurant_ids"`
+	FromAt        time.Time   `json:"from_at"`
+	ToAt          time.Time   `json:"to_at"`
+}
+
+type SalesByOutletRow struct {
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
+	Day          pgtype.Date `json:"day"`
+	Delivered    int32       `json:"delivered"`
+	Rejected     int32       `json:"rejected"`
+	Cancelled    int32       `json:"cancelled"`
+	Missed       int32       `json:"missed"`
+	SalesPaise   int64       `json:"sales_paise"`
+}
+
+// One row per outlet and Kolkata day, for owners and managers of several outlets.
+func (q *Queries) SalesByOutlet(ctx context.Context, arg SalesByOutletParams) ([]SalesByOutletRow, error) {
+	rows, err := q.db.Query(ctx, salesByOutlet, arg.RestaurantIds, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SalesByOutletRow{}
+	for rows.Next() {
+		var i SalesByOutletRow
+		if err := rows.Scan(
+			&i.RestaurantID,
+			&i.Day,
+			&i.Delivered,
+			&i.Rejected,
+			&i.Cancelled,
+			&i.Missed,
+			&i.SalesPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const salesTimes = `-- name: SalesTimes :one
 SELECT coalesce(avg(extract(epoch FROM accepted_at - placed_at)) / 60, 0)::float8 AS accept_minutes,
        coalesce(avg(extract(epoch FROM ready_at - accepted_at)) FILTER (WHERE ready_at IS NOT NULL) / 60, 0)::float8 AS prep_minutes,

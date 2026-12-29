@@ -95,7 +95,7 @@ func createStaff(args []string) error {
 	fs := flag.NewFlagSet("create-staff", flag.ExitOnError)
 	email := fs.String("email", "", "login email")
 	name := fs.String("name", "", "full name")
-	role := fs.String("role", "", "admin | restaurant_owner | restaurant_staff")
+	role := fs.String("role", "", "admin | restaurant_owner | restaurant_manager | restaurant_staff")
 	scope := fs.String("scope", "", "restaurant ID (restaurant roles only)")
 	_ = fs.Parse(args)
 
@@ -117,14 +117,14 @@ func createStaff(args []string) error {
 		if *scope != "" {
 			return errors.New("admin and staff roles are not scoped")
 		}
-	case auth.RoleRestaurantOwner, auth.RoleRestaurantStaff:
+	case auth.RoleRestaurantOwner, auth.RoleRestaurantManager, auth.RoleRestaurantStaff:
 		id, err := uuid.Parse(*scope)
 		if err != nil {
 			return errors.New("restaurant roles need -scope <restaurant id>")
 		}
 		scopeID = uuid.NullUUID{UUID: id, Valid: true}
 	default:
-		return errors.New("-role must be admin, staff_ops, staff_support, staff_catalog, staff_finance, staff_marketing, restaurant_owner or restaurant_staff")
+		return errors.New("-role must be admin, staff_ops, staff_support, staff_catalog, staff_finance, staff_marketing, restaurant_owner, restaurant_manager or restaurant_staff")
 	}
 	hash, err := identity.HashPassword(pw)
 	if err != nil {

@@ -78,6 +78,21 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   look at it and pay it at `/referrals` in the admin panel. Checks by device and phone come with #53.
 - Past the monthly limit the friend is still paid and the referrer isn't. Rules are the settings row `referral`, edited at `/referrals`.
 
+### Restaurant teams and outlets (#44)
+
+- Three restaurant logins, each scoped to one outlet in `identity.user_roles`. `restaurant_staff` is the **kitchen**: orders, sold-out
+  dishes, pausing and busy mode. `restaurant_manager` adds the menu, hours, pickup, reviews, complaints, party prices and sales.
+  `restaurant_owner` adds payouts, party settings and the team. Code asks `claims.WorksAt(id)`, `claims.Manages(id)` or
+  `HasScoped(RoleRestaurantOwner, id)` (`platform/auth/auth.go`); the dashboard mirrors it in `PAGE_ACCESS` (`lib/board.ts`): change both together.
+- An owner invites an email address to one or more outlets (`identity.team_invites`, `identity/team.go`). We send nothing: the owner shares the
+  link. Its token sits after `#` so it stays out of logs, only its SHA-256 is stored, and it works once within 7 days. A new person sets up
+  a login (18+); somebody with a login gives its password. Either way they still log in with the authenticator app. An invite stops
+  working for outlets its sender no longer owns.
+- Owners can't add or change other owners; support does. Somebody removed keeps access until their token runs out, at most 15 minutes.
+- One person can have several applications but only one open at a time (partial unique index). `POST /v1/partner/application/another` starts
+  the next, copying legal and bank details (the account number is sealed again, because it is tied to its application) but no documents.
+- `GET /v1/sales` adds up every outlet the caller owns or manages with one grouped query.
+
 ### Party orders (#43)
 
 - A customer asks one restaurant for a price for 10 or more people on a later day; the restaurant answers with its own lines and

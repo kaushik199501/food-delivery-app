@@ -741,6 +741,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/partner/application/another": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an application for one more outlet (owner). Copies the legal and bank details; returns the open one if there is one. */
+        post: operations["anotherApplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/partner/application/submit": {
         parameters: {
             query?: never;
@@ -2824,6 +2841,19 @@ export interface operations {
             200: components["responses"]["Application"];
             409: components["responses"]["Error"];
             422: components["responses"]["Error"];
+        };
+    };
+    anotherApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Application"];
+            403: components["responses"]["Error"];
         };
     };
     submitApplication: {

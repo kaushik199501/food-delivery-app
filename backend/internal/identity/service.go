@@ -663,7 +663,7 @@ func appAllowed(app string, rows []identitydb.ListRolesRow) bool {
 	case AppAdmin:
 		return slices.ContainsFunc(auth.StaffRoles, func(r string) bool { return hasRole(rows, r) })
 	case AppRestaurant:
-		return hasRole(rows, auth.RoleRestaurantOwner) || hasRole(rows, auth.RoleRestaurantStaff) || hasRole(rows, auth.RoleApplicant)
+		return hasRole(rows, auth.RoleApplicant) || slices.ContainsFunc(auth.RestaurantRoles, func(r string) bool { return hasRole(rows, r) })
 	}
 	return false
 }

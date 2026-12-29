@@ -237,7 +237,7 @@ func (s *Service) loadTicket(ctx context.Context, c *auth.Claims, id uuid.UUID) 
 	case ActorCustomer:
 		ok = t.CustomerID == uid
 	case ActorRestaurant:
-		ok = canActForRestaurant(c, t.RestaurantID)
+		ok = c.Manages(t.RestaurantID)
 	case ActorAdmin:
 		ok = true
 	}
@@ -649,7 +649,7 @@ func (s *Service) DecideTicket(ctx context.Context, agent, id uuid.UUID, d Decis
 
 // RestaurantTickets lists complaints about a restaurant's orders.
 func (s *Service) RestaurantTickets(ctx context.Context, c *auth.Claims, restaurantID uuid.UUID, limit, offset int32) ([]Ticket, int, error) {
-	if !canActForRestaurant(c, restaurantID) {
+	if !c.Manages(restaurantID) {
 		return nil, 0, errForbidden
 	}
 	ts, err := s.q.RestaurantTickets(ctx, ordersdb.RestaurantTicketsParams{RestaurantID: restaurantID, MaxRows: limit, Skip: offset})

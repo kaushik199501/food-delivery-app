@@ -1,7 +1,7 @@
-import type { Order } from "@fd/api-client";
+import type { Order, Role } from "@fd/api-client";
 import { describe, expect, it } from "vitest";
 
-import { applyChange, columns, isLate, isOwner, newArrivals, restaurantIds } from "./board";
+import { applyChange, columns, isLate, isManager, isOwner, newArrivals, restaurantIds } from "./board";
 
 function order(id: string, status: Order["status"], placedMinAgo: number, extra: Partial<Order> = {}): Order {
   const now = Date.parse("2027-01-10T12:00:00Z");
@@ -64,5 +64,12 @@ describe("board", () => {
     expect(restaurantIds(roles)).toEqual(["r1", "r2"]);
     expect(isOwner(roles, "r1")).toBe(true);
     expect(isOwner(roles, "r2")).toBe(false);
+  });
+
+  it("gives managers more than the kitchen and less than owners", () => {
+    const roles: Role[] = [{ name: "restaurant_manager", scope: "r1" }, { name: "restaurant_staff", scope: "r2" }];
+    expect(restaurantIds(roles)).toEqual(["r1", "r2"]);
+    expect([isManager(roles, "r1"), isOwner(roles, "r1"), isManager(roles, "r2")]).toEqual([true, false, false]);
+    expect(isManager([{ name: "restaurant_owner", scope: "r1" }], "r1")).toBe(true);
   });
 });

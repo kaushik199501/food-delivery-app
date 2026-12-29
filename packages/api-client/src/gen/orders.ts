@@ -1557,8 +1557,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Sales dashboard for the last few Kolkata days (restaurant owner) */
+        /** Sales dashboard for the last few Kolkata days (owner or manager) */
         get: operations["restaurantSales"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sales added up over every outlet the caller owns or manages */
+        get: operations["combinedSales"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2179,6 +2196,28 @@ export interface components {
             prep_minutes: number;
             rating: number;
             rating_count: number;
+        };
+        CombinedSales: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            days: components["schemas"]["SalesDay"][];
+            /** @description Best seller first */
+            outlets: components["schemas"]["OutletSales"][];
+            /** @description Delivered orders */
+            orders: number;
+            sales_paise: number;
+            avg_order_paise: number;
+        };
+        OutletSales: {
+            /** Format: uuid */
+            restaurant_id: string;
+            orders: number;
+            sales_paise: number;
+            rejected: number;
+            cancelled: number;
+            missed: number;
         };
         RefundUse: {
             count: number;
@@ -5460,6 +5499,29 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    combinedSales: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sales */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CombinedSales"];
+                };
+            };
+            400: components["responses"]["Error"];
         };
     };
     adminRestaurantAlerts: {

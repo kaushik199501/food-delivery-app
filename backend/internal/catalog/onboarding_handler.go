@@ -33,16 +33,14 @@ func (h *OnboardingHandler) Routes(r chi.Router) {
 		httpx.JSON(w, http.StatusOK, CurrentContract())
 	})
 	r.Group(func(r chi.Router) {
-		// Owners can still read their approved application.
 		r.Use(h.verifier.Middleware(auth.RoleApplicant, auth.RoleRestaurantOwner))
 		r.Get("/v1/partner/application", h.mine)
+		r.With(h.verifier.Middleware(auth.RoleRestaurantOwner)).Post("/v1/partner/application/another", h.another)
 		r.Get("/v1/partner/application/documents/{kind}", h.myDocument)
-		r.Group(func(r chi.Router) {
-			r.Use(h.verifier.Middleware(auth.RoleApplicant))
-			r.Put("/v1/partner/application", h.save)
-			r.Put("/v1/partner/application/documents/{kind}", h.upload)
-			r.Post("/v1/partner/application/submit", h.submit)
-		})
+		// Owners use the same form for another outlet; a decided one is locked.
+		r.Put("/v1/partner/application", h.save)
+		r.Put("/v1/partner/application/documents/{kind}", h.upload)
+		r.Post("/v1/partner/application/submit", h.submit)
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Staff())
@@ -100,6 +98,15 @@ func (h *OnboardingHandler) mine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, err := h.o.Mine(r.Context(), uid)
+	h.reply(w, a, err)
+}
+
+func (h *OnboardingHandler) another(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.user(w, r)
+	if !ok {
+		return
+	}
+	a, err := h.o.Another(r.Context(), uid)
 	h.reply(w, a, err)
 }
 

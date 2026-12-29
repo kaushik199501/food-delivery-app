@@ -740,6 +740,14 @@ paths:
         "200": { $ref: "#/components/responses/Application" }
         "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+  /v1/partner/application/another:
+    post:
+      operationId: anotherApplication
+      summary: Start an application for one more outlet (owner). Copies the legal and bank details; returns the open one if there is one.
+      security: [{ bearer: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/Application" }
+        "403": { $ref: "#/components/responses/Error" }
   /v1/partner/application/submit:
     post:
       operationId: submitApplication

@@ -355,6 +355,19 @@ type IdentityRefreshToken struct {
 	CreatedAt time.Time  `json:"created_at"`
 }
 
+type IdentityTeamInvite struct {
+	ID            uuid.UUID   `json:"id"`
+	Email         string      `json:"email"`
+	Role          string      `json:"role"`
+	RestaurantIds []uuid.UUID `json:"restaurant_ids"`
+	InvitedBy     uuid.UUID   `json:"invited_by"`
+	TokenHash     []byte      `json:"token_hash"`
+	CreatedAt     time.Time   `json:"created_at"`
+	ExpiresAt     time.Time   `json:"expires_at"`
+	AcceptedAt    *time.Time  `json:"accepted_at"`
+	CancelledAt   *time.Time  `json:"cancelled_at"`
+}
+
 type IdentityUser struct {
 	ID            uuid.UUID   `json:"id"`
 	Phone         pgtype.Text `json:"phone"`

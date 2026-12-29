@@ -35,7 +35,7 @@ export function isLate(o: Order, now: number): boolean {
 /** Restaurant IDs this user works for, from their scoped roles. */
 export function restaurantIds(roles: Role[]): string[] {
   const ids = roles
-    .filter((r) => (r.name === "restaurant_owner" || r.name === "restaurant_staff") && r.scope)
+    .filter((r) => (r.name === "restaurant_owner" || r.name === "restaurant_manager" || r.name === "restaurant_staff") && r.scope)
     .map((r) => r.scope as string);
   return [...new Set(ids)];
 }
@@ -43,6 +43,22 @@ export function restaurantIds(roles: Role[]): string[] {
 export function isOwner(roles: Role[], restaurantId: string): boolean {
   return roles.some((r) => (r.name === "restaurant_owner" && r.scope === restaurantId) || r.name === "admin");
 }
+
+/** Owners and managers: menu, hours, reviews, complaints, party prices and sales. */
+export function isManager(roles: Role[], restaurantId: string): boolean {
+  return isOwner(roles, restaurantId) || roles.some((r) => r.name === "restaurant_manager" && r.scope === restaurantId);
+}
+
+/** Who may open each dashboard page; pages not listed are for everyone, the kitchen included. */
+export const PAGE_ACCESS: Record<string, "owner" | "manager"> = {
+  "/parties": "manager",
+  "/hours": "manager",
+  "/reviews": "manager",
+  "/complaints": "manager",
+  "/sales": "manager",
+  "/payouts": "owner",
+  "/team": "owner",
+};
 
 /** What the board looks like right after a button press, before the server answers. */
 export function applyChange(orders: Order[], id: string, to: OrderStatus, prepMinutes?: number): Order[] {

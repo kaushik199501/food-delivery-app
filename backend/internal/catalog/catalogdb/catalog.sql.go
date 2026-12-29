@@ -257,7 +257,7 @@ func (q *Queries) CountZones(ctx context.Context) (int64, error) {
 
 const createApplication = `-- name: CreateApplication :one
 INSERT INTO catalog.applications (user_id) VALUES ($1)
-ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
+ON CONFLICT (user_id) WHERE status IN ('draft', 'submitted', 'changes_requested') DO UPDATE SET user_id = EXCLUDED.user_id
 RETURNING id
 `
 
@@ -702,6 +702,7 @@ SELECT id, user_id, status, outlet_name, contact_phone, address, area,
        documents, checks, contract_version, commission_bps, accepted_at,
        submitted_at, reviewed_at, decision_reason, restaurant_id, role_granted, created_at, updated_at
 FROM catalog.applications WHERE user_id = $1
+ORDER BY (status IN ('draft', 'submitted', 'changes_requested')) DESC, created_at DESC LIMIT 1
 `
 
 type GetApplicationByUserRow struct {

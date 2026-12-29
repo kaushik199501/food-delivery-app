@@ -211,6 +211,23 @@ label.btn:focus-within { outline: 3px solid #f0b39f; outline-offset: 1px; }
 .party-head { font-size: 13px; font-weight: 600; color: var(--muted); }
 .party-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 12px; }
 
+/* Team (#44). */
+.team-set { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 8px; }
+.team-set legend { font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+.team-role { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.team-role:has(input:checked) { border-color: var(--ink); background: var(--bg); }
+.team-role input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; }
+.team-role span { display: block; }
+.team-link { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.team-row { flex-wrap: wrap; }
+.team-row .title { min-width: 200px; }
+.team-email { overflow-wrap: anywhere; }
+.team-new { color: var(--warn); }
+.team-access { display: grid; gap: 6px; }
+.team-access label { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.team-access select { min-height: 44px; border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; background: #fff; }
+.team-ask { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1 1 260px; }
+
 /*
  * Tablet layout (#29). Most kitchens run the board on a tablet: landscape
  * tablets (1024 px and up) keep three columns, portrait tablets get two

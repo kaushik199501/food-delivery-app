@@ -86,7 +86,7 @@ func (h *Handler) partyRoutes(r chi.Router) {
 		}))
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantStaff))
+		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantManager, auth.RoleRestaurantStaff))
 		r.Put("/v1/parties/restaurants/{restaurantID}", partyBody(h, "restaurantID", func(r *http.Request, id uuid.UUID, in PartySettings) (any, error) {
 			return h.svc.SetPartySettings(r.Context(), claims(r), id, in)
 		}))

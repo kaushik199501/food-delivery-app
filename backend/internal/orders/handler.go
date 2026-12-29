@@ -48,7 +48,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/orders/{id}", h.get)
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantStaff))
+		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantManager, auth.RoleRestaurantStaff))
 		r.Get("/v1/restaurants/{restaurantID}/orders/open", h.board)
 		r.Post("/v1/orders/{id}/accept", h.change(StatusAccepted))
 		r.Post("/v1/orders/{id}/reject", h.change(StatusRejected))

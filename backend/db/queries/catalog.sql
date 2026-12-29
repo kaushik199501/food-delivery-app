@@ -205,7 +205,8 @@ SELECT id, user_id, status, outlet_name, contact_phone, address, area,
        bank_holder_name, bank_account_enc, bank_account_last4, bank_ifsc,
        documents, checks, contract_version, commission_bps, accepted_at,
        submitted_at, reviewed_at, decision_reason, restaurant_id, role_granted, created_at, updated_at
-FROM catalog.applications WHERE user_id = @user_id;
+FROM catalog.applications WHERE user_id = @user_id
+ORDER BY (status IN ('draft', 'submitted', 'changes_requested')) DESC, created_at DESC LIMIT 1;
 
 -- name: GetApplication :one
 SELECT id, user_id, status, outlet_name, contact_phone, address, area,
@@ -221,7 +222,7 @@ FROM catalog.applications WHERE id = @id;
 
 -- name: CreateApplication :one
 INSERT INTO catalog.applications (user_id) VALUES (@user_id)
-ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
+ON CONFLICT (user_id) WHERE status IN ('draft', 'submitted', 'changes_requested') DO UPDATE SET user_id = EXCLUDED.user_id
 RETURNING id;
 
 -- Saves the form. Only while the applicant may still edit it.

@@ -13,10 +13,11 @@ import (
 
 func (h *Handler) opsRoutes(r chi.Router) {
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantStaff, auth.RoleAdmin, auth.RoleStaffOps, auth.RoleStaffCatalog))
+		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantManager, auth.RoleRestaurantStaff, auth.RoleAdmin, auth.RoleStaffOps, auth.RoleStaffCatalog))
 		r.Get("/v1/restaurants/{restaurantID}/ops", h.restaurantOps)
 		r.Get("/v1/restaurants/{restaurantID}/sales", h.sales)
 	})
+	r.With(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantManager)).Get("/v1/sales", h.salesAcross)
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Staff())
 		r.Get("/v1/admin/restaurant-alerts", h.alerts)
@@ -41,18 +42,35 @@ func (h *Handler) sales(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	days := 7
-	if v := r.URL.Query().Get("days"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil {
-			httpx.Fail(w, http.StatusBadRequest, "invalid", "days must be a number")
-			return
-		}
-		days = n
+	days, ok := daysParam(w, r)
+	if !ok {
+		return
 	}
 	c, _ := auth.FromContext(r.Context())
 	out, err := h.svc.SalesFor(r.Context(), c, id, days, time.Now())
 	h.reply(w, http.StatusOK, out, err)
+}
+
+func (h *Handler) salesAcross(w http.ResponseWriter, r *http.Request) {
+	days, ok := daysParam(w, r)
+	if !ok {
+		return
+	}
+	c, _ := auth.FromContext(r.Context())
+	out, err := h.svc.SalesAcross(r.Context(), c, days, time.Now())
+	h.reply(w, http.StatusOK, out, err)
+}
+
+func daysParam(w http.ResponseWriter, r *http.Request) (int, bool) {
+	v := r.URL.Query().Get("days")
+	if v == "" {
+		return 7, true
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid", "days must be a number")
+	}
+	return n, err == nil
 }
 
 func (h *Handler) alerts(w http.ResponseWriter, r *http.Request) {

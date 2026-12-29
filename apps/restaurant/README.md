@@ -42,7 +42,7 @@ page reloads for 30 days through an httpOnly cookie.
   "Can't take it" with a reason. Tap "Food is ready" when it's packed. When the rider
   arrives, type the 4-digit code from their phone and tap Hand over. Turn on sound once
   per visit (browsers block audio until you tap).
-- **Menu**: search dishes, switch any dish to Out of stock and back. Owners also add, rename,
+- **Menu**: search dishes, switch any dish to Out of stock and back. Owners and managers also add, rename,
   reorder and delete sections, and add or edit dishes in a side panel: name, description, veg or
   non-veg, egg, spice, allergens, diets and calories (#39), serving times, sizes (half / full), add-on groups (required or
   optional, "pick up to N") and a photo. Problems show next to the field in plain words.
@@ -62,9 +62,13 @@ page reloads for 30 days through an httpOnly cookie.
   cancelled and the customer refunded. The header warns after a couple of misses and explains
   it when we pause the restaurant; switch **Taking orders** back on when someone is watching.
   On tablets the board shows two columns upright and three on its side, with bigger buttons.
-- **Sales** (#29, owners only, `src/app/(dash)/sales/page.tsx`): last 7 or 30 days: sales after
+- **Team** (#44, owners only, `src/app/(dash)/team/`): invite people with a link, pick **Kitchen** or **Manager** for each outlet,
+  remove them, and add another outlet. The invited person opens `/invite`. Who sees which page is `PAGE_ACCESS` in `src/lib/board.ts`.
+- **Several outlets** (#44): the menu at the top left switches between them.
+- **Sales** (#29, owners and managers, `src/app/(dash)/sales/page.tsx`): last 7 or 30 days: sales after
   your own offers, delivered orders, average order, rating, rejection rate, time to accept and to
   cook, sales by day, orders by hour (your rush) and best sellers.
+  With several outlets, **All outlets** adds them up.
 - **Complaints** (#27): what customers reported about your orders (dishes, note, photos), what
   they got back and what comes off your next payout. Ones waiting for your answer are first:
   **Accept**, or **Dispute** with a reason and our support team decides.

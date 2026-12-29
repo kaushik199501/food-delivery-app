@@ -547,7 +547,7 @@ func ownedBy(customer uuid.UUID) func(ordersdb.OrdersParty) bool {
 }
 
 func cookedBy(c *auth.Claims) func(ordersdb.OrdersParty) bool {
-	return func(p ordersdb.OrdersParty) bool { return canActForRestaurant(c, p.RestaurantID) }
+	return func(p ordersdb.OrdersParty) bool { return c.Manages(p.RestaurantID) }
 }
 
 // PartyAnswer is what the restaurant offers.
@@ -907,7 +907,7 @@ func (s *Service) AdminCancelParty(ctx context.Context, id uuid.UUID, reason str
 
 // RestaurantParties are a restaurant's open party orders by date, or the past ones.
 func (s *Service) RestaurantParties(ctx context.Context, c *auth.Claims, restaurantID uuid.UUID, past bool) ([]Party, error) {
-	if !canActForRestaurant(c, restaurantID) {
+	if !c.Manages(restaurantID) {
 		return nil, errPartyNotFound
 	}
 	list := s.q.OpenRestaurantParties

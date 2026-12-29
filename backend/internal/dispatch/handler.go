@@ -175,10 +175,8 @@ func (h *Handler) position(w http.ResponseWriter, r *http.Request) {
 	}
 	c, _ := auth.FromContext(r.Context())
 	v := Viewer{
-		Admin: c.Staff(auth.RoleStaffOps, auth.RoleStaffSupport),
-		RestaurantOK: func(rid uuid.UUID) bool {
-			return c.HasScoped(auth.RoleRestaurantOwner, rid) || c.HasScoped(auth.RoleRestaurantStaff, rid)
-		},
+		Admin:        c.Staff(auth.RoleStaffOps, auth.RoleStaffSupport),
+		RestaurantOK: c.WorksAt,
 	}
 	if c.Has(auth.RoleCustomer) {
 		v.CustomerID, _ = c.UserID()

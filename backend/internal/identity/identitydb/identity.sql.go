@@ -12,6 +12,33 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const acceptTeamInvite = `-- name: AcceptTeamInvite :one
+UPDATE identity.team_invites i SET accepted_at = now()
+WHERE i.token_hash = $1 AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at > $2
+RETURNING i.email, i.role,
+    ARRAY(SELECT r.scope_id FROM identity.user_roles r WHERE r.user_id = i.invited_by AND r.role = 'restaurant_owner'
+          AND r.scope_id = ANY(i.restaurant_ids))::uuid[] AS restaurant_ids
+`
+
+type AcceptTeamInviteParams struct {
+	TokenHash []byte             `json:"token_hash"`
+	Now       pgtype.Timestamptz `json:"now"`
+}
+
+type AcceptTeamInviteRow struct {
+	Email         string      `json:"email"`
+	Role          string      `json:"role"`
+	RestaurantIds []uuid.UUID `json:"restaurant_ids"`
+}
+
+// Works once; the outlets still owned by the inviter are what counts.
+func (q *Queries) AcceptTeamInvite(ctx context.Context, arg AcceptTeamInviteParams) (AcceptTeamInviteRow, error) {
+	row := q.db.QueryRow(ctx, acceptTeamInvite, arg.TokenHash, arg.Now)
+	var i AcceptTeamInviteRow
+	err := row.Scan(&i.Email, &i.Role, &i.RestaurantIds)
+	return i, err
+}
+
 const addRole = `-- name: AddRole :exec
 INSERT INTO identity.user_roles (user_id, role, scope_id)
 VALUES ($1, $2, $3)
@@ -155,6 +182,25 @@ func (q *Queries) AuditEvents(ctx context.Context, arg AuditEventsParams) ([]Aud
 	return items, nil
 }
 
+const cancelTeamInvite = `-- name: CancelTeamInvite :execrows
+UPDATE identity.team_invites SET cancelled_at = now()
+WHERE id = $1 AND restaurant_ids <@ $2::uuid[] AND accepted_at IS NULL AND cancelled_at IS NULL
+`
+
+type CancelTeamInviteParams struct {
+	ID            uuid.UUID   `json:"id"`
+	RestaurantIds []uuid.UUID `json:"restaurant_ids"`
+}
+
+// Only somebody who owns every outlet on the invite can take it back.
+func (q *Queries) CancelTeamInvite(ctx context.Context, arg CancelTeamInviteParams) (int64, error) {
+	result, err := q.db.Exec(ctx, cancelTeamInvite, arg.ID, arg.RestaurantIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const clearDefaultAddress = `-- name: ClearDefaultAddress :exec
 UPDATE identity.addresses SET is_default = false WHERE user_id = $1 AND is_default
 `
@@ -182,6 +228,22 @@ WHERE r.role = 'admin' AND u.status = 'active'
 
 func (q *Queries) CountAdmins(ctx context.Context) (int32, error) {
 	row := q.db.QueryRow(ctx, countAdmins)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countTeamInvitesSince = `-- name: CountTeamInvitesSince :one
+SELECT count(*)::int FROM identity.team_invites WHERE invited_by = $1 AND created_at > $2
+`
+
+type CountTeamInvitesSinceParams struct {
+	InvitedBy uuid.UUID          `json:"invited_by"`
+	Since     pgtype.Timestamptz `json:"since"`
+}
+
+func (q *Queries) CountTeamInvitesSince(ctx context.Context, arg CountTeamInvitesSinceParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countTeamInvitesSince, arg.InvitedBy, arg.Since)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -514,6 +576,45 @@ func (q *Queries) InsertRefreshToken(ctx context.Context, arg InsertRefreshToken
 	return err
 }
 
+const insertTeamInvite = `-- name: InsertTeamInvite :one
+INSERT INTO identity.team_invites (email, role, restaurant_ids, invited_by, token_hash, expires_at)
+VALUES ($1, $2, $3::uuid[], $4, $5, $6) RETURNING id, email, role, restaurant_ids, invited_by, token_hash, created_at, expires_at, accepted_at, cancelled_at
+`
+
+type InsertTeamInviteParams struct {
+	Email         string             `json:"email"`
+	Role          string             `json:"role"`
+	RestaurantIds []uuid.UUID        `json:"restaurant_ids"`
+	InvitedBy     uuid.UUID          `json:"invited_by"`
+	TokenHash     []byte             `json:"token_hash"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+}
+
+func (q *Queries) InsertTeamInvite(ctx context.Context, arg InsertTeamInviteParams) (IdentityTeamInvite, error) {
+	row := q.db.QueryRow(ctx, insertTeamInvite,
+		arg.Email,
+		arg.Role,
+		arg.RestaurantIds,
+		arg.InvitedBy,
+		arg.TokenHash,
+		arg.ExpiresAt,
+	)
+	var i IdentityTeamInvite
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Role,
+		&i.RestaurantIds,
+		&i.InvitedBy,
+		&i.TokenHash,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.AcceptedAt,
+		&i.CancelledAt,
+	)
+	return i, err
+}
+
 const listAddresses = `-- name: ListAddresses :many
 SELECT id, user_id, label, label_note, house, area, landmark, lat, lng, is_default, created_at, updated_at FROM identity.addresses WHERE user_id = $1 ORDER BY is_default DESC, created_at DESC
 `
@@ -662,6 +763,79 @@ func (q *Queries) ListStaff(ctx context.Context) ([]ListStaffRow, error) {
 	return items, nil
 }
 
+const openTeamInvites = `-- name: OpenTeamInvites :many
+SELECT id, email, role, restaurant_ids, invited_by, token_hash, created_at, expires_at, accepted_at, cancelled_at FROM identity.team_invites
+WHERE restaurant_ids && $1::uuid[] AND accepted_at IS NULL AND cancelled_at IS NULL AND expires_at > $2
+ORDER BY created_at DESC
+`
+
+type OpenTeamInvitesParams struct {
+	RestaurantIds []uuid.UUID        `json:"restaurant_ids"`
+	Now           pgtype.Timestamptz `json:"now"`
+}
+
+func (q *Queries) OpenTeamInvites(ctx context.Context, arg OpenTeamInvitesParams) ([]IdentityTeamInvite, error) {
+	rows, err := q.db.Query(ctx, openTeamInvites, arg.RestaurantIds, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IdentityTeamInvite{}
+	for rows.Next() {
+		var i IdentityTeamInvite
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.Role,
+			&i.RestaurantIds,
+			&i.InvitedBy,
+			&i.TokenHash,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.AcceptedAt,
+			&i.CancelledAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const ownersAmong = `-- name: OwnersAmong :many
+SELECT scope_id FROM identity.user_roles
+WHERE user_id = $1 AND role = 'restaurant_owner' AND scope_id = ANY($2::uuid[])
+`
+
+type OwnersAmongParams struct {
+	UserID        uuid.UUID   `json:"user_id"`
+	RestaurantIds []uuid.UUID `json:"restaurant_ids"`
+}
+
+// Outlets where this person is an owner.
+func (q *Queries) OwnersAmong(ctx context.Context, arg OwnersAmongParams) ([]uuid.NullUUID, error) {
+	rows, err := q.db.Query(ctx, ownersAmong, arg.UserID, arg.RestaurantIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.NullUUID{}
+	for rows.Next() {
+		var scope_id uuid.NullUUID
+		if err := rows.Scan(&scope_id); err != nil {
+			return nil, err
+		}
+		items = append(items, scope_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const promoteNewestAddress = `-- name: PromoteNewestAddress :exec
 UPDATE identity.addresses SET is_default = true
 WHERE id = (SELECT a.id FROM identity.addresses a WHERE a.user_id = $1 ORDER BY a.created_at DESC LIMIT 1)
@@ -693,6 +867,40 @@ WHERE user_id = $1 AND role IN ('admin', 'staff_ops', 'staff_support', 'staff_ca
 
 func (q *Queries) RemoveStaffRoles(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, removeStaffRoles, userID)
+	return err
+}
+
+const removeTeamRoles = `-- name: RemoveTeamRoles :execrows
+DELETE FROM identity.user_roles
+WHERE user_id = $1 AND scope_id = ANY($2::uuid[]) AND role IN ('restaurant_manager', 'restaurant_staff')
+`
+
+type RemoveTeamRolesParams struct {
+	UserID        uuid.UUID   `json:"user_id"`
+	RestaurantIds []uuid.UUID `json:"restaurant_ids"`
+}
+
+func (q *Queries) RemoveTeamRoles(ctx context.Context, arg RemoveTeamRolesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removeTeamRoles, arg.UserID, arg.RestaurantIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const replaceTeamInvites = `-- name: ReplaceTeamInvites :exec
+UPDATE identity.team_invites SET cancelled_at = now()
+WHERE invited_by = $1 AND email = $2 AND accepted_at IS NULL AND cancelled_at IS NULL
+`
+
+type ReplaceTeamInvitesParams struct {
+	InvitedBy uuid.UUID `json:"invited_by"`
+	Email     string    `json:"email"`
+}
+
+// A new invite to the same address replaces the sender's older ones.
+func (q *Queries) ReplaceTeamInvites(ctx context.Context, arg ReplaceTeamInvitesParams) error {
+	_, err := q.db.Exec(ctx, replaceTeamInvites, arg.InvitedBy, arg.Email)
 	return err
 }
 
@@ -762,6 +970,96 @@ func (q *Queries) SetUserStatus(ctx context.Context, arg SetUserStatusParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const teamInviteByToken = `-- name: TeamInviteByToken :one
+SELECT i.id, i.email, i.role, i.restaurant_ids, i.invited_by, i.token_hash, i.created_at, i.expires_at, i.accepted_at, i.cancelled_at, u.full_name AS inviter,
+       EXISTS (SELECT 1 FROM identity.users m WHERE m.email = i.email) AS has_account
+FROM identity.team_invites i JOIN identity.users u ON u.id = i.invited_by
+WHERE i.token_hash = $1
+`
+
+type TeamInviteByTokenRow struct {
+	ID            uuid.UUID          `json:"id"`
+	Email         string             `json:"email"`
+	Role          string             `json:"role"`
+	RestaurantIds []uuid.UUID        `json:"restaurant_ids"`
+	InvitedBy     uuid.UUID          `json:"invited_by"`
+	TokenHash     []byte             `json:"token_hash"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	AcceptedAt    pgtype.Timestamptz `json:"accepted_at"`
+	CancelledAt   pgtype.Timestamptz `json:"cancelled_at"`
+	Inviter       string             `json:"inviter"`
+	HasAccount    bool               `json:"has_account"`
+}
+
+func (q *Queries) TeamInviteByToken(ctx context.Context, tokenHash []byte) (TeamInviteByTokenRow, error) {
+	row := q.db.QueryRow(ctx, teamInviteByToken, tokenHash)
+	var i TeamInviteByTokenRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Role,
+		&i.RestaurantIds,
+		&i.InvitedBy,
+		&i.TokenHash,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.AcceptedAt,
+		&i.CancelledAt,
+		&i.Inviter,
+		&i.HasAccount,
+	)
+	return i, err
+}
+
+const teamMembers = `-- name: TeamMembers :many
+
+SELECT u.id, coalesce(u.email::text, '')::text AS email, u.full_name, u.status, u.totp_enabled, r.role, r.scope_id
+FROM identity.user_roles r JOIN identity.users u ON u.id = r.user_id
+WHERE r.scope_id = ANY($1::uuid[]) AND r.role IN ('restaurant_owner', 'restaurant_manager', 'restaurant_staff')
+ORDER BY u.full_name, u.id, r.scope_id
+`
+
+type TeamMembersRow struct {
+	ID          uuid.UUID     `json:"id"`
+	Email       string        `json:"email"`
+	FullName    string        `json:"full_name"`
+	Status      string        `json:"status"`
+	TotpEnabled bool          `json:"totp_enabled"`
+	Role        string        `json:"role"`
+	ScopeID     uuid.NullUUID `json:"scope_id"`
+}
+
+// ---------- Restaurant teams (#44) ----------
+// One row per person and outlet.
+func (q *Queries) TeamMembers(ctx context.Context, restaurantIds []uuid.UUID) ([]TeamMembersRow, error) {
+	rows, err := q.db.Query(ctx, teamMembers, restaurantIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TeamMembersRow{}
+	for rows.Next() {
+		var i TeamMembersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.FullName,
+			&i.Status,
+			&i.TotpEnabled,
+			&i.Role,
+			&i.ScopeID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateAddress = `-- name: UpdateAddress :one

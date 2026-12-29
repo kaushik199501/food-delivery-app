@@ -414,6 +414,39 @@ func (o *Onboarding) Mine(ctx context.Context, userID uuid.UUID) (*Application, 
 	return fromRow(catalogdb.GetApplicationRow(r))
 }
 
+// Another starts an application for one more outlet once the last one is
+// decided (#44). The legal and bank details carry over; the outlet's own
+// details and the documents are asked for again.
+func (o *Onboarding) Another(ctx context.Context, userID uuid.UUID) (*Application, error) {
+	last, err := o.q.GetApplicationByUser(ctx, userID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	if err == nil && last.Status != AppApproved && last.Status != AppRejected {
+		return o.Mine(ctx, userID) // one at a time
+	}
+	id, err := o.q.CreateApplication(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	p := catalogdb.SaveApplicationParams{ID: id, Cuisines: []string{}, Gstin: last.Gstin, Pan: last.Pan, LegalName: last.LegalName,
+		ContactPhone: last.ContactPhone, BankHolderName: last.BankHolderName, BankIfsc: last.BankIfsc}
+	if len(last.BankAccountEnc) > 0 { // sealed to its application, so it is sealed again for this one
+		account, err := o.box.Open(last.BankAccountEnc, last.ID[:])
+		if err != nil {
+			return nil, err
+		}
+		if p.BankAccountEnc, err = o.box.Seal(account, id[:]); err != nil {
+			return nil, err
+		}
+		p.BankAccountLast4 = pgtype.Text{String: last.BankAccountLast4, Valid: true}
+	}
+	if _, err := o.q.SaveApplication(ctx, p); err != nil {
+		return nil, err
+	}
+	return o.Mine(ctx, userID)
+}
+
 // Get returns one application (admin).
 func (o *Onboarding) Get(ctx context.Context, id uuid.UUID) (*Application, error) {
 	r, err := o.q.GetApplication(ctx, id)

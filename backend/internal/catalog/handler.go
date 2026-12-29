@@ -50,7 +50,7 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/v1/serviceability", h.serviceability)
 	r.Get("/v1/zones", h.zoneNames)
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantStaff, auth.RoleAdmin, auth.RoleStaffCatalog, auth.RoleStaffOps))
+		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantManager, auth.RoleRestaurantStaff, auth.RoleAdmin, auth.RoleStaffCatalog, auth.RoleStaffOps))
 		r.Get("/v1/restaurants/{id}/hours", h.getHours)
 		r.Put("/v1/restaurants/{id}/hours", h.putHours)
 		r.Put("/v1/restaurants/{id}/accepting-orders", h.setAccepting)
@@ -85,10 +85,17 @@ func (h *Handler) adminList(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"restaurants": rows, "has_more": more})
 }
 
-// canManage: owner or staff of this restaurant, or an admin.
+// canRun: anyone who works at this restaurant, or our staff. The kitchen can
+// pause orders, set its speed and mark dishes sold out.
+func canRun(r *http.Request, restaurantID uuid.UUID) bool {
+	c, ok := auth.FromContext(r.Context())
+	return ok && (c.Staff(auth.RoleStaffCatalog, auth.RoleStaffOps) || c.WorksAt(restaurantID))
+}
+
+// canManage: owner or manager of this restaurant, or our staff.
 func canManage(r *http.Request, restaurantID uuid.UUID) bool {
 	c, ok := auth.FromContext(r.Context())
-	return ok && (c.Staff(auth.RoleStaffCatalog, auth.RoleStaffOps) || c.HasScoped(auth.RoleRestaurantOwner, restaurantID) || c.HasScoped(auth.RoleRestaurantStaff, restaurantID))
+	return ok && (c.Staff(auth.RoleStaffCatalog, auth.RoleStaffOps) || c.Manages(restaurantID))
 }
 
 func (h *Handler) setAccepting(w http.ResponseWriter, r *http.Request) {
@@ -97,7 +104,7 @@ func (h *Handler) setAccepting(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "id must be a UUID")
 		return
 	}
-	if !canManage(r, id) {
+	if !canRun(r, id) {
 		httpx.Fail(w, http.StatusForbidden, "forbidden", "you don't manage this restaurant")
 		return
 	}
@@ -118,7 +125,7 @@ func (h *Handler) setBusy(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "id must be a UUID")
 		return
 	}
-	if !canManage(r, id) {
+	if !canRun(r, id) {
 		httpx.Fail(w, http.StatusForbidden, "forbidden", "you don't manage this restaurant")
 		return
 	}
@@ -140,7 +147,7 @@ func (h *Handler) setAvailable(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "id and itemID must be UUIDs")
 		return
 	}
-	if !canManage(r, id) {
+	if !canRun(r, id) {
 		httpx.Fail(w, http.StatusForbidden, "forbidden", "you don't manage this restaurant")
 		return
 	}

@@ -873,17 +873,13 @@ func mayView(c *auth.Claims, actor string, o ordersdb.OrdersOrder) bool {
 	case ActorRestaurant:
 		// Unpaid online orders aren't the restaurant's business yet.
 		// Nor are orders for a later slot, until it's time to cook.
-		return o.Status != StatusAwaitingPayment && o.Status != StatusScheduled && canActForRestaurant(c, o.RestaurantID)
+		return o.Status != StatusAwaitingPayment && o.Status != StatusScheduled && c.WorksAt(o.RestaurantID)
 	case ActorRider:
 		return o.RiderID.Valid && o.RiderID.UUID == uid
 	case ActorAdmin:
 		return c.Staff(auth.RoleStaffOps, auth.RoleStaffSupport, auth.RoleStaffFinance)
 	}
 	return false
-}
-
-func canActForRestaurant(c *auth.Claims, restaurantID uuid.UUID) bool {
-	return c.HasScoped(auth.RoleRestaurantOwner, restaurantID) || c.HasScoped(auth.RoleRestaurantStaff, restaurantID)
 }
 
 // ListMine returns the customer's orders, newest first, 20 per page.
@@ -897,7 +893,7 @@ func (s *Service) ListMine(ctx context.Context, customerID uuid.UUID, before *ti
 
 // RestaurantBoard returns the restaurant's open orders, oldest first.
 func (s *Service) RestaurantBoard(ctx context.Context, c *auth.Claims, restaurantID uuid.UUID) ([]OrderView, error) {
-	if !canActForRestaurant(c, restaurantID) {
+	if !c.WorksAt(restaurantID) {
 		return nil, errForbidden
 	}
 	os, err := s.q.ListRestaurantOpenOrders(ctx, restaurantID)

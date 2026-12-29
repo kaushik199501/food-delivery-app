@@ -87,6 +87,9 @@ curl -XPOST localhost:8082/v1/auth/login -d '{"email":"admin@example.com","passw
 # Narrower staff roles (#30): staff_ops, staff_support, staff_catalog, staff_finance, staff_marketing
 curl -XPOST localhost:8082/v1/admin/staff -H "Authorization: Bearer $ADMIN" \
   -d '{"email":"riya@example.com","full_name":"Riya Sen","roles":["staff_support"]}'   # -> temporary_password
+# Restaurant teams (#44): an owner makes an invite link; the token goes in <dashboard>/invite#<token>
+curl -XPOST localhost:8082/v1/team/invites -H "Authorization: Bearer $OWNER" \
+  -d '{"email":"cook@example.com","role":"restaurant_staff","restaurant_ids":["<id>"]}'
 curl "localhost:8082/v1/admin/audit?limit=20" -H "Authorization: Bearer $ADMIN"          # who changed what
 curl -XPOST localhost:8083/v1/admin/orders/<id>/refund -H "Authorization: Bearer $ADMIN" \
   -d '{"refund_paise":12000,"fault":"restaurant","note":"Sorry, it arrived cold","refund_to":"wallet"}'

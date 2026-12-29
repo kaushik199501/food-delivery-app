@@ -425,6 +425,18 @@ FROM orders.orders
 WHERE restaurant_id = @restaurant_id AND placed_at >= @from_at AND placed_at < @to_at AND status NOT IN ('awaiting_payment', 'scheduled')
 GROUP BY 1 ORDER BY 1;
 
+-- name: SalesByOutlet :many
+-- One row per outlet and Kolkata day, for owners and managers of several outlets.
+SELECT restaurant_id, (date_trunc('day', placed_at AT TIME ZONE 'Asia/Kolkata'))::date AS day,
+       count(*) FILTER (WHERE status = 'delivered')::int AS delivered,
+       count(*) FILTER (WHERE status = 'rejected')::int AS rejected,
+       count(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
+       count(*) FILTER (WHERE status = 'rejected' AND cancel_reason = 'no_response')::int AS missed,
+       coalesce(sum(items_total_paise - restaurant_discount_paise) FILTER (WHERE status = 'delivered'), 0)::bigint AS sales_paise
+FROM orders.orders
+WHERE restaurant_id = ANY(@restaurant_ids::uuid[]) AND placed_at >= @from_at AND placed_at < @to_at AND status NOT IN ('awaiting_payment', 'scheduled')
+GROUP BY 1, 2;
+
 -- name: SalesByHour :many
 -- Delivered orders by Kolkata hour of day (0-23), for spotting the rush.
 SELECT extract(hour FROM placed_at AT TIME ZONE 'Asia/Kolkata')::int AS hour,

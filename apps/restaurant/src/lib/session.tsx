@@ -22,8 +22,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     () =>
       createApi({
         catalogUrl: config.catalogUrl,
-        // Identity is only reached through /api/session on this app's server.
-        identityUrl: "/api/session",
+        // Team and invitations only. Logins go through /api/session on this
+        // app's server, which keeps the refresh token out of the page.
+        identityUrl: config.identityUrl,
         ordersUrl: config.ordersUrl,
         dispatchUrl: config.dispatchUrl,
         ledgerUrl: config.ledgerUrl,
