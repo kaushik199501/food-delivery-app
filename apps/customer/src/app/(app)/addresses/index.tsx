@@ -3,7 +3,8 @@ import { router, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, View } from "react-native";
 
 import { Button, Screen, T } from "@/components/ui";
-import { chooseAddress, labelOf, useAddresses, useDeleteAddress, useMakeDefault } from "@/lib/addresses";
+import { labelOf } from "@fd/customer-core/addresses";
+import { chooseAddress, useAddresses, useDeleteAddress, useMakeDefault } from "@/lib/addresses";
 import { useI18n } from "@/lib/i18n";
 import { colors, fontFamily, radius, space } from "@/lib/theme";
 

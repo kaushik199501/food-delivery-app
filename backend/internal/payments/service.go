@@ -60,17 +60,19 @@ type Service struct {
 	provider Provider
 	orders   Orders
 	log      *slog.Logger
-	// ReturnSchemes are the app link schemes a payment page may send people back to.
-	returnSchemes map[string]bool
+	// Where a payment page may send people back to: app link schemes
+	// (fdcustomer) and website origins (https://www.example.in).
+	returnTo map[string]bool
 	kick          chan struct{}
 }
 
-// NewService wires payments. Call SetOrders before serving.
-func NewService(pool *pgxpool.Pool, p Provider, returnSchemes []string, log *slog.Logger) *Service {
-	s := &Service{pool: pool, q: paymentsdb.New(pool), provider: p, log: log, returnSchemes: map[string]bool{}, kick: make(chan struct{}, 1)}
-	for _, sc := range returnSchemes {
-		if sc = strings.TrimSpace(sc); sc != "" {
-			s.returnSchemes[strings.ToLower(sc)] = true
+// NewService wires payments. returnTo lists app link schemes and website
+// origins. Call SetOrders before serving.
+func NewService(pool *pgxpool.Pool, p Provider, returnTo []string, log *slog.Logger) *Service {
+	s := &Service{pool: pool, q: paymentsdb.New(pool), provider: p, log: log, returnTo: map[string]bool{}, kick: make(chan struct{}, 1)}
+	for _, v := range returnTo {
+		if v = strings.TrimRight(strings.TrimSpace(v), "/"); v != "" {
+			s.returnTo[strings.ToLower(v)] = true
 		}
 	}
 	if sim, ok := p.(*Sim); ok {
@@ -92,7 +94,16 @@ func (s *Service) checkReturn(raw string) error {
 		return nil
 	}
 	u, err := url.Parse(raw)
-	if err != nil || !s.returnSchemes[strings.ToLower(u.Scheme)] {
+	if err != nil || u.User != nil {
+		return ErrBadReturn
+	}
+	// A web address must match a listed origin exactly; "https" on its own
+	// is never enough, or anyone could be sent anywhere.
+	key := strings.ToLower(u.Scheme)
+	if key == "http" || key == "https" {
+		key += "://" + strings.ToLower(u.Host)
+	}
+	if !s.returnTo[key] {
 		return ErrBadReturn
 	}
 	return nil

@@ -66,7 +66,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Live public offers for restaurant cards (customer); cached a minute */
+        /** Live public offers for restaurant cards (no login needed); cached a minute */
         get: operations["listOfferBadges"];
         put?: never;
         post?: never;

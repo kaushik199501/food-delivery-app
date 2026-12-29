@@ -108,6 +108,9 @@ importers:
       '@fd/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@fd/customer-core':
+        specifier: workspace:*
+        version: link:../../packages/customer-core
       '@fd/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -409,6 +412,28 @@ importers:
       typescript-eslint:
         specifier: ^8.77.0
         version: 8.77.0(eslint@9.39.5)(typescript@6.0.3)
+
+  packages/customer-core:
+    dependencies:
+      '@fd/api-client':
+        specifier: workspace:*
+        version: link:../api-client
+      '@fd/i18n':
+        specifier: workspace:*
+        version: link:../i18n
+    devDependencies:
+      '@fd/config':
+        specifier: workspace:*
+        version: link:../config
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.2
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(terser@5.51.4))
 
   packages/i18n:
     devDependencies:

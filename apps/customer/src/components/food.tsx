@@ -5,7 +5,8 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { T } from "@/components/ui";
-import { cartRules, useCart } from "@/lib/cart";
+import { cartRules } from "@fd/customer-core/cart";
+import { useCart } from "@/lib/cart";
 import { useI18n } from "@/lib/i18n";
 import { colors, fontFamily, radius, space, touch } from "@/lib/theme";
 

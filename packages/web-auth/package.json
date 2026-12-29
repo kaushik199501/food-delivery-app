@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Staff login for the web dashboards: refresh token in an httpOnly cookie, access token in memory",
+  "description": "Login for the web apps (staff and customers): refresh token in an httpOnly cookie, access token in memory",
   "exports": {
     "./server": "./src/server.ts",
     "./client": "./src/client.ts"

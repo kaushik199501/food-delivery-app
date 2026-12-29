@@ -26,14 +26,14 @@ func NewHandler(svc *Service, v *auth.Verifier, log *slog.Logger) *Handler {
 	return &Handler{svc: svc, verifier: v, log: log}
 }
 
-// Routes mounts the public endpoints. Every one needs a valid access token.
+// Routes mounts the public endpoints. All but the offer list need a valid access token.
 func (h *Handler) Routes(r chi.Router) {
+	r.Get("/v1/offers", h.badges) // public offers only: the website shows them before login
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware(auth.RoleCustomer))
 		r.Post("/v1/orders/quote", h.quote)
 		r.Post("/v1/orders", h.place)
 		r.Get("/v1/orders", h.listMine)
-		r.Get("/v1/offers", h.badges)
 		r.Get("/v1/orders/my-data", h.myData)
 		r.Post("/v1/orders/{id}/cancel", h.change(StatusCancelled))
 		r.Post("/v1/orders/{id}/pay", h.payOrder)
@@ -270,7 +270,7 @@ func (h *Handler) badges(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	w.Header().Set("Cache-Control", "private, max-age=60")
+	w.Header().Set("Cache-Control", "public, max-age=60")
 	httpx.JSON(w, http.StatusOK, b)
 }
 

@@ -5,7 +5,7 @@ import { StyleSheet, View } from "react-native";
 import { T } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
 import { colors, radius, space } from "@/lib/theme";
-import { distanceM, etaMinutes, progress, type Point } from "@/lib/tracking";
+import { distanceM, etaMinutes, progress, type Point } from "@fd/customer-core/tracking";
 
 /**
  * Where the food is, at a glance: restaurant → rider → home, with distance and

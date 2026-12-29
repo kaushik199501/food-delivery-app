@@ -4,7 +4,7 @@ import { StyleSheet, View } from "react-native";
 
 import { T } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
-import { feesTax, surgeKey } from "@/lib/offers";
+import { feesTax, surgeKey } from "@fd/customer-core/offers";
 import { colors, fontFamily, radius, space } from "@/lib/theme";
 
 /**

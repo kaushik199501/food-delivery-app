@@ -5,7 +5,7 @@ import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet,
 
 import { Button, Field, T } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
-import { offerText } from "@/lib/offers";
+import { offerText } from "@fd/customer-core/offers";
 import { colors, fontFamily, radius, space } from "@/lib/theme";
 
 /**

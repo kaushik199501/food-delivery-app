@@ -6,7 +6,7 @@ import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, View } fro
 
 import { Button, Screen, T } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
-import { collectMyData, consentLines, deleteProblem } from "@/lib/privacy";
+import { collectMyData, consentLines, deleteProblem } from "@fd/customer-core/privacy";
 import { signOut } from "@/lib/push";
 import { api } from "@/lib/session";
 import { colors, radius, space, touch } from "@/lib/theme";

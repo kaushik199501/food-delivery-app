@@ -88,3 +88,25 @@ func TestBackLink(t *testing.T) {
 		t.Fatalf("page link lost: %s", b.String())
 	}
 }
+
+func TestReturnURLAllowlist(t *testing.T) {
+	s := NewService(nil, NewSim(nil, "", "x"), []string{"fdcustomer", " https://www.example.in/ ", "http://localhost:3002", ""}, nil)
+	for raw, ok := range map[string]bool{
+		"":                                     true,
+		"fdcustomer://payment-done":            true,
+		"https://www.example.in/orders/1?x=1":  true,
+		"http://localhost:3002/orders/1":       true,
+		"http://www.example.in/orders/1":       false, // not over plain http
+		"https://www.example.in.evil.test/":    false,
+		"https://www.example.in@evil.test/":    false,
+		"https://user@www.example.in/orders/1": false,
+		"https://evil.test/":                   false,
+		"//www.example.in/orders/1":            false,
+		"javascript:alert(1)":                  false,
+		"otherapp://payment-done":              false,
+	} {
+		if got := s.checkReturn(raw) == nil; got != ok {
+			t.Errorf("checkReturn(%q) allowed = %v, want %v", raw, got, ok)
+		}
+	}
+}

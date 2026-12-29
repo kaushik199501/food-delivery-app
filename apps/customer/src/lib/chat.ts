@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 
 import { config } from "./config";
-import { confirmSent, lastId, markFailed, mergeMessages, type Shown } from "./messages";
+import { confirmSent, lastId, markFailed, mergeMessages, type Shown } from "@fd/customer-core/messages";
 import { api, useSession } from "./session";
 
 /**

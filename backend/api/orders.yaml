@@ -64,7 +64,8 @@ paths:
   /v1/offers:
     get:
       operationId: listOfferBadges
-      summary: Live public offers for restaurant cards (customer); cached a minute
+      summary: Live public offers for restaurant cards (no login needed); cached a minute
+      security: []
       responses:
         "200": { description: Offers, content: { application/json: { schema: { $ref: "#/components/schemas/OfferBadges" } } } }
   /v1/orders/{id}:

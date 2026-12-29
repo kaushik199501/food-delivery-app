@@ -9,11 +9,13 @@ import { CartBar, VegMark } from "@/components/food";
 import { LanguagePicker } from "@/components/LanguagePicker";
 import { MiniCard, openRestaurant, RestaurantCard } from "@/components/RestaurantCard";
 import { Button, Screen, T } from "@/components/ui";
-import { labelOf, useDeliveryPlace } from "@/lib/addresses";
-import { activeCount, bannerAction, filterQuery, type ListFilters, NO_FILTERS, SORTS } from "@/lib/discovery";
-import { zoneDelayText } from "@/lib/delays";
+import { labelOf } from "@fd/customer-core/addresses";
+import { useDeliveryPlace } from "@/lib/addresses";
+import { activeCount, bannerAction, cuisineLabel, filterQuery, type ListFilters, NO_FILTERS, SORTS } from "@fd/customer-core/discovery";
+import { zoneDelayText } from "@fd/customer-core/delays";
 import { useI18n } from "@/lib/i18n";
-import { hasOwnOffer, useOfferBadges } from "@/lib/offers";
+import { hasOwnOffer } from "@fd/customer-core/offers";
+import { useOfferBadges } from "@/lib/offers";
 import { api } from "@/lib/session";
 import { colors, fontFamily, fontSize, radius, space, touch } from "@/lib/theme";
 
@@ -254,13 +256,6 @@ export default function Home() {
       <CartBar />
     </Screen>
   );
-}
-
-/** Known cuisines are translated; others show as they are, capitalised. */
-function cuisineLabel(t: (k: MessageKey) => string, c: string): string {
-  const key = `cuisine.${c.replace(/\s+/g, "_")}` as MessageKey;
-  const v = t(key);
-  return v === key ? c.charAt(0).toUpperCase() + c.slice(1) : v;
 }
 
 function Chip({ label, on, veg, onPress }: { label: string; on?: boolean; veg?: boolean; onPress: () => void }) {

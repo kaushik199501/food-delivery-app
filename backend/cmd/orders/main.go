@@ -59,7 +59,8 @@ func newPayments(pool *pgxpool.Pool, log *slog.Logger) (*payments.Service, error
 		log.Warn("payments: using the simulated gateway (no real money)")
 		sim := payments.NewSim(pool, config.Env("PAYMENTS_PUBLIC_URL", ""), secret)
 		schemes := strings.Split(config.Env("PAYMENTS_RETURN_SCHEMES", "fdcustomer,exp,exps"), ",")
-		return payments.NewService(pool, sim, schemes, log), nil
+		origins := strings.Split(config.Env("PAYMENTS_RETURN_ORIGINS", ""), ",")
+		return payments.NewService(pool, sim, append(schemes, origins...), log), nil
 	default:
 		return nil, fmt.Errorf("unknown PAYMENTS_PROVIDER %q", p)
 	}

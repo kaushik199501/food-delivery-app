@@ -8,7 +8,7 @@ import { Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { MapPin, type MapPinHandle } from "@/components/MapPin";
 import { Button, Field, Screen, T } from "@/components/ui";
 import { type AddressError, checkAddress, reversePlace, useAddresses, useSaveAddress } from "@/lib/addresses";
-import { errorKey } from "@/lib/errors";
+import { errorKey } from "@fd/customer-core/errors";
 import { useI18n } from "@/lib/i18n";
 import { DEFAULT_SPOT, useDeliverySpot } from "@/lib/location";
 import { colors, radius, space } from "@/lib/theme";

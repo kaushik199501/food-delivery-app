@@ -6,7 +6,8 @@ import { Image, Pressable, StyleSheet, View } from "react-native";
 import { VegMark } from "@/components/food";
 import { T } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
-import { badgeFor, offerText, useOfferBadges } from "@/lib/offers";
+import { badgeFor, offerText } from "@fd/customer-core/offers";
+import { useOfferBadges } from "@/lib/offers";
 import { colors, fontFamily, fontSize, radius, space } from "@/lib/theme";
 
 export const isOpen = (r: RestaurantSummary) => r.is_accepting_orders && r.open_now;

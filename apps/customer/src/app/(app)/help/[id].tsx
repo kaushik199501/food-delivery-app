@@ -8,7 +8,7 @@ import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, TextInput,
 
 import { VegMark } from "@/components/food";
 import { Button, Screen, T } from "@/components/ui";
-import { errorKey } from "@/lib/errors";
+import { errorKey } from "@fd/customer-core/errors";
 import {
   canRefundToSource,
   ISSUE_TEXT,
@@ -20,7 +20,7 @@ import {
   type Picks,
   setPick,
   ticketState,
-} from "@/lib/help";
+} from "@fd/customer-core/help";
 import { useI18n } from "@/lib/i18n";
 import { api } from "@/lib/session";
 import { colors, fontFamily, fontSize, radius, space, touch } from "@/lib/theme";

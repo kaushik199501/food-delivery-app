@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import { T } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
-import { STAR_WORDS } from "@/lib/rating";
+import { STAR_WORDS } from "@fd/customer-core/rating";
 import { colors, space } from "@/lib/theme";
 
 /** Five big stars to tap (52 dp each), with the meaning of the choice under them. */
