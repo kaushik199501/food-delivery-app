@@ -87,6 +87,31 @@ var templates = map[string]map[string]text{
 		"bn": {"{name} {date} তারিখে শেষ হবে", "এটি নিজে থেকে রিনিউ হয় না। সুবিধা চালু রাখতে অ্যাপে রিনিউ করুন।"},
 		"hi": {"{name} {date} को खत्म होगी", "यह अपने-आप रिन्यू नहीं होती। फ़ायदे जारी रखने के लिए ऐप में रिन्यू करें।"},
 	},
+	"referral.joined": {
+		"en": {"{amount} added to your wallet", "Your invite reward is here. Use it on your next order."},
+		"bn": {"আপনার ওয়ালেটে {amount} যোগ হয়েছে", "এটি আপনার আমন্ত্রণের পুরস্কার। পরের অর্ডারে ব্যবহার করুন।"},
+		"hi": {"आपके वॉलेट में {amount} जुड़ गए", "यह आपके न्योते का इनाम है। अगले ऑर्डर पर इस्तेमाल करें।"},
+	},
+	"referral.invited": {
+		"en": {"{amount} added to your wallet", "A friend you invited got their first order. Thank you!"},
+		"bn": {"আপনার ওয়ালেটে {amount} যোগ হয়েছে", "আপনার আমন্ত্রিত এক বন্ধু প্রথম অর্ডার পেয়েছেন। ধন্যবাদ!"},
+		"hi": {"आपके वॉलेट में {amount} जुड़ गए", "आपके बुलाए एक दोस्त को पहला ऑर्डर मिल गया। धन्यवाद!"},
+	},
+	"gift_card.paid": {
+		"en": {"Your {amount} gift card is ready", "Open the app to send it."},
+		"bn": {"আপনার {amount} গিফট কার্ড তৈরি", "পাঠাতে অ্যাপ খুলুন।"},
+		"hi": {"आपका {amount} का गिफ़्ट कार्ड तैयार है", "भेजने के लिए ऐप खोलें।"},
+	},
+	"gift_card.refunded": {
+		"en": {"Gift card cancelled", "{text}"},
+		"bn": {"গিফট কার্ড বাতিল হয়েছে", "{text}"},
+		"hi": {"गिफ़्ट कार्ड रद्द हो गया", "{text}"},
+	},
+	"gift_card.ending": {
+		"en": {"Your {amount} gift card is still unused", "It expires on {date}. Remind the person you gave it to."},
+		"bn": {"আপনার {amount} গিফট কার্ড এখনও ব্যবহার হয়নি", "{date} তারিখে মেয়াদ শেষ। যাঁকে দিয়েছেন তাঁকে মনে করিয়ে দিন।"},
+		"hi": {"आपका {amount} का गिफ़्ट कार्ड अभी इस्तेमाल नहीं हुआ", "{date} को इसकी वैधता खत्म होगी। जिन्हें दिया है उन्हें याद दिला दें।"},
+	},
 	"tip.received": {
 		"en": {"You got a {amount} tip", "The customer of order {code} added a tip. It's in your earnings."},
 		"bn": {"আপনি {amount} টিপ পেয়েছেন", "অর্ডার {code}-এর গ্রাহক টিপ দিয়েছেন। এটা আপনার আয়ে যোগ হয়েছে।"},

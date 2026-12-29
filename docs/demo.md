@@ -73,6 +73,13 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
 2. Back in the cart the delivery fee is gone and 10% comes off the food. **Account, Membership** shows what you saved.
 3. Cancel before using it on an order to get the full price back. In the admin panel, **Membership** changes the plans.
 
+### Invites and gift cards
+
+1. **Account, Invite friends**: share the link. Open it in a private window, log in with another number, and accept. When that
+   customer's first delivery of ₹199 or more arrives at a different address, both wallets get ₹75.
+2. **Account, Gift cards**: buy one with a test payment and press **Send**. Open the link in the other window and add it to the wallet.
+3. In the admin panel, **Invites** changes the rewards and **Gift cards** shows what unused cards still owe.
+
 ## 3. Put the apps on Android phones
 
 Both phones must be on the same Wi-Fi as the computer. Find the computer's address

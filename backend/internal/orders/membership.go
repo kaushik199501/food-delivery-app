@@ -30,9 +30,13 @@ import (
 const TopicPurchase = "customer.purchase"
 
 // PurchaseEvent is the payload of TopicPurchase.
+//
+//	membership  paid, refunded, ending
+//	gift_card   paid, refunded, redeemed (customer_id got the money), expired, ending (#42)
+//	referral    joined (credit for the new customer), invited (for their friend) (#41)
 type PurchaseEvent struct {
-	Event       string     `json:"event"` // paid, refunded, ending
-	Kind        string     `json:"kind"`  // membership
+	Event       string     `json:"event"`
+	Kind        string     `json:"kind"`
 	ID          uuid.UUID  `json:"id"`
 	CustomerID  uuid.UUID  `json:"customer_id"`
 	AmountPaise int64      `json:"amount_paise"`
@@ -390,10 +394,14 @@ func (s *Service) activate(ctx context.Context, q *ordersdb.Queries, m ordersdb.
 
 // PurchasePaid is the gateway confirming an online purchase (payments.Orders).
 func (s *Service) PurchasePaid(ctx context.Context, tx pgx.Tx, purpose string, id uuid.UUID, amountPaise int64) error {
-	if purpose != payments.ForMembership {
+	q := s.q.WithTx(tx)
+	switch purpose {
+	case payments.ForMembership:
+	case payments.ForGiftCard:
+		return s.giftPaid(ctx, q, id, amountPaise)
+	default:
 		return errors.New("orders: unknown purchase " + purpose)
 	}
-	q := s.q.WithTx(tx)
 	m, err := q.GetMembership(ctx, id)
 	if err != nil {
 		return err
@@ -507,13 +515,16 @@ func (s *Service) RemindEnding(ctx context.Context) (int, error) {
 	return n, err
 }
 
-// RunMembershipReminders calls RemindEnding every ten minutes until ctx ends.
-func (s *Service) RunMembershipReminders(ctx context.Context) {
+// RunPurchases reminds members and looks after gift cards every ten minutes until ctx ends.
+func (s *Service) RunPurchases(ctx context.Context) {
 	tick := time.NewTicker(10 * time.Minute)
 	defer tick.Stop()
 	for {
 		if _, err := s.RemindEnding(ctx); err != nil && ctx.Err() == nil {
 			s.log.Warn("orders: membership reminders", "err", err)
+		}
+		if err := s.TidyGiftCards(ctx); err != nil && ctx.Err() == nil {
+			s.log.Warn("orders: gift cards", "err", err)
 		}
 		select {
 		case <-ctx.Done():

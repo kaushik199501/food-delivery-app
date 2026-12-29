@@ -78,6 +78,8 @@ export default function OrdersScreen() {
       />
       <View style={styles.links}>
         <Button kind="link" title={t("member.title")} onPress={() => router.push("/membership")} />
+        <Button kind="link" title={t("invite.title")} onPress={() => router.push("/invite")} />
+        <Button kind="link" title={t("giftcard.title")} onPress={() => router.push("/gift-cards")} />
         <Button kind="link" title={t("fav.title")} onPress={() => router.push("/favourites")} />
         <Button kind="link" title={t("help.open")} onPress={() => router.push({ pathname: "/chat", params: { thread: "support:me" } })} />
         <Button kind="link" title={t("notify.title")} onPress={() => router.push("/notifications")} />

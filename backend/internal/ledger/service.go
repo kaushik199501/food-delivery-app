@@ -61,6 +61,12 @@ const (
 	// Added in #40: a membership sold, and one refunded (order_id holds its id).
 	KindMembershipSold   = "membership_sold"
 	KindMembershipRefund = "membership_refund"
+	// Added in #41 and #42 (order_id holds the credit or card id).
+	KindReferralCredit   = "referral_credit"
+	KindGiftCardSold     = "gift_card_sold"
+	KindGiftCardRefund   = "gift_card_refund"
+	KindGiftCardRedeemed = "gift_card_redeemed"
+	KindGiftCardExpired  = "gift_card_expired"
 )
 
 // Rules hold the commission terms. Launch defaults; a restaurant's own
@@ -175,7 +181,11 @@ var (
 	// #40: what members pay us, and what their benefits cost us.
 	accMemberFees     = platform("member_fees", "revenue", "Membership fees")
 	accMemberBenefits = platform("member_benefits", "expense", "Membership benefits")
-	accTCSPayable     = platform("tcs_payable", "liability", "TCS withheld (GST)")
+	// #41 and #42.
+	accReferrals       = platform("referrals", "expense", "Invite rewards")
+	accGiftCards       = platform("gift_cards", "liability", "Gift cards not used yet")
+	accGiftCardExpired = platform("gift_cards_expired", "revenue", "Gift cards that expired")
+	accTCSPayable      = platform("tcs_payable", "liability", "TCS withheld (GST)")
 )
 
 func accPrepaid(customer uuid.UUID) Account {

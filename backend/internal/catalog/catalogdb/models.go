@@ -592,6 +592,24 @@ type OrdersCouponRedemption struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
+type OrdersGiftCard struct {
+	ID             uuid.UUID          `json:"id"`
+	BuyerID        uuid.UUID          `json:"buyer_id"`
+	AmountPaise    int64              `json:"amount_paise"`
+	ToName         string             `json:"to_name"`
+	FromName       string             `json:"from_name"`
+	Message        string             `json:"message"`
+	Status         string             `json:"status"`
+	CodeHash       []byte             `json:"code_hash"`
+	IdempotencyKey string             `json:"idempotency_key"`
+	PaidAt         pgtype.Timestamptz `json:"paid_at"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+	RedeemedBy     pgtype.UUID        `json:"redeemed_by"`
+	ClosedAt       pgtype.Timestamptz `json:"closed_at"`
+	RemindedAt     pgtype.Timestamptz `json:"reminded_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type OrdersGroup struct {
 	ID             uuid.UUID          `json:"id"`
 	Code           string             `json:"code"`
@@ -762,6 +780,30 @@ type OrdersRating struct {
 	ModeratedAt   pgtype.Timestamptz `json:"moderated_at"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+type OrdersReferral struct {
+	FriendID         uuid.UUID          `json:"friend_id"`
+	ReferrerID       uuid.UUID          `json:"referrer_id"`
+	ID               uuid.UUID          `json:"id"`
+	BonusID          uuid.UUID          `json:"bonus_id"`
+	FriendPaise      int64              `json:"friend_paise"`
+	ReferrerPaise    int64              `json:"referrer_paise"`
+	MinOrderPaise    int64              `json:"min_order_paise"`
+	Status           string             `json:"status"`
+	RefusedFor       string             `json:"refused_for"`
+	ReferrerGotPaise int64              `json:"referrer_got_paise"`
+	OrderID          pgtype.UUID        `json:"order_id"`
+	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	DecidedAt        pgtype.Timestamptz `json:"decided_at"`
+	DecidedBy        pgtype.UUID        `json:"decided_by"`
+}
+
+type OrdersReferralCode struct {
+	CustomerID uuid.UUID          `json:"customer_id"`
+	Code       string             `json:"code"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 type OrdersRestaurantAlert struct {

@@ -463,6 +463,154 @@ paths:
         "200": { description: What is left, content: { application/json: { schema: { $ref: "#/components/schemas/Membership" } } } }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /v1/referral/offers/{code}:
+    get:
+      operationId: getReferralOffer
+      summary: What an invite code gives a new customer (public; the page behind an invite link)
+      security: []
+      parameters: [{ name: code, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: The offer, content: { application/json: { schema: { $ref: "#/components/schemas/ReferralRules" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/referral:
+    get:
+      operationId: getReferral
+      summary: The customer's invite code and link, the friends who used it, and the invite they used themselves
+      responses:
+        "200": { description: Invites, content: { application/json: { schema: { $ref: "#/components/schemas/Referral" } } } }
+  /v1/referral/use:
+    post:
+      operationId: useReferral
+      summary: >-
+        Use a friend's code, before the first order. Both get wallet credit when the first big enough delivery arrives.
+      requestBody: { $ref: "#/components/requestBodies/Code" }
+      responses:
+        "200": { description: Joined, content: { application/json: { schema: { $ref: "#/components/schemas/Referral" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/admin/referrals:
+    get:
+      operationId: adminReferrals
+      summary: Invite rules, the last 30 days, and invites the self-referral check refused (marketing; finance and support can look)
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200": { description: Report, content: { application/json: { schema: { $ref: "#/components/schemas/ReferralReport" } } } }
+  /v1/admin/referrals/rules:
+    put:
+      operationId: adminPutReferralRules
+      summary: Change the invite rules; codes already used keep the rewards they were promised (marketing)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ReferralRules" } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/ReferralRules" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/admin/referrals/{id}/allow:
+    post:
+      operationId: adminAllowReferral
+      summary: Pay a refused invite after all (marketing)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200":
+          description: Paid
+          content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/gift-cards:
+    get:
+      operationId: listGiftCards
+      summary: Gift cards the customer bought, newest first
+      responses:
+        "200":
+          description: Cards
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cards]
+                properties: { cards: { type: array, items: { $ref: "#/components/schemas/GiftCard" } } }
+    post:
+      operationId: buyGiftCard
+      summary: Buy a gift card; answers with a page to pay on. The same key never makes two cards.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [amount_paise, idempotency_key]
+              properties:
+                amount_paise: { type: integer, minimum: 10000, maximum: 1000000, multipleOf: 100 }
+                to_name: { type: string, maxLength: 60 }
+                from_name: { type: string, maxLength: 60 }
+                message: { type: string, maxLength: 200 }
+                idempotency_key: { type: string, minLength: 8, maxLength: 64 }
+                return_url: { type: string, description: "Where the payment page sends them back; bought=<id> is added to it" }
+      responses:
+        "200":
+          description: Waiting for payment
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [card]
+                properties: { checkout_url: { type: string }, card: { $ref: "#/components/schemas/GiftCard" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/gift-cards/look:
+    post:
+      operationId: lookAtGiftCard
+      summary: What a gift card holds, for whoever has its code (public; a POST so the code stays out of access logs)
+      security: []
+      requestBody: { $ref: "#/components/requestBodies/Code" }
+      responses:
+        "200": { description: The card, content: { application/json: { schema: { $ref: "#/components/schemas/GiftLook" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/gift-cards/redeem:
+    post:
+      operationId: redeemGiftCard
+      summary: Put a gift card's whole value in the customer's wallet, once
+      requestBody: { $ref: "#/components/requestBodies/Code" }
+      responses:
+        "200":
+          description: Added
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [amount_paise, balance_paise]
+                properties: { amount_paise: { type: integer }, balance_paise: { type: integer } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/gift-cards/{id}/check:
+    post:
+      operationId: checkGiftCard
+      summary: Ask the gateway about a card, when the buyer comes back from the payment page
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: The card, content: { application/json: { schema: { $ref: "#/components/schemas/GiftCard" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/gift-cards/{id}/cancel:
+    post:
+      operationId: cancelGiftCard
+      summary: Take back an unused card in its first week; the money goes back to where it was paid from
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: The card, content: { application/json: { schema: { $ref: "#/components/schemas/GiftCard" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/admin/gift-cards:
+    get:
+      operationId: adminGiftCards
+      summary: Gift cards and what unused ones still owe, without codes, names or messages (finance, support, marketing)
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [active, redeemed, cancelled, expired] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200": { description: Cards, content: { application/json: { schema: { $ref: "#/components/schemas/AdminGiftCards" } } } }
   /v1/admin/member-plans:
     get:
       operationId: adminListMemberPlans
@@ -942,6 +1090,11 @@ components:
     OrderID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     GroupCode: { name: code, in: path, required: true, schema: { type: string } }
   requestBodies:
+    Code:
+      required: true
+      content:
+        application/json:
+          schema: { type: object, additionalProperties: false, required: [code], properties: { code: { type: string } } }
     MemberPlan:
       required: true
       content: { application/json: { schema: { $ref: "#/components/schemas/MemberPlanInput" } } }
@@ -1434,7 +1587,7 @@ components:
       properties:
         id: { type: integer }
         amount_paise: { type: integer, description: "+ in, - out" }
-        kind: { type: string, enum: [refund, support_refund, order_payment, tip, adjustment, forfeit, membership, membership_refund] }
+        kind: { type: string, enum: [refund, support_refund, order_payment, tip, adjustment, forfeit, membership, membership_refund, referral, gift_card] }
         order_id: { type: string, format: uuid }
         note: { type: string }
         balance_after_paise: { type: integer }
@@ -1577,6 +1730,119 @@ components:
           properties:
             is_active: { type: boolean }
             members: { type: integer, description: Customers in a running period }
+    ReferralRules:
+      type: object
+      additionalProperties: false
+      required: [enabled, friend_paise, referrer_paise, min_order_paise, valid_days, monthly_limit]
+      properties:
+        enabled: { type: boolean }
+        friend_paise: { type: integer, description: The new customer gets }
+        referrer_paise: { type: integer, description: The one who invited gets }
+        min_order_paise: { type: integer, description: Food in the order that counts }
+        valid_days: { type: integer }
+        monthly_limit: { type: integer, description: Friends that pay a referrer in a calendar month }
+    Referral:
+      type: object
+      required: [rules, code, url, earned_paise, this_month, friends, can_use_code]
+      properties:
+        rules: { $ref: "#/components/schemas/ReferralRules" }
+        code: { type: string }
+        url: { type: string }
+        earned_paise: { type: integer }
+        this_month: { type: integer }
+        can_use_code: { type: boolean, description: They have not ordered or used a code yet }
+        friends:
+          type: array
+          items:
+            type: object
+            required: [joined_at, status, reward_paise]
+            properties:
+              joined_at: { type: string, format: date-time }
+              status: { $ref: "#/components/schemas/ReferralStatus" }
+              reward_paise: { type: integer }
+        claim:
+          type: object
+          required: [status, reward_paise, min_order_paise, expires_at]
+          properties:
+            status: { $ref: "#/components/schemas/ReferralStatus" }
+            reward_paise: { type: integer }
+            min_order_paise: { type: integer }
+            expires_at: { type: string, format: date-time }
+    ReferralStatus: { type: string, enum: [waiting, rewarded, expired, refused] }
+    ReferralReport:
+      type: object
+      required: [rules, last_30_days, refused, has_more]
+      properties:
+        rules: { $ref: "#/components/schemas/ReferralRules" }
+        last_30_days:
+          type: object
+          required: [joined, rewarded, refused, friend_paise, referrer_paise]
+          properties:
+            joined: { type: integer }
+            rewarded: { type: integer }
+            refused: { type: integer }
+            friend_paise: { type: integer }
+            referrer_paise: { type: integer }
+        refused: { type: array, items: { $ref: "#/components/schemas/RefusedReferral" } }
+        has_more: { type: boolean }
+    RefusedReferral:
+      type: object
+      required: [id, friend_id, referrer_id, reason, order_id, order_code, paise, at]
+      properties:
+        id: { type: string, format: uuid }
+        friend_id: { type: string, format: uuid }
+        referrer_id: { type: string, format: uuid }
+        reason: { type: string, enum: [same_address] }
+        order_id: { type: string, format: uuid }
+        order_code: { type: string }
+        paise: { type: integer, description: What paying it would cost }
+        at: { type: string, format: date-time }
+    GiftStatus: { type: string, enum: [pending, active, redeemed, cancelled, expired] }
+    GiftCard:
+      type: object
+      required: [id, amount_paise, to_name, from_name, message, status]
+      properties:
+        id: { type: string, format: uuid }
+        amount_paise: { type: integer }
+        to_name: { type: string }
+        from_name: { type: string }
+        message: { type: string }
+        status: { $ref: "#/components/schemas/GiftStatus" }
+        code: { type: string, description: Set while the card can be used }
+        url: { type: string, description: "The link to send; the code sits after the #" }
+        bought_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        refund_until: { type: string, format: date-time, description: Set while the buyer can take it back }
+    GiftLook:
+      type: object
+      required: [amount_paise, to_name, from_name, message, status]
+      properties:
+        amount_paise: { type: integer }
+        to_name: { type: string }
+        from_name: { type: string }
+        message: { type: string }
+        status: { $ref: "#/components/schemas/GiftStatus" }
+        expires_at: { type: string, format: date-time }
+    AdminGiftCards:
+      type: object
+      required: [unused_cards, unused_paise, cards, has_more]
+      properties:
+        unused_cards: { type: integer }
+        unused_paise: { type: integer }
+        has_more: { type: boolean }
+        cards: { type: array, items: { $ref: "#/components/schemas/AdminGiftCard" } }
+    AdminGiftCard:
+      type: object
+      required: [id, amount_paise, status, bought_at, expires_at, buyer_id]
+      properties:
+        id: { type: string, format: uuid }
+        amount_paise: { type: integer }
+        status: { $ref: "#/components/schemas/GiftStatus" }
+        bought_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        closed_at: { type: string, format: date-time }
+        buyer_id: { type: string, format: uuid }
+        redeemed_by: { type: string, format: uuid }
     MemberPeriod:
       allOf:
         - $ref: "#/components/schemas/MemberBenefits"

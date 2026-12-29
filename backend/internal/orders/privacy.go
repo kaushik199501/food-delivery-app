@@ -53,6 +53,15 @@ const myDataSQL = `SELECT json_build_object(
   'memberships', coalesce((SELECT json_agg(json_build_object('plan', b.plan_name, 'price_paise', b.price_paise, 'method', b.method,
       'status', b.status, 'starts_at', b.starts_at, 'ends_at', b.ends_at, 'cancelled_at', b.cancelled_at, 'at', b.created_at) ORDER BY b.created_at DESC)
       FROM orders.memberships b WHERE b.customer_id = $1), '[]'),
+  'invites', json_build_object(
+      'code', (SELECT code FROM orders.referral_codes WHERE customer_id = $1),
+      'friends', coalesce((SELECT json_agg(json_build_object('status', r.status, 'reward_paise', r.referrer_got_paise, 'at', r.created_at)
+          ORDER BY r.created_at DESC) FROM orders.referrals r WHERE r.referrer_id = $1), '[]'),
+      'joined_with_invite', (SELECT json_build_object('status', r.status, 'reward_paise', r.friend_paise, 'at', r.created_at)
+          FROM orders.referrals r WHERE r.friend_id = $1)),
+  'gift_cards', coalesce((SELECT json_agg(json_build_object('amount_paise', c.amount_paise, 'bought', c.buyer_id = $1,
+      'to', CASE WHEN c.buyer_id = $1 THEN c.to_name END, 'message', c.message, 'status', c.status, 'at', c.created_at) ORDER BY c.created_at DESC)
+      FROM orders.gift_cards c WHERE c.buyer_id = $1 OR c.redeemed_by = $1), '[]'),
   'wallet', json_build_object(
       'balance_paise', coalesce((SELECT balance_paise FROM payments.wallets WHERE customer_id = $1), 0),
       'history', coalesce((SELECT json_agg(json_build_object('amount_paise', w.amount_paise, 'kind', w.kind, 'note', w.note,
@@ -82,6 +91,9 @@ func (s *Service) Erase(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 			receiver_name = '', receiver_phone = '', gift_message = '', track_token = NULL,
 			delivery_lat = round(delivery_lat::numeric, 2), delivery_lng = round(delivery_lng::numeric, 2) WHERE customer_id = $1`,
 		`UPDATE orders.memberships SET status = 'cancelled', cancelled_at = now() WHERE customer_id = $1 AND status <> 'cancelled'`,
+		`DELETE FROM orders.referral_codes WHERE customer_id = $1`,
+		// Cards already sent stay good; the names and words go.
+		`UPDATE orders.gift_cards SET to_name = '', from_name = '', message = '' WHERE buyer_id = $1`,
 		`UPDATE orders.ratings SET review = '', review_status = CASE WHEN review_status = 'none' THEN 'none' ELSE 'hidden' END WHERE customer_id = $1`,
 	} {
 		if _, err := tx.Exec(ctx, q, id); err != nil {

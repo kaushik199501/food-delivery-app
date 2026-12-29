@@ -74,3 +74,43 @@ func TestMembershipBooks(t *testing.T) {
 	}
 	trial(t, s)
 }
+
+// #41 and #42: invite rewards and gift cards end up in wallets or as income.
+func TestReferralAndGiftCardBooks(t *testing.T) {
+	s, _, _ := setup(t)
+	ctx := context.Background()
+	buyer, friend := uuid.New(), uuid.New()
+	send := func(kind, event string, id, customer uuid.UUID, paise int64) {
+		t.Helper()
+		b, _ := json.Marshal(PurchaseEvent{Event: event, Kind: kind, ID: id, CustomerID: customer, AmountPaise: paise, Method: "online", RefundTo: "source"})
+		for range 2 {
+			if err := s.HandleMessage(ctx, TopicPurchase, b); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	want := func(a Account, paise int64) {
+		t.Helper()
+		if got := balance(t, s, a.Code); got != paise && got != -paise {
+			t.Fatalf("%s: %d, want %d", a.Code, got, paise)
+		}
+	}
+	send("referral", "joined", uuid.New(), friend, 7500)
+	send("referral", "invited", uuid.New(), buyer, 5000)
+	want(accReferrals, 12500)
+	want(accWallet(buyer), 5000)
+
+	used, back, old := uuid.New(), uuid.New(), uuid.New()
+	for _, id := range []uuid.UUID{used, back, old} {
+		send("gift_card", "paid", id, buyer, 50000)
+	}
+	want(accGiftCards, 150000)
+	send("gift_card", "redeemed", used, friend, 50000)
+	send("gift_card", "refunded", back, buyer, 50000)
+	send("gift_card", "expired", old, buyer, 50000)
+	want(accGiftCards, 0)
+	want(accWallet(friend), 57500)
+	want(accGiftCardExpired, 50000)
+	want(accGateway, 100000)
+	trial(t, s)
+}

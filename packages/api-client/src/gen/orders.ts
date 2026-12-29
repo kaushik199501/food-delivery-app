@@ -600,6 +600,211 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/referral/offers/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What an invite code gives a new customer (public; the page behind an invite link) */
+        get: operations["getReferralOffer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/referral": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The customer's invite code and link, the friends who used it, and the invite they used themselves */
+        get: operations["getReferral"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/referral/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Use a friend's code, before the first order. Both get wallet credit when the first big enough delivery arrives. */
+        post: operations["useReferral"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/referrals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Invite rules, the last 30 days, and invites the self-referral check refused (marketing; finance and support can look) */
+        get: operations["adminReferrals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/referrals/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change the invite rules; codes already used keep the rewards they were promised (marketing) */
+        put: operations["adminPutReferralRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/referrals/{id}/allow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pay a refused invite after all (marketing) */
+        post: operations["adminAllowReferral"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gift-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gift cards the customer bought, newest first */
+        get: operations["listGiftCards"];
+        put?: never;
+        /** Buy a gift card; answers with a page to pay on. The same key never makes two cards. */
+        post: operations["buyGiftCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gift-cards/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What a gift card holds, for whoever has its code (public; a POST so the code stays out of access logs) */
+        post: operations["lookAtGiftCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gift-cards/redeem": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put a gift card's whole value in the customer's wallet, once */
+        post: operations["redeemGiftCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gift-cards/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the gateway about a card, when the buyer comes back from the payment page */
+        post: operations["checkGiftCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gift-cards/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take back an unused card in its first week; the money goes back to where it was paid from */
+        post: operations["cancelGiftCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/gift-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gift cards and what unused ones still owe, without codes, names or messages (finance, support, marketing) */
+        get: operations["adminGiftCards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/member-plans": {
         parameters: {
             query?: never;
@@ -1749,7 +1954,7 @@ export interface components {
             /** @description + in, - out */
             amount_paise: number;
             /** @enum {string} */
-            kind: "refund" | "support_refund" | "order_payment" | "tip" | "adjustment" | "forfeit" | "membership" | "membership_refund";
+            kind: "refund" | "support_refund" | "order_payment" | "tip" | "adjustment" | "forfeit" | "membership" | "membership_refund" | "referral" | "gift_card";
             /** Format: uuid */
             order_id?: string;
             note: string;
@@ -1895,6 +2100,126 @@ export interface components {
             is_active: boolean;
             /** @description Customers in a running period */
             members: number;
+        };
+        ReferralRules: {
+            enabled: boolean;
+            /** @description The new customer gets */
+            friend_paise: number;
+            /** @description The one who invited gets */
+            referrer_paise: number;
+            /** @description Food in the order that counts */
+            min_order_paise: number;
+            valid_days: number;
+            /** @description Friends that pay a referrer in a calendar month */
+            monthly_limit: number;
+        };
+        Referral: {
+            rules: components["schemas"]["ReferralRules"];
+            code: string;
+            url: string;
+            earned_paise: number;
+            this_month: number;
+            /** @description They have not ordered or used a code yet */
+            can_use_code: boolean;
+            friends: {
+                /** Format: date-time */
+                joined_at: string;
+                status: components["schemas"]["ReferralStatus"];
+                reward_paise: number;
+            }[];
+            claim?: {
+                status: components["schemas"]["ReferralStatus"];
+                reward_paise: number;
+                min_order_paise: number;
+                /** Format: date-time */
+                expires_at: string;
+            };
+        };
+        /** @enum {string} */
+        ReferralStatus: "waiting" | "rewarded" | "expired" | "refused";
+        ReferralReport: {
+            rules: components["schemas"]["ReferralRules"];
+            last_30_days: {
+                joined: number;
+                rewarded: number;
+                refused: number;
+                friend_paise: number;
+                referrer_paise: number;
+            };
+            refused: components["schemas"]["RefusedReferral"][];
+            has_more: boolean;
+        };
+        RefusedReferral: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            friend_id: string;
+            /** Format: uuid */
+            referrer_id: string;
+            /** @enum {string} */
+            reason: "same_address";
+            /** Format: uuid */
+            order_id: string;
+            order_code: string;
+            /** @description What paying it would cost */
+            paise: number;
+            /** Format: date-time */
+            at: string;
+        };
+        /** @enum {string} */
+        GiftStatus: "pending" | "active" | "redeemed" | "cancelled" | "expired";
+        GiftCard: {
+            /** Format: uuid */
+            id: string;
+            amount_paise: number;
+            to_name: string;
+            from_name: string;
+            message: string;
+            status: components["schemas"]["GiftStatus"];
+            /** @description Set while the card can be used */
+            code?: string;
+            /** @description The link to send; the code sits after the # */
+            url?: string;
+            /** Format: date-time */
+            bought_at?: string;
+            /** Format: date-time */
+            expires_at?: string;
+            /**
+             * Format: date-time
+             * @description Set while the buyer can take it back
+             */
+            refund_until?: string;
+        };
+        GiftLook: {
+            amount_paise: number;
+            to_name: string;
+            from_name: string;
+            message: string;
+            status: components["schemas"]["GiftStatus"];
+            /** Format: date-time */
+            expires_at?: string;
+        };
+        AdminGiftCards: {
+            unused_cards: number;
+            unused_paise: number;
+            has_more: boolean;
+            cards: components["schemas"]["AdminGiftCard"][];
+        };
+        AdminGiftCard: {
+            /** Format: uuid */
+            id: string;
+            amount_paise: number;
+            status: components["schemas"]["GiftStatus"];
+            /** Format: date-time */
+            bought_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            closed_at?: string;
+            /** Format: uuid */
+            buyer_id: string;
+            /** Format: uuid */
+            redeemed_by?: string;
         };
         MemberPeriod: components["schemas"]["MemberBenefits"] & {
             /** Format: uuid */
@@ -2196,6 +2521,13 @@ export interface components {
         GroupCode: string;
     };
     requestBodies: {
+        Code: {
+            content: {
+                "application/json": {
+                    code: string;
+                };
+            };
+        };
         MemberPlan: {
             content: {
                 "application/json": components["schemas"]["MemberPlanInput"];
@@ -3066,6 +3398,322 @@ export interface operations {
             };
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    getReferralOffer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The offer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferralRules"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getReferral: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Invites */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Referral"];
+                };
+            };
+        };
+    };
+    useReferral: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Code"];
+        responses: {
+            /** @description Joined */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Referral"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    adminReferrals: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferralReport"];
+                };
+            };
+        };
+    };
+    adminPutReferralRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferralRules"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferralRules"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    adminAllowReferral: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paid */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        status: string;
+                    };
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    listGiftCards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cards */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cards: components["schemas"]["GiftCard"][];
+                    };
+                };
+            };
+        };
+    };
+    buyGiftCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    amount_paise: number;
+                    to_name?: string;
+                    from_name?: string;
+                    message?: string;
+                    idempotency_key: string;
+                    /** @description Where the payment page sends them back; bought=<id> is added to it */
+                    return_url?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Waiting for payment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        checkout_url?: string;
+                        card: components["schemas"]["GiftCard"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    lookAtGiftCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Code"];
+        responses: {
+            /** @description The card */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GiftLook"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    redeemGiftCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Code"];
+        responses: {
+            /** @description Added */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        amount_paise: number;
+                        balance_paise: number;
+                    };
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    checkGiftCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The card */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GiftCard"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    cancelGiftCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The card */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GiftCard"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    adminGiftCards: {
+        parameters: {
+            query?: {
+                status?: "active" | "redeemed" | "cancelled" | "expired";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cards */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminGiftCards"];
+                };
+            };
         };
     };
     adminListMemberPlans: {

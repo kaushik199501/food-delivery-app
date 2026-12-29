@@ -1,6 +1,7 @@
 "use client";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
+import Link from "next/link";
 
 import { useI18n } from "@/lib/i18n";
 import { mine, useSession } from "@/lib/session";
@@ -40,6 +41,9 @@ function History() {
       <div className="panel">
         <span>{t("wallet.balance")}</span>
         <strong style={{ font: "800 2.4rem/1 var(--display)" }}>{money(wallet.data.pages[0]?.balance_paise ?? 0)}</strong>
+        <p>
+          <Link href="/gift">{t("giftcard.have")}</Link>
+        </p>
       </div>
       {txns.length ? (
         <ul className="rows">

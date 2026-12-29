@@ -81,6 +81,8 @@ type Service struct {
 	// ratingRules are the admin's settings for ratings and tips (#28).
 	ratingRules *settings.Store[RatingRules]
 	opsRules    *settings.Store[OpsRules]
+	referral    *settings.Store[ReferralRules]
+	giftSecret  []byte
 	blobs       blob.Store // private files: complaint photos
 	badges      badgeCache
 	plans       planCache
@@ -107,7 +109,8 @@ func NewService(pool *pgxpool.Pool, catalog Catalog, pricing Pricing, pay *payme
 	support := settings.New("support", backend, DefaultSupportRules, 30*time.Second, log)
 	ratingRules := settings.New("ratings", backend, DefaultRatingRules, 30*time.Second, log)
 	opsRules := settings.New("restaurant_ops", backend, DefaultOpsRules, 30*time.Second, log)
-	svc := &Service{pool: pool, q: q, catalog: catalog, pricing: store, guards: guards, support: support, ratingRules: ratingRules, opsRules: opsRules, pay: pay, log: log}
+	svc := &Service{pool: pool, q: q, catalog: catalog, pricing: store, guards: guards, support: support, ratingRules: ratingRules, opsRules: opsRules, pay: pay,
+		referral: settings.New("referral", backend, DefaultReferralRules, 30*time.Second, log), log: log}
 	pay.SetOrders(svc)
 	return svc
 }
@@ -1028,6 +1031,11 @@ func (s *Service) transition(ctx context.Context, c *auth.Claims, actor string, 
 		updated, err := qtx.GetOrder(ctx, id)
 		if err != nil {
 			return err
+		}
+		if updated.Status == StatusDelivered {
+			if err := s.rewardReferral(ctx, tx, updated); err != nil {
+				return err
+			}
 		}
 		if updated.Status == StatusPlaced {
 			return outbox(ctx, qtx, TopicOrderPlaced, updated) // a scheduled order reaching the kitchen

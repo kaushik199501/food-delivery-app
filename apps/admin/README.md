@@ -56,6 +56,8 @@ in **Staff**; `idctl create-staff -role staff_support` works too.
   picture. Switch on/off and reorder with one click (instant, undone if the server refuses).
 - **Membership** (#40): the plans on sale, their benefits, price and refund days, and how many members each has. Changes
   apply to new purchases only.
+- **Invites** (#41): rewards and limits, the last 30 days, and invites refused as self-referrals, which can be paid after all.
+- **Gift cards** (#42): cards sold, their status and what unused ones still owe. Codes, names and messages are never shown.
 - **Coupons**: every coupon with what it gives, where, who pays (platform or the restaurant), limits,
   uses and total given. Add or edit with field-level errors; switch on/off with one click (instant,
   undone if refused). Codes can't change once made; private coupons work only when typed.

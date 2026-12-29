@@ -53,6 +53,8 @@ var staffAccess = []access{
 
 	{prefix: "/v1/admin/orders", write: []string{RoleStaffOps, RoleStaffSupport}, read: []string{RoleStaffFinance}},
 	{prefix: "/v1/admin/member-plans", write: []string{RoleStaffMarketing}, read: []string{RoleStaffFinance, RoleStaffSupport}},
+	{prefix: "/v1/admin/referrals", write: []string{RoleStaffMarketing}, read: []string{RoleStaffFinance, RoleStaffSupport}},
+	{prefix: "/v1/admin/gift-cards", read: []string{RoleStaffFinance, RoleStaffSupport, RoleStaffMarketing}},
 	{prefix: "/v1/admin/customers", write: []string{RoleStaffSupport}, read: []string{RoleStaffFinance}},
 	{prefix: "/v1/admin/tickets", write: []string{RoleStaffSupport}, read: []string{RoleStaffFinance, RoleStaffOps}},
 	{prefix: "/v1/admin/reviews", write: []string{RoleStaffSupport}, read: []string{RoleStaffCatalog}},

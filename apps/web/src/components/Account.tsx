@@ -16,6 +16,8 @@ const LINKS = [
   ["/account/addresses", "address.title"],
   ["/account/membership", "member.title"],
   ["/account/wallet", "wallet.title"],
+  ["/account/gift-cards", "giftcard.title"],
+  ["/account/invite", "invite.title"],
   ["/account/notifications", "notify.title"],
   ["/account/privacy", "privacy.title"],
   ["/chat/support", "help.open"],

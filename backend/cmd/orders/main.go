@@ -120,11 +120,19 @@ func run(log *slog.Logger) error {
 	} else {
 		svc.SetBlobs(blob.Disk{Dir: config.Env("BLOB_DIR", "./data/blobs")})
 	}
+	giftSecret := config.Env("GIFT_CARD_SECRET", "")
+	if giftSecret == "" {
+		if config.Env("APP_ENV", "dev") == "production" {
+			return errors.New("GIFT_CARD_SECRET is required in production")
+		}
+		giftSecret = "dev-only-gift-card-secret"
+	}
+	svc.SetGiftSecret(giftSecret)
 	svc.SetWebURL(config.Env("CUSTOMER_WEB_URL", "http://localhost:3002"))
 	go pay.Run(ctx)
 	go svc.RunPaymentExpiry(ctx)
 	go svc.RunScheduled(ctx)                                                    // orders for a later slot reach their kitchens (#35)
-	go svc.RunMembershipReminders(ctx)                                          // periods about to end (#40)
+	go svc.RunPurchases(ctx)                                                    // memberships and gift cards about to end (#40, #42)
 	go svc.RunGroupCleanup(ctx)                                                 // old shared carts (#38)
 	go svc.RunAcceptTimeout(ctx)                                                // orders the kitchen never answered (#29)
 	go privacy.RunErasures(ctx, pool, "orders", 15*time.Second, svc.Erase, log) // deleted accounts (#31)

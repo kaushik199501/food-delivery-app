@@ -13,6 +13,39 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activateGiftCard = `-- name: ActivateGiftCard :one
+UPDATE orders.gift_cards SET status = 'active', paid_at = now(), expires_at = $1
+WHERE id = $2 AND status = 'pending' RETURNING id, buyer_id, amount_paise, to_name, from_name, message, status, code_hash, idempotency_key, paid_at, expires_at, redeemed_by, closed_at, reminded_at, created_at
+`
+
+type ActivateGiftCardParams struct {
+	ExpiresAt *time.Time `json:"expires_at"`
+	ID        uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) ActivateGiftCard(ctx context.Context, arg ActivateGiftCardParams) (OrdersGiftCard, error) {
+	row := q.db.QueryRow(ctx, activateGiftCard, arg.ExpiresAt, arg.ID)
+	var i OrdersGiftCard
+	err := row.Scan(
+		&i.ID,
+		&i.BuyerID,
+		&i.AmountPaise,
+		&i.ToName,
+		&i.FromName,
+		&i.Message,
+		&i.Status,
+		&i.CodeHash,
+		&i.IdempotencyKey,
+		&i.PaidAt,
+		&i.ExpiresAt,
+		&i.RedeemedBy,
+		&i.ClosedAt,
+		&i.RemindedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const activateMembership = `-- name: ActivateMembership :one
 UPDATE orders.memberships SET status = 'active', starts_at = $1, ends_at = $2, paid_at = now()
 WHERE id = $3 AND status = 'pending' RETURNING id, customer_id, plan_id, plan_name, price_paise, days, free_delivery, free_delivery_min_paise, discount_bps, discount_max_paise, discount_min_paise, refund_days, status, method, idempotency_key, starts_at, ends_at, paid_at, cancelled_at, refund_to, reminded_at, created_at
@@ -52,6 +85,58 @@ func (q *Queries) ActivateMembership(ctx context.Context, arg ActivateMembership
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const adminGiftCards = `-- name: AdminGiftCards :many
+SELECT id, amount_paise, status, paid_at, expires_at, closed_at, buyer_id, redeemed_by FROM orders.gift_cards
+WHERE status <> 'pending' AND ($1::text IS NULL OR status = $1)
+ORDER BY created_at DESC LIMIT $3 OFFSET $2
+`
+
+type AdminGiftCardsParams struct {
+	Status pgtype.Text `json:"status"`
+	Off    int32       `json:"off"`
+	Lim    int32       `json:"lim"`
+}
+
+type AdminGiftCardsRow struct {
+	ID          uuid.UUID     `json:"id"`
+	AmountPaise int64         `json:"amount_paise"`
+	Status      string        `json:"status"`
+	PaidAt      *time.Time    `json:"paid_at"`
+	ExpiresAt   *time.Time    `json:"expires_at"`
+	ClosedAt    *time.Time    `json:"closed_at"`
+	BuyerID     uuid.UUID     `json:"buyer_id"`
+	RedeemedBy  uuid.NullUUID `json:"redeemed_by"`
+}
+
+func (q *Queries) AdminGiftCards(ctx context.Context, arg AdminGiftCardsParams) ([]AdminGiftCardsRow, error) {
+	rows, err := q.db.Query(ctx, adminGiftCards, arg.Status, arg.Off, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminGiftCardsRow{}
+	for rows.Next() {
+		var i AdminGiftCardsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AmountPaise,
+			&i.Status,
+			&i.PaidAt,
+			&i.ExpiresAt,
+			&i.ClosedAt,
+			&i.BuyerID,
+			&i.RedeemedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const adminListOrders = `-- name: AdminListOrders :many
@@ -252,6 +337,51 @@ func (q *Queries) CancelMembership(ctx context.Context, arg CancelMembershipPara
 	return i, err
 }
 
+const claimEndingGiftCards = `-- name: ClaimEndingGiftCards :many
+UPDATE orders.gift_cards SET reminded_at = now()
+WHERE id IN (SELECT x.id FROM orders.gift_cards x WHERE x.status = 'active' AND x.reminded_at IS NULL
+             AND x.expires_at > now() AND x.expires_at < now() + interval '30 days'
+             ORDER BY x.expires_at LIMIT 200 FOR UPDATE SKIP LOCKED)
+RETURNING id, buyer_id, amount_paise, to_name, from_name, message, status, code_hash, idempotency_key, paid_at, expires_at, redeemed_by, closed_at, reminded_at, created_at
+`
+
+// Unused cards with a month left; the buyer is reminded once.
+func (q *Queries) ClaimEndingGiftCards(ctx context.Context) ([]OrdersGiftCard, error) {
+	rows, err := q.db.Query(ctx, claimEndingGiftCards)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersGiftCard{}
+	for rows.Next() {
+		var i OrdersGiftCard
+		if err := rows.Scan(
+			&i.ID,
+			&i.BuyerID,
+			&i.AmountPaise,
+			&i.ToName,
+			&i.FromName,
+			&i.Message,
+			&i.Status,
+			&i.CodeHash,
+			&i.IdempotencyKey,
+			&i.PaidAt,
+			&i.ExpiresAt,
+			&i.RedeemedBy,
+			&i.ClosedAt,
+			&i.RemindedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const claimEndingMemberships = `-- name: ClaimEndingMemberships :many
 UPDATE orders.memberships m SET reminded_at = now()
 WHERE m.id IN (
@@ -345,6 +475,40 @@ func (q *Queries) ClaimOutbox(ctx context.Context, maxRows int32) ([]ClaimOutbox
 		return nil, err
 	}
 	return items, nil
+}
+
+const closeGiftCard = `-- name: CloseGiftCard :one
+UPDATE orders.gift_cards SET status = $1, redeemed_by = $2, closed_at = now()
+WHERE id = $3 AND status = 'active' RETURNING id, buyer_id, amount_paise, to_name, from_name, message, status, code_hash, idempotency_key, paid_at, expires_at, redeemed_by, closed_at, reminded_at, created_at
+`
+
+type CloseGiftCardParams struct {
+	Status     string        `json:"status"`
+	RedeemedBy uuid.NullUUID `json:"redeemed_by"`
+	ID         uuid.UUID     `json:"id"`
+}
+
+func (q *Queries) CloseGiftCard(ctx context.Context, arg CloseGiftCardParams) (OrdersGiftCard, error) {
+	row := q.db.QueryRow(ctx, closeGiftCard, arg.Status, arg.RedeemedBy, arg.ID)
+	var i OrdersGiftCard
+	err := row.Scan(
+		&i.ID,
+		&i.BuyerID,
+		&i.AmountPaise,
+		&i.ToName,
+		&i.FromName,
+		&i.Message,
+		&i.Status,
+		&i.CodeHash,
+		&i.IdempotencyKey,
+		&i.PaidAt,
+		&i.ExpiresAt,
+		&i.RedeemedBy,
+		&i.ClosedAt,
+		&i.RemindedAt,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const countLiveOrders = `-- name: CountLiveOrders :one
@@ -513,6 +677,57 @@ func (q *Queries) CreateCoupon(ctx context.Context, arg CreateCouponParams) (Ord
 	return i, err
 }
 
+const createGiftCard = `-- name: CreateGiftCard :one
+
+INSERT INTO orders.gift_cards (id, buyer_id, amount_paise, to_name, from_name, message, code_hash, idempotency_key)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, buyer_id, amount_paise, to_name, from_name, message, status, code_hash, idempotency_key, paid_at, expires_at, redeemed_by, closed_at, reminded_at, created_at
+`
+
+type CreateGiftCardParams struct {
+	ID             uuid.UUID `json:"id"`
+	BuyerID        uuid.UUID `json:"buyer_id"`
+	AmountPaise    int64     `json:"amount_paise"`
+	ToName         string    `json:"to_name"`
+	FromName       string    `json:"from_name"`
+	Message        string    `json:"message"`
+	CodeHash       []byte    `json:"code_hash"`
+	IdempotencyKey string    `json:"idempotency_key"`
+}
+
+// Gift cards (#42) -----------------------------------------------------------
+func (q *Queries) CreateGiftCard(ctx context.Context, arg CreateGiftCardParams) (OrdersGiftCard, error) {
+	row := q.db.QueryRow(ctx, createGiftCard,
+		arg.ID,
+		arg.BuyerID,
+		arg.AmountPaise,
+		arg.ToName,
+		arg.FromName,
+		arg.Message,
+		arg.CodeHash,
+		arg.IdempotencyKey,
+	)
+	var i OrdersGiftCard
+	err := row.Scan(
+		&i.ID,
+		&i.BuyerID,
+		&i.AmountPaise,
+		&i.ToName,
+		&i.FromName,
+		&i.Message,
+		&i.Status,
+		&i.CodeHash,
+		&i.IdempotencyKey,
+		&i.PaidAt,
+		&i.ExpiresAt,
+		&i.RedeemedBy,
+		&i.ClosedAt,
+		&i.RemindedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const createMemberPlan = `-- name: CreateMemberPlan :one
 INSERT INTO orders.member_plans (name, price_paise, days, free_delivery, free_delivery_min_paise, discount_bps, discount_max_paise, discount_min_paise, refund_days, is_active, created_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -619,6 +834,67 @@ func (q *Queries) CreateMembership(ctx context.Context, arg CreateMembershipPara
 	return i, err
 }
 
+const createReferral = `-- name: CreateReferral :one
+INSERT INTO orders.referrals (friend_id, referrer_id, friend_paise, referrer_paise, min_order_paise, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT DO NOTHING
+RETURNING friend_id, referrer_id, id, bonus_id, friend_paise, referrer_paise, min_order_paise, status, refused_for, referrer_got_paise, order_id, expires_at, created_at, decided_at, decided_by
+`
+
+type CreateReferralParams struct {
+	FriendID      uuid.UUID `json:"friend_id"`
+	ReferrerID    uuid.UUID `json:"referrer_id"`
+	FriendPaise   int64     `json:"friend_paise"`
+	ReferrerPaise int64     `json:"referrer_paise"`
+	MinOrderPaise int64     `json:"min_order_paise"`
+	ExpiresAt     time.Time `json:"expires_at"`
+}
+
+func (q *Queries) CreateReferral(ctx context.Context, arg CreateReferralParams) (OrdersReferral, error) {
+	row := q.db.QueryRow(ctx, createReferral,
+		arg.FriendID,
+		arg.ReferrerID,
+		arg.FriendPaise,
+		arg.ReferrerPaise,
+		arg.MinOrderPaise,
+		arg.ExpiresAt,
+	)
+	var i OrdersReferral
+	err := row.Scan(
+		&i.FriendID,
+		&i.ReferrerID,
+		&i.ID,
+		&i.BonusID,
+		&i.FriendPaise,
+		&i.ReferrerPaise,
+		&i.MinOrderPaise,
+		&i.Status,
+		&i.RefusedFor,
+		&i.ReferrerGotPaise,
+		&i.OrderID,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+		&i.DecidedAt,
+		&i.DecidedBy,
+	)
+	return i, err
+}
+
+const createReferralCode = `-- name: CreateReferralCode :exec
+INSERT INTO orders.referral_codes (customer_id, code) VALUES ($1, $2) ON CONFLICT DO NOTHING
+`
+
+type CreateReferralCodeParams struct {
+	CustomerID uuid.UUID `json:"customer_id"`
+	Code       string    `json:"code"`
+}
+
+// A clash on the code is retried by the caller; on the customer it is a race both win.
+func (q *Queries) CreateReferralCode(ctx context.Context, arg CreateReferralCodeParams) error {
+	_, err := q.db.Exec(ctx, createReferralCode, arg.CustomerID, arg.Code)
+	return err
+}
+
 const createTicket = `-- name: CreateTicket :one
 
 INSERT INTO orders.tickets (order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, escalated_reason)
@@ -718,6 +994,33 @@ func (q *Queries) CustomerRefundsSince(ctx context.Context, arg CustomerRefundsS
 	return i, err
 }
 
+const decideReferral = `-- name: DecideReferral :exec
+UPDATE orders.referrals SET status = $1, refused_for = $2, referrer_got_paise = $3,
+    order_id = coalesce($4, order_id), decided_at = now(), decided_by = $5
+WHERE friend_id = $6
+`
+
+type DecideReferralParams struct {
+	Status           string        `json:"status"`
+	RefusedFor       string        `json:"refused_for"`
+	ReferrerGotPaise int64         `json:"referrer_got_paise"`
+	OrderID          uuid.NullUUID `json:"order_id"`
+	DecidedBy        uuid.NullUUID `json:"decided_by"`
+	FriendID         uuid.UUID     `json:"friend_id"`
+}
+
+func (q *Queries) DecideReferral(ctx context.Context, arg DecideReferralParams) error {
+	_, err := q.db.Exec(ctx, decideReferral,
+		arg.Status,
+		arg.RefusedFor,
+		arg.ReferrerGotPaise,
+		arg.OrderID,
+		arg.DecidedBy,
+		arg.FriendID,
+	)
+	return err
+}
+
 const deleteGroupMember = `-- name: DeleteGroupMember :execrows
 DELETE FROM orders.group_members WHERE group_id = $1 AND user_id = $2
 `
@@ -803,6 +1106,49 @@ func (q *Queries) DisputedTickets(ctx context.Context, arg DisputedTicketsParams
 	return items, nil
 }
 
+const expireGiftCards = `-- name: ExpireGiftCards :many
+UPDATE orders.gift_cards SET status = 'expired', closed_at = now()
+WHERE id IN (SELECT x.id FROM orders.gift_cards x WHERE x.status = 'active' AND x.expires_at <= now()
+             ORDER BY x.expires_at LIMIT 200 FOR UPDATE SKIP LOCKED)
+RETURNING id, buyer_id, amount_paise, to_name, from_name, message, status, code_hash, idempotency_key, paid_at, expires_at, redeemed_by, closed_at, reminded_at, created_at
+`
+
+func (q *Queries) ExpireGiftCards(ctx context.Context) ([]OrdersGiftCard, error) {
+	rows, err := q.db.Query(ctx, expireGiftCards)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersGiftCard{}
+	for rows.Next() {
+		var i OrdersGiftCard
+		if err := rows.Scan(
+			&i.ID,
+			&i.BuyerID,
+			&i.AmountPaise,
+			&i.ToName,
+			&i.FromName,
+			&i.Message,
+			&i.Status,
+			&i.CodeHash,
+			&i.IdempotencyKey,
+			&i.PaidAt,
+			&i.ExpiresAt,
+			&i.RedeemedBy,
+			&i.ClosedAt,
+			&i.RemindedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getCouponByCode = `-- name: GetCouponByCode :one
 
 SELECT id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at FROM orders.coupons WHERE code = $1
@@ -833,6 +1179,33 @@ func (q *Queries) GetCouponByCode(ctx context.Context, code string) (OrdersCoupo
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getGiftCard = `-- name: GetGiftCard :one
+SELECT id, buyer_id, amount_paise, to_name, from_name, message, status, code_hash, idempotency_key, paid_at, expires_at, redeemed_by, closed_at, reminded_at, created_at FROM orders.gift_cards WHERE id = $1
+`
+
+func (q *Queries) GetGiftCard(ctx context.Context, id uuid.UUID) (OrdersGiftCard, error) {
+	row := q.db.QueryRow(ctx, getGiftCard, id)
+	var i OrdersGiftCard
+	err := row.Scan(
+		&i.ID,
+		&i.BuyerID,
+		&i.AmountPaise,
+		&i.ToName,
+		&i.FromName,
+		&i.Message,
+		&i.Status,
+		&i.CodeHash,
+		&i.IdempotencyKey,
+		&i.PaidAt,
+		&i.ExpiresAt,
+		&i.RedeemedBy,
+		&i.ClosedAt,
+		&i.RemindedAt,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -1205,6 +1578,46 @@ func (q *Queries) GetRating(ctx context.Context, orderID uuid.UUID) (OrdersRatin
 	return i, err
 }
 
+const getReferral = `-- name: GetReferral :one
+SELECT friend_id, referrer_id, id, bonus_id, friend_paise, referrer_paise, min_order_paise, status, refused_for, referrer_got_paise, order_id, expires_at, created_at, decided_at, decided_by FROM orders.referrals WHERE friend_id = $1
+`
+
+func (q *Queries) GetReferral(ctx context.Context, friendID uuid.UUID) (OrdersReferral, error) {
+	row := q.db.QueryRow(ctx, getReferral, friendID)
+	var i OrdersReferral
+	err := row.Scan(
+		&i.FriendID,
+		&i.ReferrerID,
+		&i.ID,
+		&i.BonusID,
+		&i.FriendPaise,
+		&i.ReferrerPaise,
+		&i.MinOrderPaise,
+		&i.Status,
+		&i.RefusedFor,
+		&i.ReferrerGotPaise,
+		&i.OrderID,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+		&i.DecidedAt,
+		&i.DecidedBy,
+	)
+	return i, err
+}
+
+const getReferralCode = `-- name: GetReferralCode :one
+
+SELECT code FROM orders.referral_codes WHERE customer_id = $1
+`
+
+// Referrals (#41) ------------------------------------------------------------
+func (q *Queries) GetReferralCode(ctx context.Context, customerID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getReferralCode, customerID)
+	var code string
+	err := row.Scan(&code)
+	return code, err
+}
+
 const getSetting = `-- name: GetSetting :one
 SELECT value FROM orders.settings WHERE key = $1
 `
@@ -1309,6 +1722,112 @@ func (q *Queries) GetTip(ctx context.Context, orderID uuid.UUID) (OrdersTip, err
 		&i.PaidAt,
 	)
 	return i, err
+}
+
+const giftCardByHash = `-- name: GiftCardByHash :one
+SELECT id, buyer_id, amount_paise, to_name, from_name, message, status, code_hash, idempotency_key, paid_at, expires_at, redeemed_by, closed_at, reminded_at, created_at FROM orders.gift_cards WHERE code_hash = $1 AND status <> 'pending'
+`
+
+func (q *Queries) GiftCardByHash(ctx context.Context, codeHash []byte) (OrdersGiftCard, error) {
+	row := q.db.QueryRow(ctx, giftCardByHash, codeHash)
+	var i OrdersGiftCard
+	err := row.Scan(
+		&i.ID,
+		&i.BuyerID,
+		&i.AmountPaise,
+		&i.ToName,
+		&i.FromName,
+		&i.Message,
+		&i.Status,
+		&i.CodeHash,
+		&i.IdempotencyKey,
+		&i.PaidAt,
+		&i.ExpiresAt,
+		&i.RedeemedBy,
+		&i.ClosedAt,
+		&i.RemindedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const giftCardByKey = `-- name: GiftCardByKey :one
+SELECT id, buyer_id, amount_paise, to_name, from_name, message, status, code_hash, idempotency_key, paid_at, expires_at, redeemed_by, closed_at, reminded_at, created_at FROM orders.gift_cards WHERE buyer_id = $1 AND idempotency_key = $2
+`
+
+type GiftCardByKeyParams struct {
+	BuyerID        uuid.UUID `json:"buyer_id"`
+	IdempotencyKey string    `json:"idempotency_key"`
+}
+
+func (q *Queries) GiftCardByKey(ctx context.Context, arg GiftCardByKeyParams) (OrdersGiftCard, error) {
+	row := q.db.QueryRow(ctx, giftCardByKey, arg.BuyerID, arg.IdempotencyKey)
+	var i OrdersGiftCard
+	err := row.Scan(
+		&i.ID,
+		&i.BuyerID,
+		&i.AmountPaise,
+		&i.ToName,
+		&i.FromName,
+		&i.Message,
+		&i.Status,
+		&i.CodeHash,
+		&i.IdempotencyKey,
+		&i.PaidAt,
+		&i.ExpiresAt,
+		&i.RedeemedBy,
+		&i.ClosedAt,
+		&i.RemindedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const giftCardTotals = `-- name: GiftCardTotals :one
+SELECT count(*)::int AS cards, coalesce(sum(amount_paise), 0)::bigint AS paise FROM orders.gift_cards WHERE status = 'active'
+`
+
+type GiftCardTotalsRow struct {
+	Cards int32 `json:"cards"`
+	Paise int64 `json:"paise"`
+}
+
+// What unused cards still owe, and how many there are.
+func (q *Queries) GiftCardTotals(ctx context.Context) (GiftCardTotalsRow, error) {
+	row := q.db.QueryRow(ctx, giftCardTotals)
+	var i GiftCardTotalsRow
+	err := row.Scan(&i.Cards, &i.Paise)
+	return i, err
+}
+
+const giftCardsBought = `-- name: GiftCardsBought :one
+SELECT coalesce(sum(amount_paise), 0)::bigint FROM orders.gift_cards
+WHERE buyer_id = $1 AND created_at >= $2 AND paid_at >= $2 AND status <> 'cancelled'
+`
+
+type GiftCardsBoughtParams struct {
+	BuyerID uuid.UUID `json:"buyer_id"`
+	Since   time.Time `json:"since"`
+}
+
+// Rupees spent on gift cards since a time, for the daily limit.
+func (q *Queries) GiftCardsBought(ctx context.Context, arg GiftCardsBoughtParams) (int64, error) {
+	row := q.db.QueryRow(ctx, giftCardsBought, arg.BuyerID, arg.Since)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const hasOrdered = `-- name: HasOrdered :one
+SELECT EXISTS (SELECT 1 FROM orders.orders WHERE customer_id = $1 AND status NOT IN ('cancelled', 'rejected'))::boolean
+`
+
+// An order that went ahead, or still may.
+func (q *Queries) HasOrdered(ctx context.Context, customerID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOrdered, customerID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const hiddenReviews = `-- name: HiddenReviews :many
@@ -1881,6 +2400,46 @@ func (q *Queries) ListDueScheduled(ctx context.Context) ([]uuid.UUID, error) {
 	return items, nil
 }
 
+const listGiftCards = `-- name: ListGiftCards :many
+SELECT id, buyer_id, amount_paise, to_name, from_name, message, status, code_hash, idempotency_key, paid_at, expires_at, redeemed_by, closed_at, reminded_at, created_at FROM orders.gift_cards WHERE buyer_id = $1 AND status <> 'pending' ORDER BY created_at DESC LIMIT 50
+`
+
+func (q *Queries) ListGiftCards(ctx context.Context, buyerID uuid.UUID) ([]OrdersGiftCard, error) {
+	rows, err := q.db.Query(ctx, listGiftCards, buyerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersGiftCard{}
+	for rows.Next() {
+		var i OrdersGiftCard
+		if err := rows.Scan(
+			&i.ID,
+			&i.BuyerID,
+			&i.AmountPaise,
+			&i.ToName,
+			&i.FromName,
+			&i.Message,
+			&i.Status,
+			&i.CodeHash,
+			&i.IdempotencyKey,
+			&i.PaidAt,
+			&i.ExpiresAt,
+			&i.RedeemedBy,
+			&i.ClosedAt,
+			&i.RemindedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGroupMembers = `-- name: ListGroupMembers :many
 SELECT group_id, user_id, name, lines, done, joined_at FROM orders.group_members WHERE group_id = $1 ORDER BY joined_at, user_id
 `
@@ -2176,6 +2735,112 @@ func (q *Queries) ListPaymentExpired(ctx context.Context) ([]uuid.UUID, error) {
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReferrals = `-- name: ListReferrals :many
+SELECT friend_id, referrer_id, id, bonus_id, friend_paise, referrer_paise, min_order_paise, status, refused_for, referrer_got_paise, order_id, expires_at, created_at, decided_at, decided_by FROM orders.referrals WHERE referrer_id = $1 ORDER BY created_at DESC LIMIT 50
+`
+
+func (q *Queries) ListReferrals(ctx context.Context, referrerID uuid.UUID) ([]OrdersReferral, error) {
+	rows, err := q.db.Query(ctx, listReferrals, referrerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersReferral{}
+	for rows.Next() {
+		var i OrdersReferral
+		if err := rows.Scan(
+			&i.FriendID,
+			&i.ReferrerID,
+			&i.ID,
+			&i.BonusID,
+			&i.FriendPaise,
+			&i.ReferrerPaise,
+			&i.MinOrderPaise,
+			&i.Status,
+			&i.RefusedFor,
+			&i.ReferrerGotPaise,
+			&i.OrderID,
+			&i.ExpiresAt,
+			&i.CreatedAt,
+			&i.DecidedAt,
+			&i.DecidedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRefusedReferrals = `-- name: ListRefusedReferrals :many
+SELECT r.friend_id, r.referrer_id, r.id, r.bonus_id, r.friend_paise, r.referrer_paise, r.min_order_paise, r.status, r.refused_for, r.referrer_got_paise, r.order_id, r.expires_at, r.created_at, r.decided_at, r.decided_by, o.code AS order_code FROM orders.referrals r LEFT JOIN orders.orders o ON o.id = r.order_id
+WHERE r.status = 'refused' ORDER BY r.decided_at DESC LIMIT $2 OFFSET $1
+`
+
+type ListRefusedReferralsParams struct {
+	Off int32 `json:"off"`
+	Lim int32 `json:"lim"`
+}
+
+type ListRefusedReferralsRow struct {
+	FriendID         uuid.UUID     `json:"friend_id"`
+	ReferrerID       uuid.UUID     `json:"referrer_id"`
+	ID               uuid.UUID     `json:"id"`
+	BonusID          uuid.UUID     `json:"bonus_id"`
+	FriendPaise      int64         `json:"friend_paise"`
+	ReferrerPaise    int64         `json:"referrer_paise"`
+	MinOrderPaise    int64         `json:"min_order_paise"`
+	Status           string        `json:"status"`
+	RefusedFor       string        `json:"refused_for"`
+	ReferrerGotPaise int64         `json:"referrer_got_paise"`
+	OrderID          uuid.NullUUID `json:"order_id"`
+	ExpiresAt        time.Time     `json:"expires_at"`
+	CreatedAt        time.Time     `json:"created_at"`
+	DecidedAt        *time.Time    `json:"decided_at"`
+	DecidedBy        uuid.NullUUID `json:"decided_by"`
+	OrderCode        pgtype.Text   `json:"order_code"`
+}
+
+func (q *Queries) ListRefusedReferrals(ctx context.Context, arg ListRefusedReferralsParams) ([]ListRefusedReferralsRow, error) {
+	rows, err := q.db.Query(ctx, listRefusedReferrals, arg.Off, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRefusedReferralsRow{}
+	for rows.Next() {
+		var i ListRefusedReferralsRow
+		if err := rows.Scan(
+			&i.FriendID,
+			&i.ReferrerID,
+			&i.ID,
+			&i.BonusID,
+			&i.FriendPaise,
+			&i.ReferrerPaise,
+			&i.MinOrderPaise,
+			&i.Status,
+			&i.RefusedFor,
+			&i.ReferrerGotPaise,
+			&i.OrderID,
+			&i.ExpiresAt,
+			&i.CreatedAt,
+			&i.DecidedAt,
+			&i.DecidedBy,
+			&i.OrderCode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -2574,6 +3239,60 @@ func (q *Queries) LockCustomer(ctx context.Context, customerID uuid.UUID) error 
 	return err
 }
 
+const lockGiftCard = `-- name: LockGiftCard :one
+SELECT id, buyer_id, amount_paise, to_name, from_name, message, status, code_hash, idempotency_key, paid_at, expires_at, redeemed_by, closed_at, reminded_at, created_at FROM orders.gift_cards WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockGiftCard(ctx context.Context, id uuid.UUID) (OrdersGiftCard, error) {
+	row := q.db.QueryRow(ctx, lockGiftCard, id)
+	var i OrdersGiftCard
+	err := row.Scan(
+		&i.ID,
+		&i.BuyerID,
+		&i.AmountPaise,
+		&i.ToName,
+		&i.FromName,
+		&i.Message,
+		&i.Status,
+		&i.CodeHash,
+		&i.IdempotencyKey,
+		&i.PaidAt,
+		&i.ExpiresAt,
+		&i.RedeemedBy,
+		&i.ClosedAt,
+		&i.RemindedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const lockGiftCardByHash = `-- name: LockGiftCardByHash :one
+SELECT id, buyer_id, amount_paise, to_name, from_name, message, status, code_hash, idempotency_key, paid_at, expires_at, redeemed_by, closed_at, reminded_at, created_at FROM orders.gift_cards WHERE code_hash = $1 AND status <> 'pending' FOR UPDATE
+`
+
+func (q *Queries) LockGiftCardByHash(ctx context.Context, codeHash []byte) (OrdersGiftCard, error) {
+	row := q.db.QueryRow(ctx, lockGiftCardByHash, codeHash)
+	var i OrdersGiftCard
+	err := row.Scan(
+		&i.ID,
+		&i.BuyerID,
+		&i.AmountPaise,
+		&i.ToName,
+		&i.FromName,
+		&i.Message,
+		&i.Status,
+		&i.CodeHash,
+		&i.IdempotencyKey,
+		&i.PaidAt,
+		&i.ExpiresAt,
+		&i.RedeemedBy,
+		&i.ClosedAt,
+		&i.RemindedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const lockMembership = `-- name: LockMembership :one
 SELECT id, customer_id, plan_id, plan_name, price_paise, days, free_delivery, free_delivery_min_paise, discount_bps, discount_max_paise, discount_min_paise, refund_days, status, method, idempotency_key, starts_at, ends_at, paid_at, cancelled_at, refund_to, reminded_at, created_at FROM orders.memberships WHERE id = $1 FOR UPDATE
 `
@@ -2604,6 +3323,60 @@ func (q *Queries) LockMembership(ctx context.Context, id uuid.UUID) (OrdersMembe
 		&i.RefundTo,
 		&i.RemindedAt,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const lockReferral = `-- name: LockReferral :one
+SELECT friend_id, referrer_id, id, bonus_id, friend_paise, referrer_paise, min_order_paise, status, refused_for, referrer_got_paise, order_id, expires_at, created_at, decided_at, decided_by FROM orders.referrals WHERE friend_id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockReferral(ctx context.Context, friendID uuid.UUID) (OrdersReferral, error) {
+	row := q.db.QueryRow(ctx, lockReferral, friendID)
+	var i OrdersReferral
+	err := row.Scan(
+		&i.FriendID,
+		&i.ReferrerID,
+		&i.ID,
+		&i.BonusID,
+		&i.FriendPaise,
+		&i.ReferrerPaise,
+		&i.MinOrderPaise,
+		&i.Status,
+		&i.RefusedFor,
+		&i.ReferrerGotPaise,
+		&i.OrderID,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+		&i.DecidedAt,
+		&i.DecidedBy,
+	)
+	return i, err
+}
+
+const lockReferralByID = `-- name: LockReferralByID :one
+SELECT friend_id, referrer_id, id, bonus_id, friend_paise, referrer_paise, min_order_paise, status, refused_for, referrer_got_paise, order_id, expires_at, created_at, decided_at, decided_by FROM orders.referrals WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockReferralByID(ctx context.Context, id uuid.UUID) (OrdersReferral, error) {
+	row := q.db.QueryRow(ctx, lockReferralByID, id)
+	var i OrdersReferral
+	err := row.Scan(
+		&i.FriendID,
+		&i.ReferrerID,
+		&i.ID,
+		&i.BonusID,
+		&i.FriendPaise,
+		&i.ReferrerPaise,
+		&i.MinOrderPaise,
+		&i.Status,
+		&i.RefusedFor,
+		&i.ReferrerGotPaise,
+		&i.OrderID,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+		&i.DecidedAt,
+		&i.DecidedBy,
 	)
 	return i, err
 }
@@ -3133,6 +3906,70 @@ func (q *Queries) RecentTickets(ctx context.Context, arg RecentTicketsParams) ([
 	return items, nil
 }
 
+const referralCodeOwner = `-- name: ReferralCodeOwner :one
+SELECT customer_id FROM orders.referral_codes WHERE code = $1
+`
+
+func (q *Queries) ReferralCodeOwner(ctx context.Context, code string) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, referralCodeOwner, code)
+	var customer_id uuid.UUID
+	err := row.Scan(&customer_id)
+	return customer_id, err
+}
+
+const referralStats = `-- name: ReferralStats :one
+SELECT count(*)::int AS joined, count(*) FILTER (WHERE status = 'rewarded')::int AS rewarded,
+       count(*) FILTER (WHERE status = 'refused')::int AS refused,
+       coalesce(sum(friend_paise) FILTER (WHERE status = 'rewarded'), 0)::bigint AS friend_paise,
+       coalesce(sum(referrer_got_paise), 0)::bigint AS referrer_paise
+FROM orders.referrals WHERE created_at >= $1
+`
+
+type ReferralStatsRow struct {
+	Joined        int32 `json:"joined"`
+	Rewarded      int32 `json:"rewarded"`
+	Refused       int32 `json:"refused"`
+	FriendPaise   int64 `json:"friend_paise"`
+	ReferrerPaise int64 `json:"referrer_paise"`
+}
+
+func (q *Queries) ReferralStats(ctx context.Context, since time.Time) (ReferralStatsRow, error) {
+	row := q.db.QueryRow(ctx, referralStats, since)
+	var i ReferralStatsRow
+	err := row.Scan(
+		&i.Joined,
+		&i.Rewarded,
+		&i.Refused,
+		&i.FriendPaise,
+		&i.ReferrerPaise,
+	)
+	return i, err
+}
+
+const referralTotals = `-- name: ReferralTotals :one
+SELECT count(*) FILTER (WHERE decided_at >= $1 AND referrer_got_paise > 0)::int AS since_count,
+       coalesce(sum(referrer_got_paise), 0)::bigint AS earned_paise
+FROM orders.referrals WHERE referrer_id = $2 AND status = 'rewarded'
+`
+
+type ReferralTotalsParams struct {
+	Since      *time.Time `json:"since"`
+	ReferrerID uuid.UUID  `json:"referrer_id"`
+}
+
+type ReferralTotalsRow struct {
+	SinceCount  int32 `json:"since_count"`
+	EarnedPaise int64 `json:"earned_paise"`
+}
+
+// How many friends brought this customer a reward since a day, and what they earned in all.
+func (q *Queries) ReferralTotals(ctx context.Context, arg ReferralTotalsParams) (ReferralTotalsRow, error) {
+	row := q.db.QueryRow(ctx, referralTotals, arg.Since, arg.ReferrerID)
+	var i ReferralTotalsRow
+	err := row.Scan(&i.SinceCount, &i.EarnedPaise)
+	return i, err
+}
+
 const reschedule = `-- name: Reschedule :exec
 UPDATE orders.orders SET scheduled_for = $1, release_at = $2, updated_at = now() WHERE id = $3
 `
@@ -3584,6 +4421,35 @@ func (q *Queries) SalesTopDishes(ctx context.Context, arg SalesTopDishesParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const sameHome = `-- name: SameHome :one
+SELECT EXISTS (
+    SELECT 1 FROM orders.orders o
+    WHERE o.customer_id = $1 AND o.fulfilment = 'delivery' AND o.status NOT IN ('cancelled', 'rejected')
+      AND abs(o.delivery_lat - $2::float8) < 0.0005 AND abs(o.delivery_lng - $3::float8) < 0.0005
+      AND lower(regexp_replace(o.delivery_address, '[^[:alnum:]]', '', 'g')) = lower(regexp_replace($4::text, '[^[:alnum:]]', '', 'g'))
+)::boolean
+`
+
+type SameHomeParams struct {
+	ReferrerID uuid.UUID `json:"referrer_id"`
+	Lat        float64   `json:"lat"`
+	Lng        float64   `json:"lng"`
+	Address    string    `json:"address"`
+}
+
+// Did the referrer ever have food brought to this very door?
+func (q *Queries) SameHome(ctx context.Context, arg SameHomeParams) (bool, error) {
+	row := q.db.QueryRow(ctx, sameHome,
+		arg.ReferrerID,
+		arg.Lat,
+		arg.Lng,
+		arg.Address,
+	)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const setGroupDone = `-- name: SetGroupDone :exec

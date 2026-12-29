@@ -1,4 +1,4 @@
-import type { JoinedMembership, Order } from "@fd/api-client";
+import type { GiftCard, JoinedMembership, Order } from "@fd/api-client";
 import { absoluteUrl } from "@fd/customer-core/payments";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
@@ -51,4 +51,10 @@ export const returnUrl = () => Linking.createURL("payment-done");
 export async function joinOnline(id: string, checkoutUrl: string): Promise<JoinedMembership | undefined> {
   await WebBrowser.openAuthSessionAsync(absoluteUrl(checkoutUrl, config.ordersUrl), returnUrl());
   return (await api.orders.POST("/v1/membership/{id}/check", { params: { path: { id } } })).data;
+}
+
+/** The same for a gift card. */
+export async function buyGiftOnline(id: string, checkoutUrl: string): Promise<GiftCard | undefined> {
+  await WebBrowser.openAuthSessionAsync(absoluteUrl(checkoutUrl, config.ordersUrl), returnUrl());
+  return (await api.orders.POST("/v1/gift-cards/{id}/check", { params: { path: { id } } })).data;
 }

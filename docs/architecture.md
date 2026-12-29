@@ -68,6 +68,26 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   `PAYMENTS_RETURN_ORIGINS`, so a forged return address can't send a customer elsewhere.
 - `GET /v1/offers` is public: the restaurant page shows offers before login.
 
+### Referrals (#41)
+
+- `orders.referral_codes` holds one code a customer (made when the invite page is first opened, shared as `<website>/r/<code>`), and
+  `orders.referrals` one row per friend who used a code, with the rewards copied from the rules. Code: `orders/referrals.go`.
+- Only new customers can use a code: no order yet, one code ever, not their own, and not one from somebody they invited.
+- The reward is decided in the transaction that delivers an order: a home delivery with enough food within the days allowed. Pick-up
+  orders don't count. If the referrer has ordered to the same door (within about 50 m and the same address text), the invite is refused; marketing can
+  look at it and pay it at `/referrals` in the admin panel. Checks by device and phone come with #53.
+- Past the monthly limit the friend is still paid and the referrer isn't. Rules are the settings row `referral`, edited at `/referrals`.
+
+### Gift cards (#42)
+
+- `orders.gift_cards`: ₹100 to ₹10,000, bought online only (so wallet credit can't be turned into cards), at most ₹20,000 a buyer
+  in 24 hours. Code: `orders/giftcards.go`. A card is redeemed once, in full, into the wallet, where the money doesn't expire and can't be cashed out.
+- The 16-character code is `HMAC(GIFT_CARD_SECRET, card id)`. Only its SHA-256 is stored, so a copy of the database gives nobody a usable
+  card. Production needs its own secret. Changing it stops buyers seeing old codes; codes already sent keep working.
+- The link is `<website>/gift#<code>`: browsers don't send what follows the `#`, and looking a card up is a POST, so codes stay out of logs.
+- Unused cards expire after 12 months (buyer reminded 30 days before). The buyer can take one back within 7 days, to where it was paid from.
+- Before launch a lawyer should confirm the limits and validity against RBI's rules on prepaid instruments; they are constants at the top of the file.
+
 ### Membership (#40)
 
 - `orders.member_plans` (managed by marketing at `/membership` in the admin panel) and `orders.memberships`, one row per period
@@ -739,6 +759,9 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   | `dispatch.rider_money` `incentive` | `rider_incentive` | Dr rider incentives (expense), Cr rider payable |
   | `customer.purchase` `paid`, membership (#40) | `membership_sold` (order_id = membership id) | Dr gateway or customer wallet, Cr membership fees, Cr GST collected (18% inside the price) |
   | `customer.purchase` `refunded` | `membership_refund` | the same the other way round |
+  | `customer.purchase` `joined` / `invited`, referral (#41) | `referral_credit` (order_id = credit id) | Dr invite rewards, Cr customer wallet |
+  | `customer.purchase` `paid`, gift card (#42) | `gift_card_sold` (order_id = card id) | Dr gateway, Cr gift cards not used yet (a liability); no GST, which is charged on the food later |
+  | `customer.purchase` `refunded` / `redeemed` / `expired`, gift card | `gift_card_refund` / `gift_card_redeemed` / `gift_card_expired` | Dr gift cards not used yet, Cr gateway / the redeemer's wallet / expired gift cards (income) |
   | weekly payout paid | `restaurant_payout` (order_id = payout id) | Dr restaurant payable (net), Cr bank (pay), Cr TDS payable, Cr TCS payable |
 
 - Commission: 20% of items plus 18% GST on it (`ledger.Rules`), or the restaurant's contract rate from sign-up (#25).

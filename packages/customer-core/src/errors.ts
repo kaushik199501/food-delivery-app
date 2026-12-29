@@ -64,6 +64,28 @@ export function errorKey(body: unknown): MessageKey {
       return "member.err.refund";
     case "membership_ended":
       return "member.err.ended";
+    case "referral_not_found":
+      return "invite.err.unknown";
+    case "referral_off":
+      return "invite.offTitle";
+    case "referral_self":
+      return "invite.err.self";
+    case "referral_not_new":
+      return "invite.err.notNew";
+    case "referral_already":
+      return "invite.err.already";
+    case "gift_not_found":
+      return "giftcard.err.unknown";
+    case "gift_used":
+      return "giftcard.err.used";
+    case "gift_cancelled":
+      return "giftcard.err.back";
+    case "gift_expired":
+      return "giftcard.err.expired";
+    case "gift_limit":
+      return "giftcard.err.limit";
+    case "gift_not_refundable":
+      return "giftcard.err.refund";
     case "payment_expired":
       return "order.paymentExpired";
     case "not_awaiting_payment":

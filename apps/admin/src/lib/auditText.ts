@@ -17,6 +17,8 @@ const RULES: [RegExp, string, string][] = [
   [/^\/v1\/admin\/breaches/, "", "Updated the breach log"],
   [/^\/v1\/dispatch\/admin\/settings/, "PUT", "Changed dispatch settings"],
   [/^\/v1\/admin\/member-plans/, "", "Changed membership plans"],
+  [/^\/v1\/admin\/referrals\/rules$/, "PUT", "Changed invite rules"],
+  [/^\/v1\/admin\/referrals\/[^/]+\/allow$/, "POST", "Paid a refused invite"],
   [/^\/v1\/admin\/coupons/, "", "Changed coupons"],
   [/^\/v1\/admin\/banners/, "", "Changed home banners"],
   [/^\/v1\/admin\/applications\/[^/]+\/(approve|reject)/, "POST", "Decided a restaurant sign-up"],

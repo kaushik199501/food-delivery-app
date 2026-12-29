@@ -580,3 +580,129 @@ WHERE m.id IN (
       AND NOT EXISTS (SELECT 1 FROM orders.memberships n WHERE n.customer_id = x.customer_id AND n.status = 'active' AND n.ends_at > x.ends_at)
     ORDER BY x.ends_at LIMIT 200 FOR UPDATE SKIP LOCKED)
 RETURNING *;
+
+-- Referrals (#41) ------------------------------------------------------------
+
+-- name: GetReferralCode :one
+SELECT code FROM orders.referral_codes WHERE customer_id = @customer_id;
+
+-- name: CreateReferralCode :exec
+-- A clash on the code is retried by the caller; on the customer it is a race both win.
+INSERT INTO orders.referral_codes (customer_id, code) VALUES (@customer_id, @code) ON CONFLICT DO NOTHING;
+
+-- name: ReferralCodeOwner :one
+SELECT customer_id FROM orders.referral_codes WHERE code = @code;
+
+-- name: HasOrdered :one
+-- An order that went ahead, or still may.
+SELECT EXISTS (SELECT 1 FROM orders.orders WHERE customer_id = @customer_id AND status NOT IN ('cancelled', 'rejected'))::boolean;
+
+-- name: CreateReferral :one
+INSERT INTO orders.referrals (friend_id, referrer_id, friend_paise, referrer_paise, min_order_paise, expires_at)
+VALUES (@friend_id, @referrer_id, @friend_paise, @referrer_paise, @min_order_paise, @expires_at)
+ON CONFLICT DO NOTHING
+RETURNING *;
+
+-- name: GetReferral :one
+SELECT * FROM orders.referrals WHERE friend_id = @friend_id;
+
+-- name: LockReferral :one
+SELECT * FROM orders.referrals WHERE friend_id = @friend_id FOR UPDATE;
+
+-- name: LockReferralByID :one
+SELECT * FROM orders.referrals WHERE id = @id FOR UPDATE;
+
+-- name: ListReferrals :many
+SELECT * FROM orders.referrals WHERE referrer_id = @referrer_id ORDER BY created_at DESC LIMIT 50;
+
+-- name: ReferralTotals :one
+-- How many friends brought this customer a reward since a day, and what they earned in all.
+SELECT count(*) FILTER (WHERE decided_at >= @since AND referrer_got_paise > 0)::int AS since_count,
+       coalesce(sum(referrer_got_paise), 0)::bigint AS earned_paise
+FROM orders.referrals WHERE referrer_id = @referrer_id AND status = 'rewarded';
+
+-- name: SameHome :one
+-- Did the referrer ever have food brought to this very door?
+SELECT EXISTS (
+    SELECT 1 FROM orders.orders o
+    WHERE o.customer_id = @referrer_id AND o.fulfilment = 'delivery' AND o.status NOT IN ('cancelled', 'rejected')
+      AND abs(o.delivery_lat - @lat::float8) < 0.0005 AND abs(o.delivery_lng - @lng::float8) < 0.0005
+      AND lower(regexp_replace(o.delivery_address, '[^[:alnum:]]', '', 'g')) = lower(regexp_replace(@address::text, '[^[:alnum:]]', '', 'g'))
+)::boolean;
+
+-- name: DecideReferral :exec
+UPDATE orders.referrals SET status = @status, refused_for = @refused_for, referrer_got_paise = @referrer_got_paise,
+    order_id = coalesce(sqlc.narg(order_id), order_id), decided_at = now(), decided_by = sqlc.narg(decided_by)
+WHERE friend_id = @friend_id;
+
+-- name: ReferralStats :one
+SELECT count(*)::int AS joined, count(*) FILTER (WHERE status = 'rewarded')::int AS rewarded,
+       count(*) FILTER (WHERE status = 'refused')::int AS refused,
+       coalesce(sum(friend_paise) FILTER (WHERE status = 'rewarded'), 0)::bigint AS friend_paise,
+       coalesce(sum(referrer_got_paise), 0)::bigint AS referrer_paise
+FROM orders.referrals WHERE created_at >= @since;
+
+-- name: ListRefusedReferrals :many
+SELECT r.*, o.code AS order_code FROM orders.referrals r LEFT JOIN orders.orders o ON o.id = r.order_id
+WHERE r.status = 'refused' ORDER BY r.decided_at DESC LIMIT @lim OFFSET @off;
+
+-- Gift cards (#42) -----------------------------------------------------------
+
+-- name: CreateGiftCard :one
+INSERT INTO orders.gift_cards (id, buyer_id, amount_paise, to_name, from_name, message, code_hash, idempotency_key)
+VALUES (@id, @buyer_id, @amount_paise, @to_name, @from_name, @message, @code_hash, @idempotency_key)
+RETURNING *;
+
+-- name: GiftCardByKey :one
+SELECT * FROM orders.gift_cards WHERE buyer_id = @buyer_id AND idempotency_key = @idempotency_key;
+
+-- name: GetGiftCard :one
+SELECT * FROM orders.gift_cards WHERE id = @id;
+
+-- name: LockGiftCard :one
+SELECT * FROM orders.gift_cards WHERE id = @id FOR UPDATE;
+
+-- name: GiftCardByHash :one
+SELECT * FROM orders.gift_cards WHERE code_hash = @code_hash AND status <> 'pending';
+
+-- name: LockGiftCardByHash :one
+SELECT * FROM orders.gift_cards WHERE code_hash = @code_hash AND status <> 'pending' FOR UPDATE;
+
+-- name: GiftCardsBought :one
+-- Rupees spent on gift cards since a time, for the daily limit.
+SELECT coalesce(sum(amount_paise), 0)::bigint FROM orders.gift_cards
+WHERE buyer_id = @buyer_id AND created_at >= @since AND paid_at >= @since AND status <> 'cancelled';
+
+-- name: ListGiftCards :many
+SELECT * FROM orders.gift_cards WHERE buyer_id = @buyer_id AND status <> 'pending' ORDER BY created_at DESC LIMIT 50;
+
+-- name: ActivateGiftCard :one
+UPDATE orders.gift_cards SET status = 'active', paid_at = now(), expires_at = @expires_at
+WHERE id = @id AND status = 'pending' RETURNING *;
+
+-- name: CloseGiftCard :one
+UPDATE orders.gift_cards SET status = @status, redeemed_by = sqlc.narg(redeemed_by), closed_at = now()
+WHERE id = @id AND status = 'active' RETURNING *;
+
+-- name: ExpireGiftCards :many
+UPDATE orders.gift_cards SET status = 'expired', closed_at = now()
+WHERE id IN (SELECT x.id FROM orders.gift_cards x WHERE x.status = 'active' AND x.expires_at <= now()
+             ORDER BY x.expires_at LIMIT 200 FOR UPDATE SKIP LOCKED)
+RETURNING *;
+
+-- name: ClaimEndingGiftCards :many
+-- Unused cards with a month left; the buyer is reminded once.
+UPDATE orders.gift_cards SET reminded_at = now()
+WHERE id IN (SELECT x.id FROM orders.gift_cards x WHERE x.status = 'active' AND x.reminded_at IS NULL
+             AND x.expires_at > now() AND x.expires_at < now() + interval '30 days'
+             ORDER BY x.expires_at LIMIT 200 FOR UPDATE SKIP LOCKED)
+RETURNING *;
+
+-- name: AdminGiftCards :many
+SELECT id, amount_paise, status, paid_at, expires_at, closed_at, buyer_id, redeemed_by FROM orders.gift_cards
+WHERE status <> 'pending' AND (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status))
+ORDER BY created_at DESC LIMIT @lim OFFSET @off;
+
+-- name: GiftCardTotals :one
+-- What unused cards still owe, and how many there are.
+SELECT count(*)::int AS cards, coalesce(sum(amount_paise), 0)::bigint AS paise FROM orders.gift_cards WHERE status = 'active';

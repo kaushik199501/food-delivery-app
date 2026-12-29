@@ -38,6 +38,7 @@ const (
 	ForTip   = "tip"
 	// ForMembership: the payment's order_id holds the membership's id.
 	ForMembership = "membership"
+	ForGiftCard   = "gift_card"
 )
 
 // ErrNotWaiting: the order isn't waiting for a payment any more.
@@ -298,6 +299,13 @@ func (s *Service) RefundPurchase(ctx context.Context, tx pgx.Tx, purpose string,
 	}
 	_, err := q.CreateRefund(ctx, r)
 	return r.Destination, err
+}
+
+// Credit adds money to a wallet for something that isn't a refund (an invite
+// or a gift card), inside tx. kind and id make it once only.
+func (s *Service) Credit(ctx context.Context, tx pgx.Tx, customerID uuid.UUID, kind string, id uuid.UUID, amountPaise int64, note string) error {
+	_, err := moveWallet(ctx, s.q.WithTx(tx), customerID, amountPaise, kind, id, note)
+	return err
 }
 
 // Forfeit writes off the wallet of a customer who deleted their account and
