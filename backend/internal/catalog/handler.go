@@ -202,8 +202,8 @@ func (h *Handler) priceCheck(w http.ResponseWriter, r *http.Request) {
 		At           *time.Time `json:"at"`
 		Pickup       bool       `json:"pickup"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b); err != nil || len(b.Lines) == 0 || len(b.Lines) > 100 {
-		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "restaurant_id and 1 to 100 lines are required")
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b); err != nil || len(b.Lines) > 100 {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "restaurant_id and up to 100 lines are required")
 		return
 	}
 	for _, l := range b.Lines {

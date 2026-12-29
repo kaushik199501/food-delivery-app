@@ -17,9 +17,11 @@ import { useCartActions } from "@/lib/useCartActions";
 
 import { CartBar } from "./CartBar";
 import { CartLines } from "./CartLines";
+import { GroupNotice } from "./GroupView";
 import { Heart } from "./Heart";
 import { Plate } from "./Plate";
 import { Rating } from "./RestaurantCard";
+import { StartGroup } from "./StartGroup";
 import { DishMarks, Field, QtyStepper, VegMark } from "./ui";
 
 /** One restaurant: its facts, then the menu with the cart alongside. */
@@ -132,6 +134,7 @@ export function Restaurant({ initial, offers, dish }: { initial: RestaurantPage;
             {t("delay.busy", { minutes: r.busy_minutes })}
           </p>
         ) : null}
+        <GroupNotice restaurantId={id} />
         <div className="menu-layout">
           <nav className="menu-nav" aria-label={t("web.menu")}>
             {menu.map((c) => (
@@ -157,7 +160,16 @@ export function Restaurant({ initial, offers, dish }: { initial: RestaurantPage;
                 <h2>{c.name}</h2>
                 {c.serves && !c.served_now ? <p className="muted">{t("dish.servedBetween", { from: c.serves.from, until: c.serves.until })}</p> : null}
                 {c.items.map((i) => (
-                  <Dish key={i.id} item={i} found={i.id === dish} qty={inThisCart ? cartRules.quantityOf(cart, i.id) : 0} closed={closed} later={!open.open_now} onAdd={() => add(i)} onRemove={() => remove(i)} />
+                  <Dish
+                    key={i.id}
+                    item={i}
+                    found={i.id === dish}
+                    qty={inThisCart ? cartRules.quantityOf(cart, i.id) : 0}
+                    closed={closed}
+                    later={!open.open_now}
+                    onAdd={() => add(i)}
+                    onRemove={() => remove(i)}
+                  />
                 ))}
               </section>
             ))}
@@ -174,14 +186,16 @@ export function Restaurant({ initial, offers, dish }: { initial: RestaurantPage;
                   <span>{t("cart.itemTotal")}</span>
                   <span>{money(cartRules.subtotalPaise(cart))}</span>
                 </div>
-                <Link className="btn wide" href="/cart">
-                  {t("web.checkout")}
+                <Link className="btn wide" href={cart.group ? `/g/${cart.group}` : "/cart"}>
+                  {t(cart.group ? "group.title" : "web.checkout")}
                 </Link>
+                {cart.group || !inThisCart ? null : <StartGroup restaurantId={id} />}
               </div>
             ) : (
               <div className="stack">
                 <h2>{t("cart.empty")}</h2>
                 <p className="muted">{t("web.cartHint")}</p>
+                {cart.group ? <Link href={`/g/${cart.group}`}>{t("group.see")}</Link> : <StartGroup restaurantId={id} />}
               </div>
             )}
           </aside>
@@ -193,7 +207,23 @@ export function Restaurant({ initial, offers, dish }: { initial: RestaurantPage;
   );
 }
 
-function Dish({ item, found, qty, closed, later, onAdd, onRemove }: { item: MenuItem; found: boolean; qty: number; closed: boolean; later: boolean; onAdd: () => void; onRemove: () => void }) {
+function Dish({
+  item,
+  found,
+  qty,
+  closed,
+  later,
+  onAdd,
+  onRemove,
+}: {
+  item: MenuItem;
+  found: boolean;
+  qty: number;
+  closed: boolean;
+  later: boolean;
+  onAdd: () => void;
+  onRemove: () => void;
+}) {
   const { t, money } = useI18n();
   return (
     <article className={found ? "dish found" : "dish"} id={`dish-${item.id}`}>

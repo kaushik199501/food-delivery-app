@@ -78,17 +78,18 @@ export function CartBar() {
   const insets = useSafeAreaInsets();
   const count = useCart((s) => cartRules.count(s));
   const subtotal = useCart((s) => cartRules.subtotalPaise(s));
-  if (count === 0) return null;
+  const group = useCart((s) => s.group);
+  if (count === 0 && !group) return null;
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={() => router.push("/cart")}
+      onPress={() => (group ? router.push({ pathname: "/group/[code]", params: { code: group } }) : router.push("/cart"))}
       style={({ pressed }) => [styles.bar, { marginBottom: insets.bottom + space.sm }, pressed && styles.barPressed]}
     >
       <T style={[styles.barText, { fontFamily: fontFamily(locale, "semibold") }]}>
         {t("cart.items", { count })} · {formatMoney(locale, subtotal)}
       </T>
-      <T style={[styles.barText, { fontFamily: fontFamily(locale, "semibold") }]}>{t("cart.viewCart")} ›</T>
+      <T style={[styles.barText, { fontFamily: fontFamily(locale, "semibold") }]}>{t(group ? "group.title" : "cart.viewCart")} ›</T>
     </Pressable>
   );
 }

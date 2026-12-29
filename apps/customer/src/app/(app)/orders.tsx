@@ -37,6 +37,7 @@ export default function OrdersScreen() {
       <T variant="title" accessibilityRole="header">
         {t("home.yourOrders")}
       </T>
+      <Button kind="link" title={t("group.haveLink")} onPress={() => router.push("/group/join")} />
       {orders.isPending ? (
         <ActivityIndicator style={styles.loader} color={colors.brand} />
       ) : (

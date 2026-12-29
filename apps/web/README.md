@@ -27,6 +27,7 @@ and `PAYMENTS_RETURN_ORIGINS` (the example file does).
 | `/cart` | Cart, address, offers, payment | browser |
 | `/orders`, `/orders/<id>` | Past orders, live tracking, delivery code, cancel | browser |
 | `/t/<token>` | Tracking page for someone the food was sent to, no login | server |
+| `/g/<code>`, `/g/<code>/pay` | Group order: join, add dishes, and the host's checkout (#38) | browser |
 | `/orders/<id>/help`, `/rate`, `/chat/<thread>` | Report a problem, rate and tip, chat | browser |
 | `/account/…` | Favourites, addresses, wallet, notifications, data and privacy | browser |
 

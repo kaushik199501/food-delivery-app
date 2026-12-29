@@ -42,6 +42,18 @@ export function errorKey(body: unknown): MessageKey {
       return "how.unavailable";
     case "prepay_only":
       return "order.prepayOnly";
+    case "group_not_found":
+    case "group_over":
+      return "group.gone";
+    case "group_locked":
+      return "group.locked";
+    case "group_full":
+      return "group.full";
+    case "group_too_big":
+      return "group.tooBig";
+    case "group_not_locked":
+    case "group_changed":
+      return "group.changed";
     case "payment_expired":
       return "order.paymentExpired";
     case "not_awaiting_payment":

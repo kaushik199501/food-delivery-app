@@ -144,6 +144,139 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a group order, a shared cart people join by link (customer). Closes any group the host had open. */
+        post: operations["startGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        /** The group order. People who haven't joined only see who invites them and where. */
+        get: operations["getGroup"];
+        put?: never;
+        post?: never;
+        /** Cancel the group order (host) */
+        delete: operations["cancelGroup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{code}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join, or change your name */
+        post: operations["joinGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{code}/lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace your own dishes in the shared cart */
+        put: operations["setGroupLines"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{code}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Tell the others you have finished choosing. Changing your dishes clears it. */
+        put: operations["setGroupDone"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{code}/lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Lock the shared cart to pay for it, or open it again (host) */
+        put: operations["lockGroup"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{code}/people/{personID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+                personID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Leave the group, or take someone out (host) */
+        delete: operations["leaveGroup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/orders/{id}/pay": {
         parameters: {
             query?: never;
@@ -1050,6 +1183,8 @@ export interface components {
              * @description Start of a slot from GET /v1/restaurants/{id}/slots; left out = as soon as possible
              */
             scheduled_for?: string;
+            /** @description Order a locked group order (host): the dishes are everyone's, and restaurant_id and lines are ignored */
+            group_code?: string;
         };
         /**
          * @description pickup: the customer collects at the counter; no delivery fee, tip or rider, and paid in advance. The address is ignored.
@@ -1065,6 +1200,57 @@ export interface components {
             message?: string;
             /** @description No prices on the tracking page and no bill in the bag; needs paying in advance */
             hide_bill: boolean;
+        };
+        /** @description One person's part of a group order's bill */
+        Share: {
+            name: string;
+            items_paise: number;
+            /** @description Their dishes plus their part of fees, taxes, tip and discount */
+            share_paise: number;
+        };
+        Group: {
+            code: string;
+            /** @description The link to share */
+            url: string;
+            /** Format: uuid */
+            restaurant_id: string;
+            restaurant_name: string;
+            /** @enum {string} */
+            status: "open" | "locked" | "ordered" | "cancelled" | "expired";
+            host_name: string;
+            is_host: boolean;
+            joined: boolean;
+            people: components["schemas"]["GroupPerson"][];
+            items_total_paise: number;
+            /** Format: date-time */
+            expires_at: string;
+            order?: {
+                /**
+                 * Format: uuid
+                 * @description Host only
+                 */
+                id?: string;
+                code: string;
+                status: components["schemas"]["OrderStatus"];
+                fulfilment: components["schemas"]["Fulfilment"];
+                total_paise: number;
+                /** Format: date-time */
+                scheduled_for?: string;
+                /** Format: date-time */
+                arrive_by?: string;
+            };
+        };
+        GroupPerson: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            is_host: boolean;
+            is_me: boolean;
+            done: boolean;
+            lines: components["schemas"]["Line"][];
+            items_paise: number;
+            /** @description Once ordered. Their part of the whole bill */
+            share_paise?: number;
         };
         Tracking: {
             code: string;
@@ -1106,6 +1292,8 @@ export interface components {
             unit_price_paise: number;
             quantity: number;
             is_veg: boolean;
+            /** @description Whose dish it is in a group order */
+            for_name?: string;
             /** @description Size and add-ons as text, e.g. "Full · Raita"; empty for a plain dish */
             options: string;
             /** Format: uuid */
@@ -1632,6 +1820,8 @@ export interface components {
             coupon?: components["schemas"]["CouponResult"];
             /** @description This restaurant lets customers collect */
             pickup_available: boolean;
+            /** @description Group order: each person's part */
+            split?: components["schemas"]["Share"][];
             /** @description Offer 'pay from wallet' when it covers the total */
             wallet_balance_paise: number;
             delays?: components["schemas"]["Delays"];
@@ -1679,6 +1869,8 @@ export interface components {
             receiver?: components["schemas"]["Receiver"];
             /** @description Restaurant: leave the bill out of the bag */
             hide_bill?: boolean;
+            /** @description Group order: each person's part (customer only) */
+            split?: components["schemas"]["Share"][];
             /** @description Customer: the receiver's tracking link, to share */
             track_url?: string;
             /**
@@ -1787,6 +1979,15 @@ export interface components {
                 "application/json": components["schemas"]["Order"];
             };
         };
+        /** @description The group order as the caller may see it */
+        Group: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Group"];
+            };
+        };
         /** @description Orders */
         OrderList: {
             headers: {
@@ -1801,6 +2002,7 @@ export interface components {
     };
     parameters: {
         OrderID: string;
+        GroupCode: string;
     };
     requestBodies: {
         Coupon: {
@@ -2021,6 +2223,166 @@ export interface operations {
                     "application/json": components["schemas"]["Tracking"];
                 };
             };
+            404: components["responses"]["Error"];
+        };
+    };
+    startGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    restaurant_id: string;
+                    /** @description What the others see */
+                    name: string;
+                    /** @description The host's own dishes so far */
+                    lines: components["schemas"]["CartLine"][];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Group"];
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Group"];
+            404: components["responses"]["Error"];
+        };
+    };
+    cancelGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Group"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    joinGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Group"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    setGroupLines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    lines: components["schemas"]["CartLine"][];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Group"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    setGroupDone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    done: boolean;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Group"];
+            409: components["responses"]["Error"];
+        };
+    };
+    lockGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    locked: boolean;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Group"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    leaveGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+                personID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Group"];
+            403: components["responses"]["Error"];
             404: components["responses"]["Error"];
         };
     };

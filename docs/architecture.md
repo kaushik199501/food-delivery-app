@@ -87,6 +87,22 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   restaurant sees only that the bill stays out of the bag. Account deletion removes the receiver's details.
 - Shared screen rules (steps, wording, slots, gift checks) are in `@fd/customer-core/orderKinds`.
 
+### Group orders (#38)
+
+- One shared cart, reached by a link `/g/<code>` (10 random characters, so it can't be guessed). Tables
+  `orders.groups` and `orders.group_members`; each person's dishes are one `lines` value on their own row, so
+  two people never overwrite each other. A person logs in, joins with a name, and can change only their own dishes.
+- `open` → the host locks it (`locked`, nobody can change dishes) → the host pays through the normal checkout with
+  `group_code` (`ordered`), or cancels (`cancelled`). The dishes and prices come from the server's copy of the
+  group, never from the host's phone. A group lives 6 hours, holds 20 people and 100 lines, a host has one at a
+  time, and `RunGroupCleanup` deletes it after 30 days.
+- `split` in the quote and order is each person's part: their dishes, plus fees, taxes and discounts shared in
+  proportion, rounded so that the parts add up to the bill exactly. It is information only: the host pays all of it.
+- `order_items.for_name` prints the person's name on the kitchen's order. Deleting an account blanks it.
+- Every change writes `group.changed` (with the people to tell) to the outbox; the gateway sends `group:changed`
+  and the apps refetch. While you are in a group the phone's cart *is* your part of it: `groupSync` in
+  `@fd/customer-core/group` saves local changes after a short pause and applies server changes.
+
 ### Favourites and collections (#34)
 
 - Catalog owns them (`catalog.favourites`, `favourite_lists`, `favourite_list_entries`): a favourite is
@@ -665,6 +681,7 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   |---|---|---|
   | `order:updated` | `order_id, code, status, rider_id?, at` | order, restaurant, customer, rider, admin |
   | `offers:changed` | `order_id, reason (offered/taken/closed), at` | rider |
+  | `group:changed` | `code` | everyone in that shared cart |
   | `rider:location` | `order_id, lat, lng, at` (volatile) | order |
 
   Messages are hints: no addresses, phones or OTPs. Apps refetch over HTTP (React Query

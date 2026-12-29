@@ -11,13 +11,13 @@ export function CartBar({ menuOnly }: { menuOnly?: boolean }) {
   const { t, money } = useI18n();
   const cart = useCartView();
   const count = cartRules.count(cart);
-  if (!count) return null;
+  if (!count && !cart.group) return null;
   return (
-    <Link href="/cart" className={menuOnly ? "cart-bar menu-only" : "cart-bar"}>
+    <Link href={cart.group ? `/g/${cart.group}` : "/cart"} className={menuOnly ? "cart-bar menu-only" : "cart-bar"}>
       <span>
         {t("cart.items", { count })}, {money(cartRules.subtotalPaise(cart))}
       </span>
-      <span>{t("cart.viewCart")}</span>
+      <span>{t(cart.group ? "group.title" : "cart.viewCart")}</span>
     </Link>
   );
 }

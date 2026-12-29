@@ -123,6 +123,99 @@ paths:
       responses:
         "200": { description: Order progress, content: { application/json: { schema: { $ref: "#/components/schemas/Tracking" } } } }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/groups:
+    post:
+      operationId: startGroup
+      summary: Start a group order, a shared cart people join by link (customer). Closes any group the host had open.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [restaurant_id, name, lines]
+              properties:
+                restaurant_id: { type: string, format: uuid }
+                name: { type: string, minLength: 1, maxLength: 40, description: What the others see }
+                lines: { type: array, maxItems: 30, items: { $ref: "#/components/schemas/CartLine" }, description: The host's own dishes so far }
+      responses:
+        "201": { $ref: "#/components/responses/Group" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/groups/{code}:
+    parameters: [{ $ref: "#/components/parameters/GroupCode" }]
+    get:
+      operationId: getGroup
+      summary: The group order. People who haven't joined only see who invites them and where.
+      responses:
+        "200": { $ref: "#/components/responses/Group" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: cancelGroup
+      summary: Cancel the group order (host)
+      responses:
+        "200": { $ref: "#/components/responses/Group" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/groups/{code}/join:
+    parameters: [{ $ref: "#/components/parameters/GroupCode" }]
+    post:
+      operationId: joinGroup
+      summary: Join, or change your name
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [name], properties: { name: { type: string, minLength: 1, maxLength: 40 } } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Group" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/groups/{code}/lines:
+    parameters: [{ $ref: "#/components/parameters/GroupCode" }]
+    put:
+      operationId: setGroupLines
+      summary: Replace your own dishes in the shared cart
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [lines], properties: { lines: { type: array, maxItems: 30, items: { $ref: "#/components/schemas/CartLine" } } } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Group" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/groups/{code}/done:
+    parameters: [{ $ref: "#/components/parameters/GroupCode" }]
+    put:
+      operationId: setGroupDone
+      summary: Tell the others you have finished choosing. Changing your dishes clears it.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [done], properties: { done: { type: boolean } } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Group" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/groups/{code}/lock:
+    parameters: [{ $ref: "#/components/parameters/GroupCode" }]
+    put:
+      operationId: lockGroup
+      summary: Lock the shared cart to pay for it, or open it again (host)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [locked], properties: { locked: { type: boolean } } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Group" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/groups/{code}/people/{personID}:
+    parameters:
+      - $ref: "#/components/parameters/GroupCode"
+      - { name: personID, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      operationId: leaveGroup
+      summary: Leave the group, or take someone out (host)
+      responses:
+        "200": { $ref: "#/components/responses/Group" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/orders/{id}/pay:
     post:
       operationId: payOrder
@@ -749,6 +842,7 @@ components:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
   parameters:
     OrderID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    GroupCode: { name: code, in: path, required: true, schema: { type: string } }
   requestBodies:
     Coupon:
       required: true
@@ -778,6 +872,9 @@ components:
     Order:
       description: Order
       content: { application/json: { schema: { $ref: "#/components/schemas/Order" } } }
+    Group:
+      description: The group order as the caller may see it
+      content: { application/json: { schema: { $ref: "#/components/schemas/Group" } } }
     OrderList:
       description: Orders
       content:
@@ -817,12 +914,13 @@ components:
       required: [restaurant_id, lines, address]
       properties:
         restaurant_id: { type: string, format: uuid }
-        lines: { type: array, minItems: 1, maxItems: 30, items: { $ref: "#/components/schemas/CartLine" } }
+        lines: { type: array, maxItems: 30, items: { $ref: "#/components/schemas/CartLine" } }
         address: { $ref: "#/components/schemas/Address" }
         tip_paise: { type: integer, minimum: 0, maximum: 50000 }
         coupon_code: { type: string, maxLength: 40, description: "As typed; case and spaces don't matter" }
         fulfilment: { $ref: "#/components/schemas/Fulfilment" }
         scheduled_for: { type: string, format: date-time, description: "Start of a slot from GET /v1/restaurants/{id}/slots; left out = as soon as possible" }
+        group_code: { type: string, description: "Order a locked group order (host): the dishes are everyone's, and restaurant_id and lines are ignored" }
     Fulfilment:
       type: string
       enum: [delivery, pickup]
@@ -836,6 +934,52 @@ components:
         phone: { type: string, description: Indian mobile number (required when ordering) }
         message: { type: string, maxLength: 200, description: Shown on the receiver's tracking page }
         hide_bill: { type: boolean, description: "No prices on the tracking page and no bill in the bag; needs paying in advance" }
+    Share:
+      type: object
+      description: One person's part of a group order's bill
+      required: [name, items_paise, share_paise]
+      properties:
+        name: { type: string }
+        items_paise: { type: integer }
+        share_paise: { type: integer, description: "Their dishes plus their part of fees, taxes, tip and discount" }
+    Group:
+      type: object
+      required: [code, url, restaurant_id, restaurant_name, status, host_name, is_host, joined, people, items_total_paise, expires_at]
+      properties:
+        code: { type: string }
+        url: { type: string, description: The link to share }
+        restaurant_id: { type: string, format: uuid }
+        restaurant_name: { type: string }
+        status: { type: string, enum: [open, locked, ordered, cancelled, expired] }
+        host_name: { type: string }
+        is_host: { type: boolean }
+        joined: { type: boolean }
+        people: { type: array, items: { $ref: "#/components/schemas/GroupPerson" } }
+        items_total_paise: { type: integer }
+        expires_at: { type: string, format: date-time }
+        order:
+          type: object
+          required: [code, status, fulfilment, total_paise]
+          properties:
+            id: { type: string, format: uuid, description: Host only }
+            code: { type: string }
+            status: { $ref: "#/components/schemas/OrderStatus" }
+            fulfilment: { $ref: "#/components/schemas/Fulfilment" }
+            total_paise: { type: integer }
+            scheduled_for: { type: string, format: date-time }
+            arrive_by: { type: string, format: date-time }
+    GroupPerson:
+      type: object
+      required: [id, name, is_host, is_me, done, lines, items_paise]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        is_host: { type: boolean }
+        is_me: { type: boolean }
+        done: { type: boolean }
+        lines: { type: array, items: { $ref: "#/components/schemas/Line" } }
+        items_paise: { type: integer }
+        share_paise: { type: integer, description: Once ordered. Their part of the whole bill }
     Tracking:
       type: object
       required: [code, status, restaurant_name, receiver_name, items, cash_due_paise]
@@ -876,6 +1020,7 @@ components:
         unit_price_paise: { type: integer, description: "Size price plus add-ons, each" }
         quantity: { type: integer }
         is_veg: { type: boolean }
+        for_name: { type: string, description: Whose dish it is in a group order }
         options: { type: string, description: "Size and add-ons as text, e.g. \"Full · Raita\"; empty for a plain dish" }
         variant_id: { type: string, format: uuid }
         addon_ids: { type: array, items: { type: string, format: uuid } }
@@ -1345,6 +1490,7 @@ components:
         eta_minutes: { type: integer }
         coupon: { $ref: "#/components/schemas/CouponResult" }
         pickup_available: { type: boolean, description: This restaurant lets customers collect }
+        split: { type: array, items: { $ref: "#/components/schemas/Share" }, description: "Group order: each person's part" }
         wallet_balance_paise: { type: integer, description: "Offer 'pay from wallet' when it covers the total" }
         delays: { $ref: "#/components/schemas/Delays" }
         offers: { type: array, items: { $ref: "#/components/schemas/Offer" } }
@@ -1378,6 +1524,7 @@ components:
         scheduled_for: { type: string, format: date-time, description: "Start of the half-hour slot the customer picked" }
         receiver: { $ref: "#/components/schemas/Receiver" }
         hide_bill: { type: boolean, description: "Restaurant: leave the bill out of the bag" }
+        split: { type: array, items: { $ref: "#/components/schemas/Share" }, description: "Group order: each person's part (customer only)" }
         track_url: { type: string, description: "Customer: the receiver's tracking link, to share" }
         arrive_by: { type: string, format: date-time, description: "Promised delivery (or pickup) time of an open order" }
         can_cancel: { type: boolean, description: "Customer: the Cancel button works now" }

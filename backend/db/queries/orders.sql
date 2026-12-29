@@ -21,8 +21,8 @@ RETURNING id;
 SELECT id FROM orders.orders WHERE customer_id = @customer_id AND idempotency_key = @idempotency_key;
 
 -- name: InsertOrderItems :copyfrom
-INSERT INTO orders.order_items (order_id, line_no, item_id, name, unit_price_paise, quantity, is_veg, options, variant_id, addon_ids)
-VALUES (@order_id, @line_no, @item_id, @name, @unit_price_paise, @quantity, @is_veg, @options, @variant_id, @addon_ids);
+INSERT INTO orders.order_items (order_id, line_no, item_id, name, unit_price_paise, quantity, is_veg, options, variant_id, addon_ids, member_id, for_name)
+VALUES (@order_id, @line_no, @item_id, @name, @unit_price_paise, @quantity, @is_veg, @options, @variant_id, @addon_ids, @member_id, @for_name);
 
 -- name: GetOrder :one
 SELECT * FROM orders.orders WHERE id = @id;
@@ -451,3 +451,50 @@ WHERE restaurant_id = @restaurant_id AND placed_at >= @from_at AND placed_at < @
 -- name: LockRestaurantOps :exec
 -- Serialises miss counting for one restaurant (two orders timing out at once).
 SELECT pg_advisory_xact_lock(hashtextextended(@restaurant_id::text, 29));
+
+-- ---------- Group orders (#38) ----------
+
+-- name: CancelHostGroups :many
+-- One shared cart per host at a time.
+UPDATE orders.groups SET status = 'cancelled', version = version + 1
+WHERE host_id = @host_id AND status IN ('open', 'locked') RETURNING *;
+
+-- name: InsertGroup :one
+INSERT INTO orders.groups (code, host_id, restaurant_id, restaurant_name, expires_at)
+VALUES (@code, @host_id, @restaurant_id, @restaurant_name, @expires_at) RETURNING *;
+
+-- name: GetGroup :one
+SELECT * FROM orders.groups WHERE code = @code;
+
+-- name: GetGroupForUpdate :one
+SELECT * FROM orders.groups WHERE code = @code FOR UPDATE;
+
+-- name: ListGroupMembers :many
+SELECT * FROM orders.group_members WHERE group_id = @group_id ORDER BY joined_at, user_id;
+
+-- name: UpsertGroupMember :exec
+INSERT INTO orders.group_members (group_id, user_id, name) VALUES (@group_id, @user_id, @name)
+ON CONFLICT (group_id, user_id) DO UPDATE SET name = excluded.name;
+
+-- name: SetGroupLines :exec
+UPDATE orders.group_members SET lines = @lines, done = false WHERE group_id = @group_id AND user_id = @user_id;
+
+-- name: SetGroupDone :exec
+UPDATE orders.group_members SET done = @done WHERE group_id = @group_id AND user_id = @user_id;
+
+-- name: DeleteGroupMember :execrows
+DELETE FROM orders.group_members WHERE group_id = @group_id AND user_id = @user_id;
+
+-- name: SetGroupStatus :exec
+UPDATE orders.groups SET status = @status, version = version + 1 WHERE id = @id;
+
+-- name: TouchGroup :exec
+UPDATE orders.groups SET version = version + 1 WHERE id = @id;
+
+-- name: MarkGroupOrdered :execrows
+-- Only the exact cart that was priced: any change since then stops the order.
+UPDATE orders.groups SET status = 'ordered', order_id = @order_id, version = version + 1
+WHERE id = @id AND host_id = @host_id AND status = 'locked' AND version = @version AND expires_at > now();
+
+-- name: DeleteOldGroups :execrows
+DELETE FROM orders.groups WHERE created_at < @before;

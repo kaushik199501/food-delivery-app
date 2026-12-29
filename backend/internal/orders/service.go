@@ -119,6 +119,9 @@ type CartLine struct {
 	VariantID *uuid.UUID `json:"variant_id,omitempty"`
 	// Add-ons picked.
 	AddonIDs []uuid.UUID `json:"addon_ids,omitempty"`
+	// Whose line it is in a group order; set by the server only.
+	memberID uuid.UUID
+	forName  string
 }
 
 // key identifies a dish with its choices: the same dish with different
@@ -133,7 +136,7 @@ func (l CartLine) key() string {
 	if l.VariantID != nil {
 		v = l.VariantID.String()
 	}
-	return l.ItemID.String() + "|" + v + "|" + strings.Join(ids, ",")
+	return l.ItemID.String() + "|" + v + "|" + strings.Join(ids, ",") + "|" + l.memberID.String()
 }
 
 // Address is where the order goes.
@@ -155,6 +158,10 @@ type Cart struct {
 	Fulfilment string `json:"fulfilment,omitempty"`
 	// ScheduledFor is the start of the slot picked (#35); nil = as soon as possible.
 	ScheduledFor *time.Time `json:"scheduled_for,omitempty"`
+	// GroupCode orders a group's shared cart (#38): the lines are everyone's
+	// and `lines` and `restaurant_id` are ignored. Host only.
+	GroupCode string `json:"group_code,omitempty"`
+	group     *ordersdb.OrdersGroup
 }
 
 // QuoteLine is a priced line, echoed back for the bill.
@@ -170,6 +177,9 @@ type QuoteLine struct {
 	AddonIDs  []uuid.UUID `json:"addon_ids"`
 	// LineNo identifies a placed order's line (complaints name lines by it).
 	LineNo int32 `json:"line_no,omitempty"`
+	// ForName is whose dish it is in a group order.
+	ForName  string `json:"for_name,omitempty"`
+	memberID uuid.UUID
 }
 
 // Quote is the bill for a cart before it is placed.
@@ -188,9 +198,11 @@ type Quote struct {
 	WalletBalancePaise int64 `json:"wallet_balance_paise"`
 	// PickupAvailable: this restaurant lets customers collect.
 	PickupAvailable bool `json:"pickup_available"`
-	restaurant      CatalogRestaurant
-	coupon          *ordersdb.OrdersCoupon
-	travelMinutes   int
+	// Split is each person's part of a group order's bill.
+	Split         []Share `json:"split,omitempty"`
+	restaurant    CatalogRestaurant
+	coupon        *ordersdb.OrdersCoupon
+	travelMinutes int
 }
 
 // Delays are why an ETA is longer than usual, so the app can say so.
@@ -206,7 +218,11 @@ func (s *Service) validateCart(c Cart, p Pricing) error {
 	if len(c.Lines) == 0 {
 		return invalid("the cart is empty")
 	}
-	if len(c.Lines) > p.MaxItemsPerOrder {
+	most := p.MaxItemsPerOrder
+	if c.group != nil {
+		most = maxGroupLines
+	}
+	if len(c.Lines) > most {
 		return invalid("too many different items")
 	}
 	seen := map[string]bool{}
@@ -252,6 +268,9 @@ func (s *Service) Quote(ctx context.Context, customerID uuid.UUID, c Cart) (*Quo
 
 func (s *Service) quote(ctx context.Context, customerID uuid.UUID, c Cart, withOffers bool) (*Quote, error) {
 	pricing := s.pricing.Get(ctx)
+	if err := s.fillFromGroup(ctx, customerID, &c); err != nil {
+		return nil, err
+	}
 	if err := s.validateCart(c, pricing); err != nil {
 		return nil, err
 	}
@@ -305,7 +324,7 @@ func (s *Service) quote(ctx context.Context, customerID uuid.UUID, c Cart, withO
 			addons = []uuid.UUID{}
 		}
 		q.Lines = append(q.Lines, QuoteLine{ItemID: it.ItemID, Name: it.Name, UnitPricePaise: it.UnitPricePaise, Quantity: l.Quantity,
-			IsVeg: it.IsVeg, Options: it.Options, VariantID: it.VariantID, AddonIDs: addons})
+			IsVeg: it.IsVeg, Options: it.Options, VariantID: it.VariantID, AddonIDs: addons, ForName: l.forName, memberID: l.memberID})
 		lines = append(lines, Line{UnitPricePaise: it.UnitPricePaise, Quantity: l.Quantity})
 	}
 	dist := 0
@@ -338,6 +357,7 @@ func (s *Service) quote(ctx context.Context, customerID uuid.UUID, c Cart, withO
 		return nil, err
 	}
 	q.Bill = bill
+	q.Split = splitBill(q.Lines, bill.TotalPaise)
 	q.Offers = []Offer{}
 	if withOffers {
 		if q.Offers, err = s.offers(ctx, customerID, c.RestaurantID, pricing, lines, dist, c.TipPaise, items, pickup); err != nil {
@@ -430,6 +450,12 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 	if id, err := s.q.GetOrderIDByIdempotencyKey(ctx, ordersdb.GetOrderIDByIdempotencyKeyParams{CustomerID: customerID, IdempotencyKey: r.IdempotencyKey}); err == nil {
 		return s.view(ctx, id, ActorCustomer)
 	}
+	if err := s.fillFromGroup(ctx, customerID, &r.Cart); err != nil {
+		return nil, err
+	}
+	if r.group != nil && r.group.Status != GroupLocked {
+		return nil, errGroupNotLocked
+	}
 	q, err := s.quote(ctx, customerID, r.Cart, false)
 	if err != nil {
 		return nil, err
@@ -503,7 +529,8 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 			items[i] = ordersdb.InsertOrderItemsParams{
 				OrderID: id, LineNo: int32(i + 1), ItemID: l.ItemID, Name: l.Name,
 				UnitPricePaise: l.UnitPricePaise, Quantity: int32(l.Quantity), IsVeg: l.IsVeg,
-				Options: l.Options, AddonIds: l.AddonIDs,
+				Options: l.Options, AddonIds: l.AddonIDs, ForName: l.ForName,
+				MemberID: uuid.NullUUID{UUID: l.memberID, Valid: l.memberID != uuid.Nil},
 			}
 			if l.VariantID != nil {
 				items[i].VariantID = uuid.NullUUID{UUID: *l.VariantID, Valid: true}
@@ -511,6 +538,18 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 		}
 		if _, err := qtx.InsertOrderItems(ctx, items); err != nil {
 			return err
+		}
+		if r.group != nil {
+			n, err := qtx.MarkGroupOrdered(ctx, ordersdb.MarkGroupOrderedParams{ID: r.group.ID, OrderID: uuid.NullUUID{UUID: id, Valid: true}, HostID: customerID, Version: r.group.Version})
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				return errGroupChanged
+			}
+			if err := groupChanged(ctx, qtx, *r.group); err != nil {
+				return err
+			}
 		}
 		if q.coupon != nil {
 			if err := qtx.InsertRedemption(ctx, ordersdb.InsertRedemptionParams{
@@ -608,6 +647,8 @@ type OrderView struct {
 	RestaurantCompensated  bool          `json:"restaurant_compensated,omitempty"`
 	RestaurantPenaltyPaise int64         `json:"restaurant_penalty_paise,omitempty"`
 	History                []StatusEvent `json:"history,omitempty"`
+	// Split is each person's part of a group order (customer only).
+	Split []Share `json:"split,omitempty"`
 	// Admin only.
 	CustomerID *uuid.UUID `json:"customer_id,omitempty"`
 	customerID uuid.UUID
@@ -663,7 +704,7 @@ func toView(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, actor stri
 	}
 	for _, it := range items {
 		line := QuoteLine{LineNo: it.LineNo, ItemID: it.ItemID, Name: it.Name, UnitPricePaise: it.UnitPricePaise, Quantity: int(it.Quantity), IsVeg: it.IsVeg,
-			Options: it.Options, AddonIDs: it.AddonIds}
+			Options: it.Options, AddonIDs: it.AddonIds, ForName: it.ForName, memberID: it.MemberID.UUID}
 		if it.VariantID.Valid {
 			vid := it.VariantID.UUID
 			line.VariantID = &vid
@@ -672,6 +713,9 @@ func toView(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, actor stri
 			line.AddonIDs = []uuid.UUID{}
 		}
 		v.Items = append(v.Items, line)
+	}
+	if actor == ActorCustomer {
+		v.Split = splitBill(v.Items, o.TotalPaise)
 	}
 	if o.ReceiverName != "" && actor != ActorRestaurant {
 		v.Receiver = &Receiver{Name: o.ReceiverName, HideBill: o.HideBill}

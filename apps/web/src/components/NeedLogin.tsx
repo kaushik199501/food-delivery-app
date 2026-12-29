@@ -11,7 +11,7 @@ import { loginPath } from "@/lib/urls";
 import { Spinner } from "./ui";
 
 /** Pages about you wait for the login; if there is none, they ask for it and come back here. */
-export function NeedLogin({ children }: { children: ReactNode }) {
+export function NeedLogin({ title, children }: { title?: string; children: ReactNode }) {
   const { t } = useI18n();
   const { ready, signedIn } = useSession();
   const path = usePathname();
@@ -19,7 +19,8 @@ export function NeedLogin({ children }: { children: ReactNode }) {
   if (!ready) return <Spinner />;
   return (
     <div className="wrap page stack">
-      <h1>{t("web.loginNeeded")}</h1>
+      <h1>{title ?? t("web.loginNeeded")}</h1>
+      {title ? <p>{t("web.loginNeeded")}</p> : null}
       <div>
         <Link className="btn" href={loginPath(path)}>
           {t("web.login")}

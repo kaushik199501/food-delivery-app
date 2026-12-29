@@ -37,6 +37,9 @@ const myDataSQL = `SELECT json_build_object(
              (SELECT json_agg(json_build_object('name', i.name, 'quantity', i.quantity, 'options', i.options,
                  'unit_price_paise', i.unit_price_paise) ORDER BY i.line_no) FROM orders.order_items i WHERE i.order_id = x.id) AS items
       FROM orders.orders x WHERE x.customer_id = $1) o), '[]'),
+  'group_orders', coalesce((SELECT json_agg(json_build_object('restaurant', g.restaurant_name, 'name', m.name,
+      'dishes', m.lines, 'at', m.joined_at) ORDER BY m.joined_at DESC)
+      FROM orders.group_members m JOIN orders.groups g ON g.id = m.group_id WHERE m.user_id = $1), '[]'),
   'ratings', coalesce((SELECT json_agg(json_build_object('order_code', r.order_code, 'food_stars', r.food_stars,
       'delivery_stars', r.delivery_stars, 'tags', r.food_tags || r.delivery_tags, 'review', r.review,
       'review_status', r.review_status, 'restaurant_reply', r.reply, 'at', r.created_at) ORDER BY r.created_at DESC)
@@ -69,6 +72,9 @@ func (s *Service) MyData(ctx context.Context, customerID uuid.UUID) (json.RawMes
 // text and photos removed. A wallet balance they gave up is written off.
 func (s *Service) Erase(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	for _, q := range []string{
+		`UPDATE orders.groups SET status = 'cancelled' WHERE host_id = $1 AND status IN ('open', 'locked')`,
+		`DELETE FROM orders.group_members WHERE user_id = $1`,
+		`UPDATE orders.order_items SET for_name = '', member_id = NULL WHERE member_id = $1`,
 		`UPDATE orders.orders SET delivery_address = 'Deleted account', delivery_note = '',
 			receiver_name = '', receiver_phone = '', gift_message = '', track_token = NULL,
 			delivery_lat = round(delivery_lat::numeric, 2), delivery_lng = round(delivery_lng::numeric, 2) WHERE customer_id = $1`,

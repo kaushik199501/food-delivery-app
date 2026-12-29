@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 
 import { PlacePicker } from "@/components/PlacePicker";
+import { GroupHost } from "@/lib/group";
 import { I18nProvider } from "@/lib/i18n";
 import { PlaceProvider, usePlace } from "@/lib/place";
 import { SessionProvider } from "@/lib/session";
@@ -19,6 +20,7 @@ export function Providers({ locale, messages, spot, children }: { locale: Locale
           <PlaceProvider initial={spot}>
             {children}
             <PickerHost />
+            <GroupHost />
           </PlaceProvider>
         </SessionProvider>
       </I18nProvider>

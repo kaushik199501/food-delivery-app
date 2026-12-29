@@ -14,6 +14,7 @@ import { useI18n } from "@/lib/i18n";
 import { useOrder, useReorder } from "@/lib/orders";
 import { goPay } from "@/lib/payments";
 import { type ApiFailure, fail } from "@/lib/place";
+import { useShare } from "@/lib/share";
 import { useSocket } from "@/lib/realtime";
 import { mine, useSession } from "@/lib/session";
 
@@ -108,7 +109,7 @@ function View({
   const qc = useQueryClient();
   const [asking, setAsking] = useState(false);
   const [moving, setMoving] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { share, copied } = useShare();
   const [problem, setProblem] = useState<string | null>(null);
   const again = useReorder();
   const id = o.id;
@@ -177,19 +178,6 @@ function View({
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: ["order", id], exact: true }),
   });
-  // The phone's share sheet where there is one, else copy the link.
-  async function shareLink(url: string, name: string) {
-    const text = t("gift.shareText", { name, url });
-    try {
-      if (navigator.share) await navigator.share({ text });
-      else {
-        await navigator.clipboard.writeText(text);
-        setCopied(true);
-      }
-    } catch {
-      /* they closed the share sheet */
-    }
-  }
   const pay = useMutation({
     mutationFn: () => goPay(api, id),
     onMutate: () => setPayMsg(null),
@@ -293,7 +281,7 @@ function View({
           <div className="panel">
             <p>{t("gift.shareHint", { name: o.receiver.name })}</p>
             <div className="row">
-              <Button onClick={() => void shareLink(o.track_url!, o.receiver!.name)}>{t("gift.share")}</Button>
+              <Button onClick={() => void share(t("gift.shareText", { name: o.receiver!.name, url: o.track_url! }))}>{t("gift.share")}</Button>
               <span role="status">{copied ? t("gift.copied") : ""}</span>
             </div>
           </div>
@@ -415,6 +403,7 @@ function View({
               <span>
                 <VegMark veg={i.is_veg} /> {i.quantity} × {i.name}
                 {i.options ? <span className="muted small"> {i.options.split(" · ").join(", ")}</span> : null}
+                {i.for_name ? <span className="muted small"> {t("group.for", { name: i.for_name })}</span> : null}
               </span>
               <span>{money(i.unit_price_paise * i.quantity)}</span>
             </li>
@@ -422,6 +411,18 @@ function View({
         </ul>
         <h2 style={{ marginTop: 8 }}>{t("order.bill")}</h2>
         <BillDetails bill={o.bill} pickup={pickup} />
+        {o.split ? (
+          <>
+            <h2 style={{ marginTop: 8 }}>{t("group.split")}</h2>
+            {o.split.map((s, n) => (
+              <div key={n} className="between">
+                <span>{s.name}</span>
+                <span>{money(s.share_paise)}</span>
+              </div>
+            ))}
+            <p className="muted small">{t("group.splitHint")}</p>
+          </>
+        ) : null}
         <p className="muted">
           {o.payment_method === "cod" && o.payment_status === "pending" && isOpen(o.status)
             ? t("order.paidCash", { amount: total })

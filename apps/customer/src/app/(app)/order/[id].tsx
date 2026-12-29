@@ -9,6 +9,7 @@ import { ActivityIndicator, Alert, Linking, ScrollView, Share, StyleSheet, View 
 import { BillDetails } from "@/components/BillDetails";
 import { VegMark } from "@/components/food";
 import { SlotSheet } from "@/components/SlotSheet";
+import { Split } from "@/components/Group";
 import { RiderTracker } from "@/components/tracker";
 import { Button, Screen, T } from "@/components/ui";
 import { reasonText } from "@fd/customer-core/reasons";
@@ -373,12 +374,14 @@ export default function OrderScreen() {
                   {i.quantity} × {i.name}
                 </T>
                 {i.options ? <T variant="muted">{i.options}</T> : null}
+                {i.for_name ? <T variant="muted">{t("group.for", { name: i.for_name })}</T> : null}
               </View>
               <T>{formatMoney(locale, i.unit_price_paise * i.quantity)}</T>
             </View>
           ))}
           <View style={styles.divider} />
           <BillDetails bill={o.bill} pickup={pickup} />
+          {o.split ? <Split shares={o.split} /> : null}
           <T variant="muted">
             {o.payment_method === "cod" && o.payment_status === "pending"
               ? t("order.paidCash", { amount: formatMoney(locale, o.bill.total_paise) })

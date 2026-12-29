@@ -1,6 +1,6 @@
 "use client";
 
-import type { Fulfilment, Quote } from "@fd/api-client";
+import type { Fulfilment, Group, Quote } from "@fd/api-client";
 import { labelOf } from "@fd/customer-core/addresses";
 import { cartRules } from "@fd/customer-core/cart";
 import { delayTexts } from "@fd/customer-core/delays";
@@ -13,9 +13,10 @@ import type { MessageKey } from "@fd/i18n/format";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useCart, useCartReady, useCartView } from "@/lib/cart";
+import { useGroup } from "@/lib/group";
 import { useI18n } from "@/lib/i18n";
 import { goPay } from "@/lib/payments";
 import { type ApiFailure, fail, useAddresses, usePlace } from "@/lib/place";
@@ -26,18 +27,52 @@ import { AddressForm } from "./AddressForm";
 import { BillDetails } from "./BillDetails";
 import { CartLines } from "./CartLines";
 import { GiftFields } from "./GiftFields";
+import { NeedLogin } from "./NeedLogin";
 import { SlotPicker } from "./SlotPicker";
-import { Button, Dialog, Field, RadioChip, Spinner } from "./ui";
+import { StartGroup } from "./StartGroup";
+import { Button, Dialog, Field, RadioChip, Spinner, VegMark } from "./ui";
 
 const TIPS = [0, 2000, 3000, 5000];
 
 /** Cart and checkout on one page: items, delivery or pickup, time, address, tip, note, payment, bill, one button. */
 export function Checkout() {
+  const group = useCartView().group;
+  const router = useRouter();
+  useEffect(() => {
+    if (group) router.replace(`/g/${group}`); // your dishes are part of a shared cart
+  }, [group, router]);
+  return group ? <Spinner /> : <Form />;
+}
+
+/** The host paying for a locked group order. */
+export function GroupCheckout({ code }: { code: string }) {
+  const { t } = useI18n();
+  return (
+    <NeedLogin title={t("group.title")}>
+      <GroupForm code={code} />
+    </NeedLogin>
+  );
+}
+
+function GroupForm({ code }: { code: string }) {
+  const router = useRouter();
+  const [group, setGroup] = useState<Group | null>(null);
+  const g = useGroup(code);
+  if (!group && g.data?.is_host && g.data.status === "locked") setGroup(g.data); // kept, so ordering doesn't pull the page away
+  const wrong = !group && (g.isError || !!g.data);
+  useEffect(() => {
+    if (wrong) router.replace(`/g/${code}`);
+  }, [wrong, code, router]);
+  return group ? <Form group={group} /> : <Spinner />;
+}
+
+function Form({ group }: { group?: Group }) {
   const { t, locale, money, distance } = useI18n();
   const { api, ready, signedIn } = useSession();
   const router = useRouter();
   const qc = useQueryClient();
-  const cart = useCartView();
+  const own = useCartView();
+  const cart = group ? { restaurant: { id: group.restaurant_id, name: group.restaurant_name }, items: [] } : own;
   const cartReady = useCartReady();
   const { place, setPicking, chooseAddress } = usePlace();
   const addresses = useAddresses();
@@ -67,6 +102,7 @@ export function Checkout() {
   const body = {
     restaurant_id: cart.restaurant?.id ?? "",
     lines,
+    ...(group ? { group_code: group.code } : {}),
     address: { text: saved?.text ?? place.label, lat: place.lat, lng: place.lng },
     fulfilment,
     ...(slot ? { scheduled_for: slot } : {}),
@@ -76,7 +112,7 @@ export function Checkout() {
   const quote = useQuery({
     queryKey: ["quote", body],
     meta: mine,
-    enabled: signedIn && lines.length > 0 && !addresses.isLoading,
+    enabled: signedIn && (lines.length > 0 || !!group) && !addresses.isLoading,
     placeholderData: (prev) => prev, // keep the old bill on screen while quantities change
     queryFn: async (): Promise<Quote> => {
       const { data, error: e } = await api.orders.POST("/v1/orders/quote", { body });
@@ -109,7 +145,7 @@ export function Checkout() {
   }).data?.restaurant;
 
   if (!cartReady) return <Spinner />;
-  if (!cart.restaurant || !cart.items.length) {
+  if (!cart.restaurant || (!cart.items.length && !group)) {
     if (placing) return <Placing />;
     return (
       <div className="wrap page stack">
@@ -185,7 +221,8 @@ export function Checkout() {
         <div>
           <section className="section">
             <h2 className="sr">{t("order.items")}</h2>
-            <CartLines />
+            {group ? <Shared quote={q} code={group.code} /> : <CartLines />}
+            {group ? null : <StartGroup restaurantId={cart.restaurant.id} />}
           </section>
           {signedIn ? (
             <>
@@ -437,6 +474,44 @@ export function Checkout() {
           />
         </Dialog>
       ) : null}
+    </div>
+  );
+}
+
+/** Everyone's dishes and what each person's part comes to. */
+function Shared({ quote: q, code }: { quote?: Quote; code: string }) {
+  const { t, money } = useI18n();
+  if (!q) return <Spinner />;
+  return (
+    <div className="stack">
+      <ul className="stack" style={{ gap: 6 }}>
+        {q.lines.map((l, n) => (
+          <li key={n} className="between">
+            <span>
+              <VegMark veg={l.is_veg} /> {l.quantity} × {l.name}
+              <span className="muted small">
+                {l.options ? ` ${l.options.split(" · ").join(", ")}` : ""} {t("group.for", { name: l.for_name ?? "" })}
+              </span>
+            </span>
+            <span>{money(l.unit_price_paise * l.quantity)}</span>
+          </li>
+        ))}
+      </ul>
+      {q.split ? (
+        <div className="panel">
+          <h3>{t("group.split")}</h3>
+          {q.split.map((s, n) => (
+            <div key={n} className="between">
+              <span>{s.name}</span>
+              <span>{money(s.share_paise)}</span>
+            </div>
+          ))}
+          <p className="muted small">{t("group.splitHint")}</p>
+        </div>
+      ) : null}
+      <p>
+        <Link href={`/g/${code}`}>{t("group.see")}</Link>
+      </p>
     </div>
   );
 }

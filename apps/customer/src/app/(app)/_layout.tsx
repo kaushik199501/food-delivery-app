@@ -2,6 +2,7 @@ import * as Notifications from "expo-notifications";
 import { Stack } from "expo-router";
 import { useEffect } from "react";
 
+import { GroupHost } from "@/lib/group";
 import { useI18n } from "@/lib/i18n";
 import { openFromNotification, registerForPush } from "@/lib/push";
 
@@ -20,5 +21,10 @@ export default function AppLayout() {
     }
   }, [tapped]);
 
-  return <Stack screenOptions={{ headerShown: false }} />;
+  return (
+    <>
+      <Stack screenOptions={{ headerShown: false }} />
+      <GroupHost />
+    </>
+  );
 }

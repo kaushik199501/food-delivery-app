@@ -7,6 +7,7 @@ import { ActivityIndicator, Alert, Image, SectionList, StyleSheet, View } from "
 
 import { CustomiseSheet } from "@/components/CustomiseSheet";
 import { CartBar, DishMarks, QtyStepper, VegMark } from "@/components/food";
+import { GroupNotice, StartGroup } from "@/components/Group";
 import { Heart } from "@/components/Heart";
 import { OfferStrip } from "@/components/RestaurantCard";
 import { Button, Screen, T } from "@/components/ui";
@@ -139,6 +140,7 @@ export default function RestaurantScreen() {
               />
             ) : null}
             <OfferStrip id={r.id} />
+            {cart.group ? <GroupNotice restaurantId={r.id} /> : <StartGroup restaurantId={r.id} />}
             {r.busy_minutes > 0 && !closed ? (
               <View style={styles.closedBox} accessibilityLiveRegion="polite">
                 <T>⏱ {t("delay.busy", { minutes: r.busy_minutes })}</T>

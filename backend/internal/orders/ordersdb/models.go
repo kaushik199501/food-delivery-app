@@ -591,6 +591,28 @@ type OrdersCouponRedemption struct {
 	CreatedAt     time.Time `json:"created_at"`
 }
 
+type OrdersGroup struct {
+	ID             uuid.UUID     `json:"id"`
+	Code           string        `json:"code"`
+	HostID         uuid.UUID     `json:"host_id"`
+	RestaurantID   uuid.UUID     `json:"restaurant_id"`
+	RestaurantName string        `json:"restaurant_name"`
+	Status         string        `json:"status"`
+	OrderID        uuid.NullUUID `json:"order_id"`
+	Version        int32         `json:"version"`
+	ExpiresAt      time.Time     `json:"expires_at"`
+	CreatedAt      time.Time     `json:"created_at"`
+}
+
+type OrdersGroupMember struct {
+	GroupID  uuid.UUID `json:"group_id"`
+	UserID   uuid.UUID `json:"user_id"`
+	Name     string    `json:"name"`
+	Lines    []byte    `json:"lines"`
+	Done     bool      `json:"done"`
+	JoinedAt time.Time `json:"joined_at"`
+}
+
 type OrdersOrder struct {
 	ID                      uuid.UUID     `json:"id"`
 	Code                    string        `json:"code"`
@@ -662,6 +684,8 @@ type OrdersOrderItem struct {
 	Options        string        `json:"options"`
 	VariantID      uuid.NullUUID `json:"variant_id"`
 	AddonIds       []uuid.UUID   `json:"addon_ids"`
+	MemberID       uuid.NullUUID `json:"member_id"`
+	ForName        string        `json:"for_name"`
 }
 
 type OrdersOutbox struct {

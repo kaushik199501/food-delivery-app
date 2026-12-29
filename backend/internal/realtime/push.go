@@ -17,10 +17,12 @@ const (
 	TopicRiderLocation      = "dispatch.rider_location"
 	// From the notification service (#26): a chat message is waiting.
 	TopicChat = "notify.chat"
+	// Someone changed a shared cart (#38).
+	TopicGroup = "group.changed"
 )
 
 // Topics is every topic the gateway consumes.
-var Topics = []string{TopicOrderPlaced, TopicOrderStatusChanged, TopicOffersChanged, TopicRiderLocation, TopicChat}
+var Topics = []string{TopicOrderPlaced, TopicOrderStatusChanged, TopicOffersChanged, TopicRiderLocation, TopicChat, TopicGroup}
 
 type orderEvent struct {
 	OrderID      uuid.UUID  `json:"order_id"`
@@ -51,6 +53,11 @@ type chatEvent struct {
 	ID      int64       `json:"id"`
 	To      []uuid.UUID `json:"to"`
 	Support bool        `json:"support"`
+}
+
+type groupEvent struct {
+	Code string      `json:"code"`
+	To   []uuid.UUID `json:"to"`
 }
 
 // Forward pushes one Kafka message to the sockets that care. Unknown topics
@@ -104,6 +111,19 @@ func (g *Gateway) Forward(topic string, value []byte) error {
 		}
 		// Only a hint: the app fetches the new messages itself.
 		return g.io.To(rooms...).Emit("chat:message", map[string]any{"thread": e.Thread, "id": e.ID})
+	case TopicGroup:
+		var e groupEvent
+		if err := json.Unmarshal(value, &e); err != nil {
+			return fmt.Errorf("realtime: %s: %w", topic, err)
+		}
+		if len(e.To) == 0 {
+			return nil
+		}
+		rooms := make([]socket.Room, len(e.To))
+		for i, u := range e.To {
+			rooms[i] = RoomUser(u)
+		}
+		return g.io.To(rooms...).Emit("group:changed", map[string]any{"code": e.Code})
 	}
 	return nil
 }

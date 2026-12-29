@@ -46,6 +46,8 @@ For a standalone APK: `npx eas-cli@latest build -p android --profile preview` (n
 - **Paying** (`src/lib/payments.ts`): placing an online order opens the payment page in an in-app browser (`expo-web-browser`), then asks the server where the payment stands. An unpaid order shows a 15-minute countdown with "Pay now" and "Pay cash instead". Cancelling a paid order asks where the refund goes (wallet: instant; original payment: 3-5 working days).
 - **Favourites** (`src/app/(app)/favourites.tsx`, `src/components/Heart.tsx`, #34): a heart on every restaurant and dish; saved ones show on Home and in Favourites (linked from Your orders), grouped into your own collections.
 - **Later, pickup, gift** (`src/components/SlotSheet.tsx`, `GiftFields.tsx`, #35 to #37): the cart offers a time slot, pickup at the counter, or sending the food to someone else with a tracking link to share.
+- **Group orders** (`src/lib/group.tsx`, `src/components/Group.tsx`, `src/app/(app)/group/`, #38): start one from a menu or the
+  cart, share the link, watch dishes arrive live, lock and pay. To join, paste the link under Your orders.
 - **Wallet** (`src/app/(app)/wallet.tsx`, linked from Your orders): balance and history.
 - **Honest times** (`src/lib/delays.ts`): rain/rush banner on home, "Busy kitchen · +N min" on cards and the menu, reasons under the cart's ETA, and "Arriving by" on the order screen.
 - **Why an order was cancelled** (`src/lib/reasons.ts`, #29): reason codes such as `no_response` ("The restaurant didn't respond in time") show as a sentence in the customer's language.

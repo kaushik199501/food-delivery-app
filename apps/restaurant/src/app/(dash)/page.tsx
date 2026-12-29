@@ -187,6 +187,8 @@ function OrderCard({
               {l.name}
               {/* The kitchen must see the size and extras to cook it right. */}
               {l.options && <span className="line-options">{l.options}</span>}
+              {/* Group orders are packed person by person. */}
+              {l.for_name && <span className="line-options">{t("group.for", { name: l.for_name })}</span>}
             </span>
           </li>
         ))}

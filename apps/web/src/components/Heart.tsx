@@ -13,7 +13,7 @@ import { Icon } from "./icons";
 /** Saves a restaurant or dish. Not logged in: goes to login and comes back. */
 export function Heart({ kind, id, name, size }: { kind: SavedKind; id: string; name: string; size?: number }) {
   const { t } = useI18n();
-  const { signedIn } = useSession();
+  const { ready, signedIn } = useSession();
   const router = useRouter();
   const on = isSaved(useFavourites().data, kind, id);
   const { mutate } = useSetSaved();
@@ -21,6 +21,7 @@ export function Heart({ kind, id, name, size }: { kind: SavedKind; id: string; n
     <button
       type="button"
       className="heart"
+      disabled={!ready}
       aria-pressed={on}
       aria-label={t("fav.save", { name })}
       onClick={() => (signedIn ? mutate({ kind, id, on: !on }) : router.push(loginPath(window.location.pathname + window.location.search)))}

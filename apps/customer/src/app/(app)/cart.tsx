@@ -1,14 +1,15 @@
-import type { Fulfilment, Quote } from "@fd/api-client";
+import type { Fulfilment, Group, Quote } from "@fd/api-client";
 import { formatDistance, formatMoney } from "@fd/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { router } from "expo-router";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
-import { Linking, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, View } from "react-native";
 
 import { BillDetails } from "@/components/BillDetails";
 import { Check, Choice } from "@/components/Choice";
 import { QtyStepper, VegMark } from "@/components/food";
+import { Split, StartGroup } from "@/components/Group";
 import { GiftFields } from "@/components/GiftFields";
 import { OffersSheet } from "@/components/OffersSheet";
 import { SlotSheet } from "@/components/SlotSheet";
@@ -17,6 +18,7 @@ import type { MessageKey } from "@fd/i18n";
 import { cartRules } from "@fd/customer-core/cart";
 import { useCart } from "@/lib/cart";
 import { errorKey } from "@fd/customer-core/errors";
+import { useGroup } from "@/lib/group";
 import { useI18n } from "@/lib/i18n";
 import { labelOf } from "@fd/customer-core/addresses";
 import { checkAddress, useDeliveryPlace } from "@/lib/addresses";
@@ -33,8 +35,26 @@ const TIPS = [0, 2000, 3000, 5000];
 
 /** Cart and checkout on one screen: items, delivery or pickup, time, address, tip, note, payment, bill, one button. */
 export default function CartScreen() {
+  const { group: code } = useLocalSearchParams<{ group?: string }>();
+  const mine = useCart((s) => s.group);
+  const [group, setGroup] = useState<Group | null>(null);
+  const g = useGroup(code).data;
+  if (!group && g?.is_host && g.status === "locked") setGroup(g); // kept, so ordering doesn't pull the screen away
+  if (code && !group) {
+    return (
+      <Screen>
+        <ActivityIndicator style={styles.loader} color={colors.brand} />
+      </Screen>
+    );
+  }
+  if (!code && mine) return <Redirect href={{ pathname: "/group/[code]", params: { code: mine } }} />;
+  return <Checkout group={group ?? undefined} />;
+}
+
+function Checkout({ group }: { group?: Group }) {
   const { t, locale } = useI18n();
   const cart = useCart();
+  const restaurant = group ? { id: group.restaurant_id, name: group.restaurant_name } : cart.restaurant;
   const { place } = useDeliveryPlace();
   const saved = place.kind === "saved" ? place.address : undefined;
   const [note, setNote] = useState("");
@@ -60,9 +80,10 @@ export default function CartScreen() {
   const to = pickup ? null : gift; // orders for someone else are delivered
   const lines = cartRules.toLines(cart);
   const body = {
-    restaurant_id: cart.restaurant?.id ?? "",
+    restaurant_id: restaurant?.id ?? "",
     lines,
     address: { text: saved?.text ?? place.label ?? "-", lat: place.lat, lng: place.lng },
+    ...(group ? { group_code: group.code } : {}),
     fulfilment,
     ...(slot ? { scheduled_for: slot } : {}),
     tip_paise: pickup ? 0 : tip,
@@ -70,13 +91,13 @@ export default function CartScreen() {
   };
 
   const quote = useQuery({
-    queryKey: ["quote", body.restaurant_id, JSON.stringify(lines), place.lat, place.lng, tip, coupon, fulfilment, slot],
+    queryKey: ["quote", body.restaurant_id, JSON.stringify(lines), place.lat, place.lng, tip, coupon, fulfilment, slot, group?.code],
     queryFn: async (): Promise<Quote> => {
       const { data, error: e } = await api.orders.POST("/v1/orders/quote", { body });
       if (e) throw Object.assign(new Error(e.error.message), { body: e });
       return data;
     },
-    enabled: lines.length > 0,
+    enabled: lines.length > 0 || !!group,
     placeholderData: (prev) => prev, // keep the old bill on screen while quantities change
   });
 
@@ -99,17 +120,17 @@ export default function CartScreen() {
 
   // Where to collect: only asked for when someone picks pickup.
   const counter = useQuery({
-    queryKey: ["restaurant", cart.restaurant?.id],
-    enabled: pickup && !!cart.restaurant,
+    queryKey: ["restaurant", restaurant?.id],
+    enabled: pickup && !!restaurant,
     staleTime: 60_000,
     queryFn: async () => {
-      const { data, error: e } = await api.catalog.GET("/v1/restaurants/{id}", { params: { path: { id: cart.restaurant!.id } } });
+      const { data, error: e } = await api.catalog.GET("/v1/restaurants/{id}", { params: { path: { id: restaurant!.id } } });
       if (e) throw new Error(e.error.message);
       return data;
     },
   }).data?.restaurant;
 
-  if (!cart.restaurant || cart.items.length === 0) {
+  if (!restaurant || (cart.items.length === 0 && !group)) {
     return (
       <Screen>
         <View style={styles.center}>
@@ -173,7 +194,7 @@ export default function CartScreen() {
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <Button kind="link" title={`‹ ${t("common.back")}`} onPress={() => router.back()} />
         <T variant="title" accessibilityRole="header">
-          {cart.restaurant.name}
+          {restaurant.name}
         </T>
         {quote.data && !quoteErr ? (
           <T variant="muted">
@@ -191,18 +212,34 @@ export default function CartScreen() {
         ))}
 
         <View style={styles.box}>
-          {cart.items.map((i) => (
-            <View key={i.key} style={styles.line}>
-              <VegMark veg={i.isVeg} />
-              <View style={styles.flex}>
-                <T>{i.name}</T>
-                {i.options ? <T variant="muted">{i.options}</T> : null}
-              </View>
-              <QtyStepper qty={i.quantity} onAdd={() => cart.increment(i.key)} onRemove={() => cart.remove(i.key)} />
-              <T style={styles.amount}>{formatMoney(locale, i.pricePaise * i.quantity)}</T>
-            </View>
-          ))}
+          {group
+            ? quote.data?.lines.map((l, n) => (
+                <View key={n} style={styles.line}>
+                  <VegMark veg={l.is_veg} />
+                  <View style={styles.flex}>
+                    <T>
+                      {l.quantity} × {l.name}
+                    </T>
+                    <T variant="muted">{[l.options, t("group.for", { name: l.for_name ?? "" })].filter(Boolean).join(" · ")}</T>
+                  </View>
+                  <T style={styles.amount}>{formatMoney(locale, l.unit_price_paise * l.quantity)}</T>
+                </View>
+              ))
+            : cart.items.map((i) => (
+                <View key={i.key} style={styles.line}>
+                  <VegMark veg={i.isVeg} />
+                  <View style={styles.flex}>
+                    <T>{i.name}</T>
+                    {i.options ? <T variant="muted">{i.options}</T> : null}
+                  </View>
+                  <QtyStepper qty={i.quantity} onAdd={() => cart.increment(i.key)} onRemove={() => cart.remove(i.key)} />
+                  <T style={styles.amount}>{formatMoney(locale, i.pricePaise * i.quantity)}</T>
+                </View>
+              ))}
+          {group && quote.data?.split ? <Split shares={quote.data.split} /> : null}
         </View>
+
+        {group ? null : <StartGroup restaurantId={restaurant.id} />}
 
         <T style={semibold}>{t("how.title")}</T>
         <View style={styles.row}>
@@ -341,7 +378,7 @@ export default function CartScreen() {
       <OffersSheet visible={offersOpen} offers={quote.data?.offers ?? []} onApply={setCoupon} onClose={() => setOffersOpen(false)} />
       <SlotSheet
         visible={timeOpen}
-        restaurantId={cart.restaurant.id}
+        restaurantId={restaurant.id}
         at={place}
         fulfilment={fulfilment}
         value={slot}
@@ -368,6 +405,7 @@ export default function CartScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  loader: { marginTop: space.xl },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: space.sm },
   body: { gap: space.md, paddingBottom: space.lg },
   box: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: space.md, gap: space.sm },

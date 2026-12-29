@@ -21,6 +21,8 @@ export type NewLine = Omit<CartItem, "quantity" | "key" | "options" | "addonIds"
 export type CartState = {
   restaurant: CartRestaurant | null;
   items: CartItem[];
+  /** Set while these dishes are your part of a group order (its code). */
+  group?: string;
 };
 
 export const MAX_QTY = 20;
@@ -33,10 +35,10 @@ export function lineKey(itemId: string, variantId: string | undefined, addonIds:
 export const cartRules = {
   /** One restaurant per cart: adding from another restaurant needs the user's OK first. */
   needsReplace(state: CartState, restaurantId: string): boolean {
-    return state.restaurant !== null && state.restaurant.id !== restaurantId && state.items.length > 0;
+    return state.restaurant !== null && state.restaurant.id !== restaurantId && (state.items.length > 0 || !!state.group);
   },
   add(state: CartState, r: CartRestaurant, line: NewLine): CartState {
-    const base = cartRules.needsReplace(state, r.id) ? { restaurant: r, items: [] } : { ...state, restaurant: r };
+    const base = cartRules.needsReplace(state, r.id) ? { restaurant: r, items: [], group: undefined } : { ...state, restaurant: r };
     const addonIds = line.addonIds ?? [];
     const key = lineKey(line.itemId, line.variantId, addonIds);
     if (base.items.some((i) => i.key === key)) {
@@ -50,7 +52,7 @@ export const cartRules = {
   },
   remove(state: CartState, key: string): CartState {
     const items = state.items.map((i) => (i.key === key ? { ...i, quantity: i.quantity - 1 } : i)).filter((i) => i.quantity > 0);
-    return { restaurant: items.length ? state.restaurant : null, items };
+    return { ...state, restaurant: items.length || state.group ? state.restaurant : null, items };
   },
   count: (s: CartState) => s.items.reduce((n, i) => n + i.quantity, 0),
   subtotalPaise: (s: CartState) => s.items.reduce((n, i) => n + i.pricePaise * i.quantity, 0),

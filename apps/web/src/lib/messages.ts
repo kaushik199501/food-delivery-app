@@ -1,6 +1,6 @@
 /** The groups of texts this site uses. Pages carry only these, in one language. */
 export const MESSAGE_GROUPS = [
-  "address", "allergen", "auth", "cart", "chat", "collection", "common", "cuisine", "delay", "dish", "fav", "filter", "gift", "help", "home", "how",
+  "address", "allergen", "auth", "cart", "chat", "collection", "common", "cuisine", "delay", "dish", "fav", "filter", "gift", "group", "help", "home", "how",
   "notify", "offer", "open", "order", "pick", "privacy", "rate", "restaurant", "reviews", "search", "sort", "tip", "track",
   "wallet", "web", "when", "zone",
 ] as const;

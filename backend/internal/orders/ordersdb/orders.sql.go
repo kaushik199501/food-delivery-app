@@ -130,6 +130,45 @@ func (q *Queries) AssignRider(ctx context.Context, arg AssignRiderParams) error 
 	return err
 }
 
+const cancelHostGroups = `-- name: CancelHostGroups :many
+
+UPDATE orders.groups SET status = 'cancelled', version = version + 1
+WHERE host_id = $1 AND status IN ('open', 'locked') RETURNING id, code, host_id, restaurant_id, restaurant_name, status, order_id, version, expires_at, created_at
+`
+
+// ---------- Group orders (#38) ----------
+// One shared cart per host at a time.
+func (q *Queries) CancelHostGroups(ctx context.Context, hostID uuid.UUID) ([]OrdersGroup, error) {
+	rows, err := q.db.Query(ctx, cancelHostGroups, hostID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersGroup{}
+	for rows.Next() {
+		var i OrdersGroup
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.HostID,
+			&i.RestaurantID,
+			&i.RestaurantName,
+			&i.Status,
+			&i.OrderID,
+			&i.Version,
+			&i.ExpiresAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const claimOutbox = `-- name: ClaimOutbox :many
 SELECT id, topic, key, payload FROM orders.outbox
 WHERE published_at IS NULL
@@ -436,6 +475,35 @@ func (q *Queries) CustomerRefundsSince(ctx context.Context, arg CustomerRefundsS
 	return i, err
 }
 
+const deleteGroupMember = `-- name: DeleteGroupMember :execrows
+DELETE FROM orders.group_members WHERE group_id = $1 AND user_id = $2
+`
+
+type DeleteGroupMemberParams struct {
+	GroupID uuid.UUID `json:"group_id"`
+	UserID  uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) DeleteGroupMember(ctx context.Context, arg DeleteGroupMemberParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteGroupMember, arg.GroupID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteOldGroups = `-- name: DeleteOldGroups :execrows
+DELETE FROM orders.groups WHERE created_at < $1
+`
+
+func (q *Queries) DeleteOldGroups(ctx context.Context, before time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldGroups, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const disputedTickets = `-- name: DisputedTickets :many
 SELECT id, order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, status, auto, escalated_reason, refund_paise, refund_to, fault, restaurant_charge_paise, restaurant_status, restaurant_note, resolution_note, agent_id, created_at, resolved_at, updated_at FROM orders.tickets WHERE restaurant_status = 'disputed' ORDER BY updated_at LIMIT $2 OFFSET $1
 `
@@ -522,6 +590,50 @@ func (q *Queries) GetCouponByCode(ctx context.Context, code string) (OrdersCoupo
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getGroup = `-- name: GetGroup :one
+SELECT id, code, host_id, restaurant_id, restaurant_name, status, order_id, version, expires_at, created_at FROM orders.groups WHERE code = $1
+`
+
+func (q *Queries) GetGroup(ctx context.Context, code string) (OrdersGroup, error) {
+	row := q.db.QueryRow(ctx, getGroup, code)
+	var i OrdersGroup
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.HostID,
+		&i.RestaurantID,
+		&i.RestaurantName,
+		&i.Status,
+		&i.OrderID,
+		&i.Version,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getGroupForUpdate = `-- name: GetGroupForUpdate :one
+SELECT id, code, host_id, restaurant_id, restaurant_name, status, order_id, version, expires_at, created_at FROM orders.groups WHERE code = $1 FOR UPDATE
+`
+
+func (q *Queries) GetGroupForUpdate(ctx context.Context, code string) (OrdersGroup, error) {
+	row := q.db.QueryRow(ctx, getGroupForUpdate, code)
+	var i OrdersGroup
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.HostID,
+		&i.RestaurantID,
+		&i.RestaurantName,
+		&i.Status,
+		&i.OrderID,
+		&i.Version,
+		&i.ExpiresAt,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -935,6 +1047,43 @@ func (q *Queries) HiddenReviews(ctx context.Context, arg HiddenReviewsParams) ([
 	return items, nil
 }
 
+const insertGroup = `-- name: InsertGroup :one
+INSERT INTO orders.groups (code, host_id, restaurant_id, restaurant_name, expires_at)
+VALUES ($1, $2, $3, $4, $5) RETURNING id, code, host_id, restaurant_id, restaurant_name, status, order_id, version, expires_at, created_at
+`
+
+type InsertGroupParams struct {
+	Code           string    `json:"code"`
+	HostID         uuid.UUID `json:"host_id"`
+	RestaurantID   uuid.UUID `json:"restaurant_id"`
+	RestaurantName string    `json:"restaurant_name"`
+	ExpiresAt      time.Time `json:"expires_at"`
+}
+
+func (q *Queries) InsertGroup(ctx context.Context, arg InsertGroupParams) (OrdersGroup, error) {
+	row := q.db.QueryRow(ctx, insertGroup,
+		arg.Code,
+		arg.HostID,
+		arg.RestaurantID,
+		arg.RestaurantName,
+		arg.ExpiresAt,
+	)
+	var i OrdersGroup
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.HostID,
+		&i.RestaurantID,
+		&i.RestaurantName,
+		&i.Status,
+		&i.OrderID,
+		&i.Version,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertOrder = `-- name: InsertOrder :one
 INSERT INTO orders.orders (
     code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, payment_expires_at,
@@ -1057,6 +1206,8 @@ type InsertOrderItemsParams struct {
 	Options        string        `json:"options"`
 	VariantID      uuid.NullUUID `json:"variant_id"`
 	AddonIds       []uuid.UUID   `json:"addon_ids"`
+	MemberID       uuid.NullUUID `json:"member_id"`
+	ForName        string        `json:"for_name"`
 }
 
 const insertOutbox = `-- name: InsertOutbox :exec
@@ -1407,8 +1558,39 @@ func (q *Queries) ListDueScheduled(ctx context.Context) ([]uuid.UUID, error) {
 	return items, nil
 }
 
+const listGroupMembers = `-- name: ListGroupMembers :many
+SELECT group_id, user_id, name, lines, done, joined_at FROM orders.group_members WHERE group_id = $1 ORDER BY joined_at, user_id
+`
+
+func (q *Queries) ListGroupMembers(ctx context.Context, groupID uuid.UUID) ([]OrdersGroupMember, error) {
+	rows, err := q.db.Query(ctx, listGroupMembers, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersGroupMember{}
+	for rows.Next() {
+		var i OrdersGroupMember
+		if err := rows.Scan(
+			&i.GroupID,
+			&i.UserID,
+			&i.Name,
+			&i.Lines,
+			&i.Done,
+			&i.JoinedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listItemsForOrders = `-- name: ListItemsForOrders :many
-SELECT order_id, line_no, item_id, name, unit_price_paise, quantity, is_veg, options, variant_id, addon_ids FROM orders.order_items WHERE order_id = ANY($1::uuid[]) ORDER BY order_id, line_no
+SELECT order_id, line_no, item_id, name, unit_price_paise, quantity, is_veg, options, variant_id, addon_ids, member_id, for_name FROM orders.order_items WHERE order_id = ANY($1::uuid[]) ORDER BY order_id, line_no
 `
 
 // Items for a page of orders in one query (no per-order lookups).
@@ -1432,6 +1614,8 @@ func (q *Queries) ListItemsForOrders(ctx context.Context, orderIds []uuid.UUID) 
 			&i.Options,
 			&i.VariantID,
 			&i.AddonIds,
+			&i.MemberID,
+			&i.ForName,
 		); err != nil {
 			return nil, err
 		}
@@ -1973,6 +2157,32 @@ func (q *Queries) LockTip(ctx context.Context, orderID uuid.UUID) (OrdersTip, er
 		&i.PaidAt,
 	)
 	return i, err
+}
+
+const markGroupOrdered = `-- name: MarkGroupOrdered :execrows
+UPDATE orders.groups SET status = 'ordered', order_id = $1, version = version + 1
+WHERE id = $2 AND host_id = $3 AND status = 'locked' AND version = $4 AND expires_at > now()
+`
+
+type MarkGroupOrderedParams struct {
+	OrderID uuid.NullUUID `json:"order_id"`
+	ID      uuid.UUID     `json:"id"`
+	HostID  uuid.UUID     `json:"host_id"`
+	Version int32         `json:"version"`
+}
+
+// Only the exact cart that was priced: any change since then stops the order.
+func (q *Queries) MarkGroupOrdered(ctx context.Context, arg MarkGroupOrderedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markGroupOrdered,
+		arg.OrderID,
+		arg.ID,
+		arg.HostID,
+		arg.Version,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const markOutboxPublished = `-- name: MarkOutboxPublished :exec
@@ -2765,6 +2975,50 @@ func (q *Queries) SalesTopDishes(ctx context.Context, arg SalesTopDishesParams) 
 	return items, nil
 }
 
+const setGroupDone = `-- name: SetGroupDone :exec
+UPDATE orders.group_members SET done = $1 WHERE group_id = $2 AND user_id = $3
+`
+
+type SetGroupDoneParams struct {
+	Done    bool      `json:"done"`
+	GroupID uuid.UUID `json:"group_id"`
+	UserID  uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) SetGroupDone(ctx context.Context, arg SetGroupDoneParams) error {
+	_, err := q.db.Exec(ctx, setGroupDone, arg.Done, arg.GroupID, arg.UserID)
+	return err
+}
+
+const setGroupLines = `-- name: SetGroupLines :exec
+UPDATE orders.group_members SET lines = $1, done = false WHERE group_id = $2 AND user_id = $3
+`
+
+type SetGroupLinesParams struct {
+	Lines   []byte    `json:"lines"`
+	GroupID uuid.UUID `json:"group_id"`
+	UserID  uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) SetGroupLines(ctx context.Context, arg SetGroupLinesParams) error {
+	_, err := q.db.Exec(ctx, setGroupLines, arg.Lines, arg.GroupID, arg.UserID)
+	return err
+}
+
+const setGroupStatus = `-- name: SetGroupStatus :exec
+UPDATE orders.groups SET status = $1, version = version + 1 WHERE id = $2
+`
+
+type SetGroupStatusParams struct {
+	Status string    `json:"status"`
+	ID     uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SetGroupStatus(ctx context.Context, arg SetGroupStatusParams) error {
+	_, err := q.db.Exec(ctx, setGroupStatus, arg.Status, arg.ID)
+	return err
+}
+
 const setRatingReply = `-- name: SetRatingReply :one
 UPDATE orders.ratings SET reply = $1, reply_at = now(), updated_at = now()
 WHERE order_id = $2 AND review_status IN ('published', 'pending')
@@ -2872,6 +3126,15 @@ type SwitchToCashParams struct {
 // ---------- payments (#22) ----------
 func (q *Queries) SwitchToCash(ctx context.Context, arg SwitchToCashParams) error {
 	_, err := q.db.Exec(ctx, switchToCash, arg.Status, arg.ID)
+	return err
+}
+
+const touchGroup = `-- name: TouchGroup :exec
+UPDATE orders.groups SET version = version + 1 WHERE id = $1
+`
+
+func (q *Queries) TouchGroup(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, touchGroup, id)
 	return err
 }
 
@@ -3000,6 +3263,22 @@ func (q *Queries) UpdateOrderStatus(ctx context.Context, arg UpdateOrderStatusPa
 		arg.RestaurantPenaltyPaise,
 		arg.ID,
 	)
+	return err
+}
+
+const upsertGroupMember = `-- name: UpsertGroupMember :exec
+INSERT INTO orders.group_members (group_id, user_id, name) VALUES ($1, $2, $3)
+ON CONFLICT (group_id, user_id) DO UPDATE SET name = excluded.name
+`
+
+type UpsertGroupMemberParams struct {
+	GroupID uuid.UUID `json:"group_id"`
+	UserID  uuid.UUID `json:"user_id"`
+	Name    string    `json:"name"`
+}
+
+func (q *Queries) UpsertGroupMember(ctx context.Context, arg UpsertGroupMemberParams) error {
+	_, err := q.db.Exec(ctx, upsertGroupMember, arg.GroupID, arg.UserID, arg.Name)
 	return err
 }
 

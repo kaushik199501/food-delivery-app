@@ -62,7 +62,9 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
    where you can group favourites into collections.
 5. In the cart, try **Pickup**, **Choose a time**, or **Order for someone else** and share the tracking link.
    A scheduled order reaches the kitchen shortly before its time.
-6. Accept the order on the restaurant dashboard. The order page changes on its own.
+6. Tap **Order together**, send the link to a second login, and add dishes on both. The host locks it and
+   pays; both see who had what.
+7. Accept the order on the restaurant dashboard. The order page changes on its own.
 
 ## 3. Put the apps on Android phones
 

@@ -38,6 +38,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/orders/my-data", h.myData)
 		r.Post("/v1/orders/{id}/cancel", h.change(StatusCancelled))
 		r.Post("/v1/orders/{id}/schedule", h.reschedule)
+		h.groupRoutes(r)
 		r.Post("/v1/orders/{id}/pay", h.payOrder)
 		r.Post("/v1/orders/{id}/pay-cash", h.payCash)
 		r.Post("/v1/orders/{id}/payment-check", h.paymentCheck)
