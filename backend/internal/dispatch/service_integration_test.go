@@ -112,7 +112,7 @@ func setup(t *testing.T) *fixture {
 	}
 	t.Cleanup(pool.Close)
 	const wipe = `TRUNCATE dispatch.jobs, dispatch.riders, dispatch.cash_deposits, dispatch.incentives, dispatch.incentive_awards,
-		dispatch.sos_alerts, dispatch.outbox CASCADE; DELETE FROM dispatch.settings WHERE key = 'rider_rules'`
+		dispatch.sos_alerts, dispatch.outbox, dispatch.shifts, dispatch.boosts, dispatch.risk_cases CASCADE; DELETE FROM dispatch.settings WHERE key = 'rider_rules'`
 	if _, err := pool.Exec(ctx, wipe); err != nil {
 		t.Fatal(err)
 	}

@@ -34,6 +34,10 @@ const (
 	RoleCustomer        = "customer"
 	RoleRider           = "rider"
 	RoleRestaurantOwner = "restaurant_owner"
+	// RoleRestaurantManager runs an outlet day to day: menu, hours, reviews,
+	// complaints, party prices and sales, but not payouts or the team (#44).
+	RoleRestaurantManager = "restaurant_manager"
+	// RoleRestaurantStaff is the kitchen login: orders, sold-out dishes and pausing.
 	RoleRestaurantStaff = "restaurant_staff"
 	// RoleApplicant signed up to list a restaurant and waits for approval.
 	// It grants no access to any restaurant.
@@ -71,6 +75,30 @@ func (c *Claims) HasScoped(role string, scope uuid.UUID) bool {
 	return slices.ContainsFunc(c.Roles, func(r Role) bool {
 		return r.Name == role && (r.Scope == nil || *r.Scope == scope)
 	})
+}
+
+// RestaurantRoles are everyone who works at a restaurant.
+var RestaurantRoles = []string{RoleRestaurantOwner, RoleRestaurantManager, RoleRestaurantStaff}
+
+// WorksAt reports whether the user has any login at this restaurant (the kitchen included).
+func (c *Claims) WorksAt(restaurantID uuid.UUID) bool {
+	return slices.ContainsFunc(RestaurantRoles, func(r string) bool { return c.HasScoped(r, restaurantID) })
+}
+
+// Manages reports whether the user is an owner or manager of this restaurant.
+func (c *Claims) Manages(restaurantID uuid.UUID) bool {
+	return c.HasScoped(RoleRestaurantOwner, restaurantID) || c.HasScoped(RoleRestaurantManager, restaurantID)
+}
+
+// Outlets lists the restaurants the user holds one of these roles for.
+func (c *Claims) Outlets(roles ...string) []uuid.UUID {
+	out := []uuid.UUID{}
+	for _, r := range c.Roles {
+		if r.Scope != nil && slices.Contains(roles, r.Name) && !slices.Contains(out, *r.Scope) {
+			out = append(out, *r.Scope)
+		}
+	}
+	return out
 }
 
 // Signer mints tokens. Only the identity service has one.

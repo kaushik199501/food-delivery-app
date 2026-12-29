@@ -1,5 +1,5 @@
 /**
- * Browser side of staff login: talks to the app's own /api/session routes
+ * Browser side of login: talks to the app's own /api/session routes
  * and keeps the access token in memory (never in localStorage).
  */
 import type { Tokens, TokenStore } from "@fd/api-client";
@@ -16,7 +16,7 @@ export interface WebSession {
   /** Current tokens, or null when logged out. */
   current: () => Tokens | null;
   /** Calls a session action; on success with tokens, the session is set. */
-  action: (action: "login" | "totp-setup" | "totp-confirm" | "totp-verify" | "partner-signup", body: Record<string, string>) => Promise<ActionResult>;
+  action: (action: "login" | "totp-setup" | "totp-confirm" | "totp-verify" | "partner-signup" | "otp-request" | "otp-verify" | "signup", body: Record<string, string>) => Promise<ActionResult>;
   logout: () => Promise<void>;
   /** Called with the new tokens (or null) whenever they change. */
   subscribe: (fn: (t: Tokens | null) => void) => () => void;
@@ -51,7 +51,11 @@ export function createWebSession(basePath = "/api/session", doFetch: typeof fetc
   async function refresh(): Promise<Tokens | null> {
     inflight ??= (async () => {
       try {
-        const res = await post("refresh");
+        // Refresh tokens work once. Two tabs refreshing at the same moment would
+        // send the same one and be logged out, so tabs take turns.
+        const send = () => post("refresh");
+        const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+        const res = await (locks ? locks.request(`fd-refresh:${basePath}`, send) : send());
         if (!res.ok) {
           set(null);
           return null;

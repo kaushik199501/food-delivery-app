@@ -205,6 +205,29 @@ const DISPATCH: Field[] = [
   { key: "per_km_paise", label: "Rider pay per km", unit: "rupees" },
   { key: "min_payout_paise", label: "Minimum trip pay", unit: "rupees" },
   { key: "max_payout_paise", label: "Maximum trip pay", unit: "rupees" },
+  {
+    key: "surge_share_pct",
+    label: "Rider's share of the surge fee",
+    unit: "percent",
+    hint: "Added to the trip pay when the customer paid a surge fee. Extra pay from Shifts and extra pay counts instead when it is higher.",
+  },
+  {
+    key: "batching",
+    label: "Offer a second order on the way",
+    unit: "yesno",
+    hint: "Only when both customers still get their food by the promised time",
+  },
+  {
+    key: "batch_base_paise",
+    label: "Pay for the second order",
+    unit: "rupees",
+    hint: "Plus the pay per km for the extra distance. The first order's pay never changes.",
+  },
+  {
+    key: "batch_max_extra_m",
+    label: "Longest detour for a second order",
+    unit: "metres",
+  },
 ];
 
 // Money is stored in paise; people type rupees.
@@ -333,6 +356,21 @@ const RIDER_RULES: Field[] = [
     hint: "Further away, the rider discards it",
   },
   {
+    key: "shift_attend_pct",
+    label: "Time online to count as attended",
+    unit: "percent",
+    hint: "Of a booked shift's hours. Below it the shift counts as missed and pays no bonus.",
+  },
+  {
+    key: "shift_cancel_minutes",
+    label: "Cancel a shift until",
+    unit: "minutes",
+    hint: "Before it starts",
+  },
+  { key: "refuse_fake_gps", label: "Refuse positions from fake GPS apps", unit: "yesno" },
+  { key: "max_speed_kmh", label: "Fastest possible rider (km/h)", unit: "count", hint: "Faster moves between two positions count as false" },
+  { key: "risk_signs", label: "False positions before ops checks", unit: "count", hint: "The rider then shows in Fraud checks" },
+  {
     key: "at_door_m",
     label: "Rider must be this close to the door",
     unit: "metres",
@@ -388,6 +426,40 @@ const SAFEGUARDS: Field[] = [
   },
 ];
 
+const RIDER_LEVELS: Field[] = (["silver", "gold"] as const).flatMap((l) => {
+  const L = l === "silver" ? "Silver" : "Gold";
+  return [
+    { key: `${l}_trips`, label: `${L}: deliveries in 4 weeks`, unit: "count" },
+    { key: `${l}_rating`, label: `${L}: average stars`, unit: "count", hint: "1 to 5. Counts from 5 ratings on." },
+    { key: `${l}_acceptance_pct`, label: `${L}: offers accepted`, unit: "percent", hint: "Counts from 10 offers on" },
+    { key: `${l}_completion_pct`, label: `${L}: deliveries finished`, unit: "percent", hint: "Trips ops had to give to someone else count against it" },
+    { key: `${l}_early_days`, label: `${L}: books shifts sooner by`, unit: "count", hint: "Days" },
+    { key: `${l}_bonus_pct`, label: `${L}: extra on daily bonuses`, unit: "percent" },
+  ] satisfies Field[];
+});
+
+const RISK: Field[] = [
+  { key: "phone_check", label: "Count new-customer coupons per phone", unit: "yesno", hint: "A second account on the same phone can't use them" },
+  { key: "phone_accounts", label: "Accounts on one phone", unit: "count", hint: "This many opens a case" },
+  { key: "door_accounts", label: "Accounts at one door using new-customer coupons", unit: "count", hint: "This many in 30 days opens a case" },
+  { key: "refunds", label: "Refunded complaints in 30 days", unit: "count", hint: "This many opens a case, if they are also this share of orders:" },
+  { key: "refund_share_pct", label: "Refunded share of orders", unit: "percent" },
+];
+
+const RIDER_PAY: Field[] = [
+  { key: "weekly_on", label: "Pay riders every Monday", unit: "yesno" },
+  { key: "weekly_min_paise", label: "Smallest weekly payout", unit: "rupees", hint: "Less than this waits for the next week" },
+  { key: "instant_fee_paise", label: "Withdrawal fee", unit: "rupees", hint: "GST included. 0 makes it free" },
+  { key: "instant_min_paise", label: "Smallest withdrawal", unit: "rupees" },
+  { key: "instant_day_paise", label: "Most a rider can withdraw in a day", unit: "rupees" },
+  { key: "instant_day_times", label: "Withdrawals in a day", unit: "count" },
+  { key: "advance_on", label: "Offer advances", unit: "yesno" },
+  { key: "advance_min_paise", label: "Smallest advance", unit: "rupees" },
+  { key: "advance_max_paise", label: "Largest advance", unit: "rupees" },
+  { key: "advance_pct", label: "Advance as a share of a week's earnings", unit: "percent", hint: "Of their average week over the last 4" },
+  { key: "advance_after_days", label: "Days of earning before a first advance", unit: "count" },
+];
+
 function SettingsForm({
   id,
   title,
@@ -399,6 +471,9 @@ function SettingsForm({
     | "dispatch"
     | "safeguards"
     | "rider_rules"
+    | "rider_levels"
+    | "rider_pay"
+    | "risk"
     | "support"
     | "ratings"
     | "restaurant_ops";
@@ -544,6 +619,24 @@ export default function SettingsPage() {
         title="Rider cash, closed doors and insurance"
         intro="Cash limits, what a rider must do before closing a trip the customer didn't answer, and the insurance riders see in their help page."
         fields={RIDER_RULES}
+      />
+      <SettingsForm
+        id="rider_levels"
+        title="Rider levels"
+        intro="What silver and gold riders need and get. Riders move up as soon as they reach the targets and down only on a Monday. Levels never change which orders a rider is offered."
+        fields={RIDER_LEVELS}
+      />
+      <SettingsForm
+        id="rider_pay"
+        title="Rider pay, withdrawals and advances"
+        intro="Every Monday from 6 am riders get what we owe them, free. In between they can withdraw for a fee, or take a small advance that their next earnings pay back."
+        fields={RIDER_PAY}
+      />
+      <SettingsForm
+        id="risk"
+        title="Fraud checks"
+        intro="When the checks put customers in the Fraud checks queue. They only point: a person decides who is limited or blocked. The rules for riders' positions are under Rider cash, closed doors and insurance."
+        fields={RISK}
       />
     </>
   );

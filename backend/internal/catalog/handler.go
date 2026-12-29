@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -45,14 +46,16 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/v1/home", h.home)
 	r.Get("/v1/search", h.search)
 	r.Get("/v1/restaurants/{id}", h.restaurantPage)
+	r.Get("/v1/restaurants/{id}/slots", h.slots)
 	r.Get("/v1/serviceability", h.serviceability)
 	r.Get("/v1/zones", h.zoneNames)
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantStaff, auth.RoleAdmin, auth.RoleStaffCatalog, auth.RoleStaffOps))
+		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantManager, auth.RoleRestaurantStaff, auth.RoleAdmin, auth.RoleStaffCatalog, auth.RoleStaffOps))
 		r.Get("/v1/restaurants/{id}/hours", h.getHours)
 		r.Put("/v1/restaurants/{id}/hours", h.putHours)
 		r.Put("/v1/restaurants/{id}/accepting-orders", h.setAccepting)
 		r.Put("/v1/restaurants/{id}/busy", h.setBusy)
+		r.Put("/v1/restaurants/{id}/pickup", h.setPickup)
 		r.Put("/v1/restaurants/{id}/items/{itemID}/availability", h.setAvailable)
 	})
 	r.Group(func(r chi.Router) {
@@ -82,10 +85,17 @@ func (h *Handler) adminList(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"restaurants": rows, "has_more": more})
 }
 
-// canManage: owner or staff of this restaurant, or an admin.
+// canRun: anyone who works at this restaurant, or our staff. The kitchen can
+// pause orders, set its speed and mark dishes sold out.
+func canRun(r *http.Request, restaurantID uuid.UUID) bool {
+	c, ok := auth.FromContext(r.Context())
+	return ok && (c.Staff(auth.RoleStaffCatalog, auth.RoleStaffOps) || c.WorksAt(restaurantID))
+}
+
+// canManage: owner or manager of this restaurant, or our staff.
 func canManage(r *http.Request, restaurantID uuid.UUID) bool {
 	c, ok := auth.FromContext(r.Context())
-	return ok && (c.Staff(auth.RoleStaffCatalog, auth.RoleStaffOps) || c.HasScoped(auth.RoleRestaurantOwner, restaurantID) || c.HasScoped(auth.RoleRestaurantStaff, restaurantID))
+	return ok && (c.Staff(auth.RoleStaffCatalog, auth.RoleStaffOps) || c.Manages(restaurantID))
 }
 
 func (h *Handler) setAccepting(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +104,7 @@ func (h *Handler) setAccepting(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "id must be a UUID")
 		return
 	}
-	if !canManage(r, id) {
+	if !canRun(r, id) {
 		httpx.Fail(w, http.StatusForbidden, "forbidden", "you don't manage this restaurant")
 		return
 	}
@@ -115,7 +125,7 @@ func (h *Handler) setBusy(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "id must be a UUID")
 		return
 	}
-	if !canManage(r, id) {
+	if !canRun(r, id) {
 		httpx.Fail(w, http.StatusForbidden, "forbidden", "you don't manage this restaurant")
 		return
 	}
@@ -137,7 +147,7 @@ func (h *Handler) setAvailable(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "id and itemID must be UUIDs")
 		return
 	}
-	if !canManage(r, id) {
+	if !canRun(r, id) {
 		httpx.Fail(w, http.StatusForbidden, "forbidden", "you don't manage this restaurant")
 		return
 	}
@@ -196,9 +206,11 @@ func (h *Handler) priceCheck(w http.ResponseWriter, r *http.Request) {
 		RestaurantID uuid.UUID  `json:"restaurant_id"`
 		Lines        []Choice   `json:"lines"`
 		DeliverTo    *geo.Point `json:"deliver_to"`
+		At           *time.Time `json:"at"`
+		Pickup       bool       `json:"pickup"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b); err != nil || len(b.Lines) == 0 || len(b.Lines) > 100 {
-		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "restaurant_id and 1 to 100 lines are required")
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b); err != nil || len(b.Lines) > 100 {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "restaurant_id and up to 100 lines are required")
 		return
 	}
 	for _, l := range b.Lines {
@@ -207,7 +219,7 @@ func (h *Handler) priceCheck(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	pc, err := h.svc.PriceLines(r.Context(), b.RestaurantID, b.Lines, b.DeliverTo)
+	pc, err := h.svc.PriceLines(r.Context(), b.RestaurantID, b.Lines, b.DeliverTo, PriceWhen{At: b.At, Pickup: b.Pickup})
 	if errors.Is(err, ErrNotFound) {
 		httpx.Fail(w, http.StatusNotFound, "not_found", "restaurant not found")
 		return
@@ -294,7 +306,7 @@ func parseNearby(r *http.Request) (NearbyParams, string) {
 }
 
 // parseFilters reads the list filters: min_rating, max_eta, max_cost_paise,
-// veg, cuisine, sort, or collection (a named set of the others).
+// veg, cuisine, diet, sort, or collection (a named set of the others).
 func parseFilters(q url.Values) (Filters, string) {
 	var f Filters
 	if c := q.Get("collection"); c != "" {
@@ -334,6 +346,11 @@ func parseFilters(q url.Values) (Filters, string) {
 		}
 		f.Cuisine = v
 	}
+	d, ok := ParseDiet(q.Get("diet"))
+	if !ok {
+		return f, "unknown diet"
+	}
+	f.Diet = d
 	if v := q.Get("sort"); v != "" {
 		if !slices.Contains(SortOrders, v) {
 			return f, "sort must be one of " + strings.Join(SortOrders, ", ")
@@ -375,8 +392,12 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	lat, lng, msg := latLng(q)
 	query := strings.Join(strings.Fields(q.Get("q")), " ")
+	diet, known := ParseDiet(q.Get("diet"))
 	switch {
 	case msg != "":
+	case !known:
+		msg = "unknown diet"
+	case query == "" && diet.on(): // browse a diet
 	case len([]rune(query)) < 2:
 		msg = "q needs at least 2 letters"
 	case len(query) > maxQueryLen:
@@ -386,7 +407,7 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "invalid_request", msg)
 		return
 	}
-	res, err := h.svc.Search(r.Context(), lat, lng, query)
+	res, err := h.svc.Search(r.Context(), lat, lng, query, diet)
 	if err != nil {
 		h.log.Error("catalog: search", "err", err)
 		httpx.Fail(w, http.StatusInternalServerError, "internal", "could not search")

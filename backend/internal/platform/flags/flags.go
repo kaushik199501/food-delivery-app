@@ -61,7 +61,7 @@ func SubjectOf(c *auth.Claims, zone uuid.UUID) Subject {
 			add(GroupCustomer)
 		case r.Name == auth.RoleRider:
 			add(GroupRider)
-		case r.Name == auth.RoleRestaurantOwner || r.Name == auth.RoleRestaurantStaff:
+		case slices.Contains(auth.RestaurantRoles, r.Name):
 			add(GroupRestaurant)
 		case slices.Contains(auth.StaffRoles, r.Name):
 			add(GroupStaff)

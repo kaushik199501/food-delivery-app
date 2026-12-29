@@ -18,6 +18,7 @@ const STATUS_TONE: Record<string, string> = {
   failed: "bad",
   ok: "ok",
   bad: "bad",
+  scheduled: "info",
   placed: "warn",
   accepted: "info",
   ready: "info",

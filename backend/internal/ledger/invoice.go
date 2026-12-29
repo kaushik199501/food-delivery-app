@@ -59,6 +59,9 @@ func splitGST(total int64, ourState, theirGSTIN string) InvoiceTax {
 	return InvoiceTax{CGST: c, SGST: total - c}
 }
 
+// adsSAC is the service code for selling internet advertising space.
+const adsSAC = "998365"
+
 // WriteInvoice renders the commission tax invoice for a payout, with the
 // payout statement underneath, as a PDF.
 func WriteInvoice(out io.Writer, p ledgerdb.LedgerPayout, f Finance) error {
@@ -116,7 +119,7 @@ func WriteInvoice(out io.Writer, p ledgerdb.LedgerPayout, f Finance) error {
 
 	font("", 9)
 	place := "Same state (CGST + SGST)"
-	tax := splitGST(p.CommissionGstPaise, f.StateCode, b.GSTIN)
+	tax := splitGST(p.CommissionGstPaise+p.AdsGstPaise, f.StateCode, b.GSTIN)
 	if tax.IGST > 0 {
 		place = "Other state (IGST)"
 	}
@@ -169,6 +172,9 @@ func WriteInvoice(out io.Writer, p ledgerdb.LedgerPayout, f Finance) error {
 		rate = fmt.Sprintf("%.1f%%", float64(p.CommissionPaise)*100/float64(p.FoodPaise))
 	}
 	row([]string{fmt.Sprintf("Commission on %s food sold (%d orders)", rupees(p.FoodPaise), p.Orders), f.SAC, rate, rupees(p.CommissionPaise)}, w, false)
+	if p.AdsPaise > 0 {
+		row([]string{"Sponsored listings in the app (paid clicks)", adsSAC, "", rupees(p.AdsPaise)}, w, false)
+	}
 	if tax.IGST > 0 {
 		row([]string{"IGST", "", pct(1800), rupees(tax.IGST)}, w, false)
 	} else {
@@ -176,7 +182,7 @@ func WriteInvoice(out io.Writer, p ledgerdb.LedgerPayout, f Finance) error {
 		row([]string{"SGST", "", pct(900), rupees(tax.SGST)}, w, false)
 	}
 	pdf.Line(15, pdf.GetY(), 195, pdf.GetY())
-	row([]string{"Total invoice value", "", "", rupees(p.CommissionPaise + p.CommissionGstPaise)}, w, true)
+	row([]string{"Total invoice value", "", "", rupees(p.CommissionPaise + p.CommissionGstPaise + p.AdsPaise + p.AdsGstPaise)}, w, true)
 	font("", 8)
 	line(4, "Already deducted from your payout below; nothing to pay.")
 	pdf.Ln(5)
@@ -189,6 +195,9 @@ func WriteInvoice(out io.Writer, p ledgerdb.LedgerPayout, f Finance) error {
 	row([]string{fmt.Sprintf("Food sold (%d orders, after discounts you funded)", p.Orders), rupees(p.FoodPaise)}, w2, false)
 	row([]string{"Less commission", rupees(-p.CommissionPaise)}, w2, false)
 	row([]string{"Less GST on commission (18%)", rupees(-p.CommissionGstPaise)}, w2, false)
+	if p.AdsPaise > 0 {
+		row([]string{"Less ads, with 18% GST", rupees(-p.AdsPaise - p.AdsGstPaise)}, w2, false)
+	}
 	if p.AdjustmentsPaise != 0 {
 		row([]string{"Adjustments (food paid for on failed orders, less penalties)", rupees(p.AdjustmentsPaise)}, w2, false)
 	}

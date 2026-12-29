@@ -24,6 +24,9 @@ const base: Coupon = {
   uses: 0,
   discount_given_paise: 0,
   live_now: true,
+  self_serve: false,
+  stopped: false,
+  new_here_only: false,
 };
 
 group("coupon form", () => {

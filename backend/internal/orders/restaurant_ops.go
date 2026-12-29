@@ -198,7 +198,7 @@ type OpsStatus struct {
 
 // RestaurantOps reports a restaurant's misses against the rules.
 func (s *Service) RestaurantOps(ctx context.Context, c *auth.Claims, restaurantID uuid.UUID) (OpsStatus, error) {
-	if !canActForRestaurant(c, restaurantID) && !c.Staff(auth.RoleStaffOps, auth.RoleStaffCatalog) {
+	if !c.WorksAt(restaurantID) && !c.Staff(auth.RoleStaffOps, auth.RoleStaffCatalog) {
 		return OpsStatus{}, errNotFound
 	}
 	r := s.OpsRules(ctx)

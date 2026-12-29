@@ -26,6 +26,8 @@ type Payout struct {
 	FoodGSTPaise       int64      `json:"food_gst_paise"`
 	CommissionPaise    int64      `json:"commission_paise"`
 	CommissionGSTPaise int64      `json:"commission_gst_paise"`
+	AdsPaise           int64      `json:"ads_paise"` // sponsored listings (#46), before GST
+	AdsGSTPaise        int64      `json:"ads_gst_paise"`
 	AdjustmentsPaise   int64      `json:"adjustments_paise"`
 	NetPaise           int64      `json:"net_paise"`
 	TDSPaise           int64      `json:"tds_paise"`
@@ -49,7 +51,7 @@ func toPayout(p ledgerdb.LedgerPayout) Payout {
 	return Payout{
 		ID: p.ID, RestaurantID: p.RestaurantID, RestaurantName: b.Name, PeriodStart: dateStr(p.PeriodStart), PeriodEnd: dateStr(p.PeriodEnd),
 		Orders: p.Orders, FoodPaise: p.FoodPaise, FoodGSTPaise: p.FoodGstPaise, CommissionPaise: p.CommissionPaise,
-		CommissionGSTPaise: p.CommissionGstPaise, AdjustmentsPaise: p.AdjustmentsPaise, NetPaise: p.NetPaise,
+		CommissionGSTPaise: p.CommissionGstPaise, AdsPaise: p.AdsPaise, AdsGSTPaise: p.AdsGstPaise, AdjustmentsPaise: p.AdjustmentsPaise, NetPaise: p.NetPaise,
 		TDSPaise: p.TdsPaise, TCSPaise: p.TcsPaise, PayPaise: p.PayPaise, Status: p.Status, Reference: p.Reference,
 		Failure: p.Failure, PaidAt: p.PaidAt, InvoiceNo: p.InvoiceNo, InvoiceDate: dateStr(p.InvoiceDate),
 		BankLast4: b.BankLast4, HasPAN: b.HasPAN,
@@ -105,6 +107,8 @@ type Upcoming struct {
 	FoodPaise          int64      `json:"food_paise"`
 	CommissionPaise    int64      `json:"commission_paise"`
 	CommissionGSTPaise int64      `json:"commission_gst_paise"`
+	AdsPaise           int64      `json:"ads_paise"` // sponsored listings (#46), before GST
+	AdsGSTPaise        int64      `json:"ads_gst_paise"`
 	AdjustmentsPaise   int64      `json:"adjustments_paise"`
 	NetPaise           int64      `json:"net_paise"`
 	TDSPaise           int64      `json:"tds_paise"`
@@ -144,7 +148,7 @@ func (s *Service) ForRestaurant(ctx context.Context, restaurantID uuid.UUID, now
 		since := o.FirstAt
 		up.Since = &since
 		up.Orders, up.FoodPaise, up.CommissionPaise, up.CommissionGSTPaise = o.Orders, o.FoodPaise, o.CommissionPaise, o.CommissionGstPaise
-		up.AdjustmentsPaise, up.NetPaise = o.AdjustmentsPaise, o.NetPaise
+		up.AdsPaise, up.AdsGSTPaise, up.AdjustmentsPaise, up.NetPaise = o.AdsPaise, o.AdsGstPaise, o.AdjustmentsPaise, o.NetPaise
 		up.TDSPaise, up.TCSPaise = withheld(s.finance.Get(ctx), b, o.FoodPaise)
 		up.PayPaise = max(o.NetPaise-up.TDSPaise-up.TCSPaise, 0)
 	}
@@ -171,6 +175,9 @@ type GSTSummary struct {
 	// Commission we charged restaurants and the 18% GST on it.
 	CommissionPaise    int64 `json:"commission_paise"`
 	CommissionGSTPaise int64 `json:"commission_gst_paise"`
+	// Sponsored listings we billed restaurants for and the 18% GST on them.
+	AdsPaise    int64 `json:"ads_paise"`
+	AdsGSTPaise int64 `json:"ads_gst_paise"`
 	// Withheld from payouts made this month.
 	TDSPaise  int64 `json:"tds_paise"`
 	TCSPaise  int64 `json:"tcs_paise"`
@@ -207,8 +214,9 @@ func (s *Service) MonthSummary(ctx context.Context, month string) (*GSTSummary, 
 	return &GSTSummary{
 		Month: month, Orders: g.Orders, FoodPaise: g.FoodPaise, FoodGSTPaise: g.FoodGstPaise, FeesGSTPaise: g.FeesGstPaise,
 		CommissionPaise: g.CommissionPaise, CommissionGSTPaise: g.CommissionGstPaise,
+		AdsPaise: g.AdsPaise, AdsGSTPaise: g.AdsGstPaise,
 		TDSPaise: t.TdsPaise, TCSPaise: t.TcsPaise, Payouts: t.Payouts, PaidPaise: t.PaidPaise,
-		TotalGST: g.FoodGstPaise + g.FeesGstPaise + g.CommissionGstPaise,
+		TotalGST: g.FoodGstPaise + g.FeesGstPaise + g.CommissionGstPaise + g.AdsGstPaise,
 	}, nil
 }
 

@@ -3,6 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import { create } from "zustand";
 
 import { config } from "./config";
+import { deviceId } from "./device";
 
 const KEY = "session.tokens.v1";
 
@@ -40,6 +41,7 @@ export const api = createApi({
   dispatchUrl: config.dispatchUrl,
   ledgerUrl: config.ledgerUrl,
   notifyUrl: config.notifyUrl,
+  device: deviceId,
   tokens: {
     get: () => useSession.getState().tokens,
     set: (t) => useSession.getState().setTokens(t),

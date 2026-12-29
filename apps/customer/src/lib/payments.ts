@@ -1,31 +1,10 @@
-import type { Order } from "@fd/api-client";
+import type { GiftCard, JoinedMembership, Order, Party } from "@fd/api-client";
+import { absoluteUrl } from "@fd/customer-core/payments";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 
 import { config } from "./config";
 import { api } from "./session";
-
-export type PayChoice = "online" | "cod" | "wallet";
-
-/** The gateway may hand back a path on the orders service (test gateway) or a full URL. */
-export function absoluteUrl(url: string, base: string): string {
-  if (/^https?:\/\//i.test(url)) return url;
-  return base.replace(/\/+$/, "") + "/" + url.replace(/^\/+/, "");
-}
-
-/** "mm:ss" left until `until`, or null once it has passed. */
-export function timeLeft(until: string | undefined, now: number): string | null {
-  if (!until) return null;
-  const s = Math.floor((new Date(until).getTime() - now) / 1000);
-  if (!Number.isFinite(s) || s <= 0) return null;
-  const m = Math.floor(s / 60);
-  return `${m}:${String(s % 60).padStart(2, "0")}`;
-}
-
-/** Wallet is offered only when it covers the whole bill. */
-export function walletCovers(balance: number | undefined, total: number | undefined): boolean {
-  return !!balance && !!total && balance >= total;
-}
 
 type ApiErr = { error?: { code?: string } } | undefined;
 
@@ -35,13 +14,13 @@ type ApiErr = { error?: { code?: string } } | undefined;
  * Returns the order as the server now sees it.
  */
 export async function payOnline(orderId: string): Promise<{ order?: Order; code?: string }> {
-  const returnUrl = Linking.createURL("payment-done");
+  const back = returnUrl();
   const { data, error } = await api.orders.POST("/v1/orders/{id}/pay", {
     params: { path: { id: orderId } },
-    body: { return_url: returnUrl },
+    body: { return_url: back },
   });
   if (!data) return { code: (error as ApiErr)?.error?.code ?? "error" };
-  await WebBrowser.openAuthSessionAsync(absoluteUrl(data.checkout_url, config.ordersUrl), returnUrl);
+  await WebBrowser.openAuthSessionAsync(absoluteUrl(data.checkout_url, config.ordersUrl), back);
   const check = await api.orders.POST("/v1/orders/{id}/payment-check", { params: { path: { id: orderId } } });
   return check.data ? { order: check.data } : { code: "error" };
 }
@@ -52,15 +31,36 @@ export async function payOnline(orderId: string): Promise<{ order?: Order; code?
  * or when the customer closed the page (the screen shows what the server says).
  */
 export async function tipOnline(orderId: string, amountPaise: number): Promise<string | null> {
-  const returnUrl = Linking.createURL("payment-done");
+  const back = returnUrl();
   const { data, error } = await api.orders.POST("/v1/orders/{id}/tip", {
     params: { path: { id: orderId } },
-    body: { amount_paise: amountPaise, method: "online", return_url: returnUrl },
+    body: { amount_paise: amountPaise, method: "online", return_url: back },
   });
   if (!data) return (error as ApiErr)?.error?.code ?? "error";
   if (data.checkout_url) {
-    await WebBrowser.openAuthSessionAsync(absoluteUrl(data.checkout_url, config.ordersUrl), returnUrl);
+    await WebBrowser.openAuthSessionAsync(absoluteUrl(data.checkout_url, config.ordersUrl), back);
     await api.orders.POST("/v1/orders/{id}/tip-check", { params: { path: { id: orderId } } });
   }
   return null;
+}
+
+/** Where the payment page sends people back to. */
+export const returnUrl = () => Linking.createURL("payment-done");
+
+/** Opens the payment page of a membership, then asks the server whether it went through. */
+export async function joinOnline(id: string, checkoutUrl: string): Promise<JoinedMembership | undefined> {
+  await WebBrowser.openAuthSessionAsync(absoluteUrl(checkoutUrl, config.ordersUrl), returnUrl());
+  return (await api.orders.POST("/v1/membership/{id}/check", { params: { path: { id } } })).data;
+}
+
+/** The same for a gift card. */
+export async function buyGiftOnline(id: string, checkoutUrl: string): Promise<GiftCard | undefined> {
+  await WebBrowser.openAuthSessionAsync(absoluteUrl(checkoutUrl, config.ordersUrl), returnUrl());
+  return (await api.orders.POST("/v1/gift-cards/{id}/check", { params: { path: { id } } })).data;
+}
+
+/** The same for a party order's deposit or balance. */
+export async function payPartyOnline(id: string, checkoutUrl: string): Promise<Party | undefined> {
+  await WebBrowser.openAuthSessionAsync(absoluteUrl(checkoutUrl, config.ordersUrl), returnUrl());
+  return (await api.orders.POST("/v1/parties/{id}/check", { params: { path: { id } } })).data;
 }

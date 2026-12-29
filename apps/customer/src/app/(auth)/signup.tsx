@@ -4,11 +4,11 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 import { Button, Field, Screen, T } from "@/components/ui";
-import { errorKey } from "@/lib/errors";
+import { errorKey } from "@fd/customer-core/errors";
 import { useI18n } from "@/lib/i18n";
 import { api, useSession } from "@/lib/session";
 import { colors, radius, space, touch } from "@/lib/theme";
-import { ageOn, MIN_AGE, toISODate } from "@/lib/validation";
+import { ageOn, MIN_AGE, toISODate } from "@fd/customer-core/validation";
 
 /** Step 3 (new customers only): name and date of birth. Under-18s can't continue. */
 export default function SignupScreen() {

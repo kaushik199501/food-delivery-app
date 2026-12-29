@@ -46,8 +46,13 @@ type OrderEvent struct {
 	CancelReason string `json:"cancel_reason"`
 	// Added in #25: GST on the food alone (paid by us under section 9(5)); the
 	// rest of TaxPaise is GST on our fees. Older events have 0.
-	FoodTaxPaise int64     `json:"food_tax_paise"`
-	At           time.Time `json:"at"`
+	FoodTaxPaise int64 `json:"food_tax_paise"`
+	// Added in #36: "pickup" orders are prepaid and have no rider; the same
+	// goes for "restaurant" (#43), a party the restaurant brings itself.
+	Fulfilment string `json:"fulfilment"`
+	// Added in #40: the part of the discount a membership gave.
+	MemberSavingPaise int64     `json:"member_saving_paise"`
+	At                time.Time `json:"at"`
 }
 
 // MoneyEvent is a rider money event from dispatch (topic dispatch.rider_money).
@@ -118,6 +123,14 @@ func (s *Service) HandleMessage(ctx context.Context, topic string, value []byte)
 			e.OrderID = t.OrderID
 			err = s.HandleTip(ctx, t)
 		}
+	} else if topic == TopicPurchase {
+		var p PurchaseEvent
+		if err = json.Unmarshal(value, &p); err == nil {
+			e.OrderID = p.ID
+			err = s.HandlePurchase(ctx, p)
+		} else {
+			err = fmt.Errorf("%w: %v", ErrBadEvent, err)
+		}
 	} else if topic == TopicRiderMoney {
 		var m MoneyEvent
 		if err = json.Unmarshal(value, &m); err == nil {
@@ -147,15 +160,22 @@ func (s *Service) HandleMessage(ctx context.Context, topic string, value []byte)
 // replay: each entry kind is written at most once per order.
 func (s *Service) HandleOrderEvent(ctx context.Context, e OrderEvent) error {
 	switch {
-	case e.Status == "placed" && (e.PaymentMethod == "online" || e.PaymentMethod == "wallet") && e.PaymentStatus == "paid":
+	case (e.Status == "placed" || e.Status == "scheduled") && (e.PaymentMethod == "online" || e.PaymentMethod == "wallet") && e.PaymentStatus == "paid":
 		_, err := s.Post(ctx, KindPaymentCaptured, e.OrderID, "Online payment for "+e.Code, s.capture(e))
 		return err
 	case e.Status == "delivered":
-		if e.RiderID == nil {
+		pickup := e.Fulfilment == "pickup" || e.Fulfilment == "restaurant"
+		if e.RiderID == nil && !pickup {
 			return ErrNoRider
+		}
+		if pickup && (e.PaymentMethod == "cod" || e.TipPaise != 0) {
+			return fmt.Errorf("%w: %s is a pickup order with cash or a tip", ErrBadEvent, e.OrderID)
 		}
 		if e.RestaurantDiscountPaise < 0 || e.RestaurantDiscountPaise > e.DiscountPaise || e.RestaurantDiscountPaise > e.ItemsTotalPaise {
 			return fmt.Errorf("%w: %s restaurant discount %d out of range", ErrBadEvent, e.OrderID, e.RestaurantDiscountPaise)
+		}
+		if e.MemberSavingPaise < 0 || e.MemberSavingPaise+e.RestaurantDiscountPaise > e.DiscountPaise {
+			return fmt.Errorf("%w: %s membership saving %d out of range", ErrBadEvent, e.OrderID, e.MemberSavingPaise)
 		}
 		if sum := e.ItemsTotalPaise + e.DeliveryFeePaise + e.PlatformFeePaise + e.SmallCartFeePaise + e.SurgeFeePaise + e.TaxPaise + e.TipPaise - e.DiscountPaise; sum != e.TotalPaise || e.TotalPaise <= 0 {
 			return fmt.Errorf("%w: %s parts sum to %d, total %d", ErrBadEvent, e.OrderID, sum, e.TotalPaise)
@@ -167,6 +187,9 @@ func (s *Service) HandleOrderEvent(ctx context.Context, e OrderEvent) error {
 		lines, sale := s.delivered(e, rules)
 		if _, err := s.PostWith(ctx, KindOrderDelivered, e.OrderID, "Delivered "+e.Code, lines, sale); err != nil {
 			return err
+		}
+		if pickup {
+			return nil
 		}
 		return s.payTrip(ctx, e, "Trip pay for "+e.Code)
 	case e.Status == "cancelled" || e.Status == "rejected":
@@ -280,7 +303,8 @@ func (r Rules) SplitItems(itemsPaise int64) Split {
 // delivered books the customer's money out to everyone it belongs to:
 //
 //	Dr customer prepaid (online) or rider cash (COD)   total
-//	Dr platform discounts                              discount - restaurant-funded part
+//	Dr platform discounts                              discount - restaurant-funded part - membership's part
+//	Dr membership benefits                             the membership's part
 //	Cr restaurant payable                              food - commission - GST on commission
 //	Cr platform commission                             commission
 //	Cr GST collected                                   order GST + GST on commission
@@ -300,13 +324,16 @@ func (s *Service) delivered(e OrderEvent, rules Rules) ([]Line, func(context.Con
 	}
 	lines := []Line{
 		dr(from, e.TotalPaise),
-		dr(accDiscounts, e.DiscountPaise-e.RestaurantDiscountPaise),
+		dr(accDiscounts, e.DiscountPaise-e.RestaurantDiscountPaise-e.MemberSavingPaise),
+		dr(accMemberBenefits, e.MemberSavingPaise),
 		cr(accRestaurant(e.RestaurantID), sp.RestaurantPaise),
 		cr(accCommission, sp.CommissionPaise),
 		cr(accGST, e.TaxPaise+sp.CommissionGSTPaise),
 		cr(accDeliveryFees, e.DeliveryFeePaise+e.SurgeFeePaise),
 		cr(accPlatformFees, e.PlatformFeePaise+e.SmallCartFeePaise),
-		cr(accRiderPayable(*e.RiderID), e.TipPaise),
+	}
+	if e.RiderID != nil {
+		lines = append(lines, cr(accRiderPayable(*e.RiderID), e.TipPaise))
 	}
 	foodGST := e.FoodTaxPaise
 	if foodGST == 0 && e.TaxPaise > 0 {

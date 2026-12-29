@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DishMarks, VegMark } from "@/components/food";
 import { Button, T } from "@/components/ui";
-import { groupRule, initialPicks, missingGroups, type Picks, summarise, type Summary, toggleAddon } from "@/lib/customise";
+import { groupRule, initialPicks, missingGroups, type Picks, summarise, type Summary, toggleAddon } from "@fd/customer-core/customise";
 import { useI18n } from "@/lib/i18n";
 import { colors, fontFamily, fontSize, radius, space, touch } from "@/lib/theme";
 

@@ -26,16 +26,20 @@ func NewHandler(svc *Service, v *auth.Verifier, log *slog.Logger) *Handler {
 	return &Handler{svc: svc, verifier: v, log: log}
 }
 
-// Routes mounts the public endpoints. Every one needs a valid access token.
+// Routes mounts the public endpoints. All but the offer list need a valid access token.
 func (h *Handler) Routes(r chi.Router) {
+	r.Get("/v1/offers", h.badges)       // public offers only: the website shows them before login
+	r.Get("/v1/track/{token}", h.track) // the receiver of a gift order has no account
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware(auth.RoleCustomer))
+		r.Use(readDevice) // which phone, for coupons (#53)
 		r.Post("/v1/orders/quote", h.quote)
 		r.Post("/v1/orders", h.place)
 		r.Get("/v1/orders", h.listMine)
-		r.Get("/v1/offers", h.badges)
 		r.Get("/v1/orders/my-data", h.myData)
 		r.Post("/v1/orders/{id}/cancel", h.change(StatusCancelled))
+		r.Post("/v1/orders/{id}/schedule", h.reschedule)
+		h.groupRoutes(r)
 		r.Post("/v1/orders/{id}/pay", h.payOrder)
 		r.Post("/v1/orders/{id}/pay-cash", h.payCash)
 		r.Post("/v1/orders/{id}/payment-check", h.paymentCheck)
@@ -45,7 +49,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/orders/{id}", h.get)
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantStaff))
+		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantManager, auth.RoleRestaurantStaff))
 		r.Get("/v1/restaurants/{restaurantID}/orders/open", h.board)
 		r.Post("/v1/orders/{id}/accept", h.change(StatusAccepted))
 		r.Post("/v1/orders/{id}/reject", h.change(StatusRejected))
@@ -74,6 +78,14 @@ func (h *Handler) Routes(r chi.Router) {
 	h.supportRoutes(r)
 	h.ratingRoutes(r)
 	h.opsRoutes(r)
+	h.ownOfferRoutes(r)
+	h.membershipRoutes(r)
+	h.referralRoutes(r)
+	h.giftRoutes(r)
+	h.partyRoutes(r)
+	h.posRoutes(r)
+	h.riskRoutes(r)
+	h.analyticsRoutes(r)
 }
 
 // InternalRoutes mounts service-to-service endpoints (guarded by the caller).
@@ -270,7 +282,7 @@ func (h *Handler) badges(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	w.Header().Set("Cache-Control", "private, max-age=60")
+	w.Header().Set("Cache-Control", "public, max-age=60")
 	httpx.JSON(w, http.StatusOK, b)
 }
 

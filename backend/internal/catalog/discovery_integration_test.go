@@ -83,7 +83,7 @@ func TestDiscovery(t *testing.T) {
 
 	// Dish search: exact word, typo, partial word; nothing for nonsense.
 	for _, q := range []string{"biryani", "biriyani", "biry", "Mutton"} {
-		sr, err := svc.Search(ctx, lat, lng, q)
+		sr, err := svc.Search(ctx, lat, lng, q, DietFilter{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -94,8 +94,43 @@ func TestDiscovery(t *testing.T) {
 			t.Fatalf("search biryani: %d dish groups, %d restaurants", len(sr.Dishes), len(sr.Restaurants))
 		}
 	}
-	if sr, _ := svc.Search(ctx, lat, lng, "xqzv"); len(sr.Dishes) != 0 {
+	if sr, _ := svc.Search(ctx, lat, lng, "xqzv", DietFilter{}); len(sr.Dishes) != 0 {
 		t.Fatalf("nonsense matched %+v", sr.Dishes)
+	}
+
+	// Diet filters (#39): in search, in the list, and with nothing typed.
+	if _, err := tx.Exec(ctx, `UPDATE catalog.menu_items SET diet_tags = '{vegan,low_oil}', calories = 420 WHERE name = 'Veg Biryani'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE catalog.menu_items SET diet_tags = '{high_protein}', calories = 700, protein_g = 30 WHERE name = 'Kolkata Mutton Biryani'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ q, diet, want string }{
+		{"biryani", "vegan", "Veg Biryani"}, {"biryani", "high_protein", "Kolkata Mutton Biryani"},
+		{"", "vegan,low_oil", "Veg Biryani"}, {"", "light", "Veg Biryani"}, {"biryani", "veg", "Veg Biryani"}, {"", "jain", ""}, {"", "vegan,high_protein", ""},
+	} {
+		d, _ := ParseDiet(c.diet)
+		sr, err := svc.Search(ctx, lat, lng, c.q, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.want == "" {
+			if len(sr.Dishes) != 0 {
+				t.Fatalf("diet %s: %+v", c.diet, sr.Dishes)
+			}
+			continue
+		}
+		if len(sr.Dishes) != 1 || len(sr.Dishes[0].Dishes) != 1 || sr.Dishes[0].Dishes[0].Name != c.want {
+			t.Fatalf("search %q diet %s: %+v", c.q, c.diet, sr.Dishes)
+		}
+		if c.diet == "vegan" && len(sr.Restaurants) != 0 {
+			t.Fatalf("a restaurant without vegan dishes was listed: %v", names(sr.Restaurants))
+		}
+	}
+	d, _ := ParseDiet("vegan")
+	res, err = svc.Nearby(ctx, NearbyParams{Lat: lat, Lng: lng, RadiusM: 10000, Limit: 20, Filters: Filters{Diet: d}})
+	if err != nil || res.Total != 1 || res.Restaurants[0].Name != "Green Thali" {
+		t.Fatalf("vegan list: %v %v", err, names(res.Restaurants))
 	}
 
 	// Banners: validation, live window, restaurant must deliver here.

@@ -1,4 +1,4 @@
-# A Next.js app from apps/<APP> (restaurant or admin), as a standalone server.
+# A Next.js app from apps/<APP> (restaurant, admin or web), as a standalone server.
 # Build from the repo root: docker build -f docker/web.Dockerfile --build-arg APP=restaurant .
 FROM node:22-alpine AS build
 ARG APP
@@ -16,6 +16,9 @@ ARG NEXT_PUBLIC_DISPATCH_URL=http://localhost:8084
 ARG NEXT_PUBLIC_REALTIME_URL=http://localhost:8085
 ARG NEXT_PUBLIC_LEDGER_URL=http://localhost:8086
 ARG NEXT_PUBLIC_NOTIFY_URL=http://localhost:8087
+# Used by the customer website only.
+ARG NEXT_PUBLIC_PARTNER_URL=http://localhost:3000/join
+ARG NEXT_PUBLIC_BRAND=
 ENV NEXT_TELEMETRY_DISABLED=1 NEXT_OUTPUT=standalone
 RUN pnpm --filter "@fd/${APP}" build \
  && mkdir -p /out && cp -r "apps/${APP}/.next/standalone/." /out/ \

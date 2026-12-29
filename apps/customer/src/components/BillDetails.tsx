@@ -4,20 +4,21 @@ import { StyleSheet, View } from "react-native";
 
 import { T } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
-import { feesTax, surgeKey } from "@/lib/offers";
+import { couponSaving } from "@fd/customer-core/member";
+import { feesTax, surgeKey } from "@fd/customer-core/offers";
 import { colors, fontFamily, radius, space } from "@/lib/theme";
 
 /**
  * Every line of a bill, the same in the cart and on a placed order. Fees that
  * are 0 are left out; each extra fee says why it is there.
  */
-export function BillDetails({ bill, hints = false }: { bill: Bill; hints?: boolean }) {
+export function BillDetails({ bill, hints = false, pickup = false }: { bill: Bill; hints?: boolean; pickup?: boolean }) {
   const { t, locale } = useI18n();
   const money = (p: number) => formatMoney(locale, p);
   return (
     <View style={styles.wrap}>
       <Row label={t("cart.itemTotal")} value={money(bill.items_total_paise)} />
-      <Row label={t("cart.deliveryFee")} value={money(bill.delivery_fee_paise)} />
+      {pickup ? null : <Row label={t("cart.deliveryFee")} value={money(bill.delivery_fee_paise)} />}
       {bill.surge_fee_paise ? (
         <Row label={t(surgeKey(bill.surge_reason))} value={money(bill.surge_fee_paise)} hint={hints ? t("cart.surgeHint") : undefined} />
       ) : null}
@@ -35,9 +36,8 @@ export function BillDetails({ bill, hints = false }: { bill: Bill; hints?: boole
         hint={t("cart.taxDetail", { food: money(bill.food_tax_paise), fees: money(feesTax(bill)) })}
       />
       {bill.tip_paise ? <Row label={t("cart.tip")} value={money(bill.tip_paise)} /> : null}
-      {bill.discount_paise ? (
-        <Row label={t("cart.discount", { code: bill.coupon_code ?? "" })} value={`−${money(bill.discount_paise)}`} good />
-      ) : null}
+      {bill.member_saving_paise ? <Row label={t("member.billLine")} value={`−${money(bill.member_saving_paise)}`} good /> : null}
+      {couponSaving(bill) ? <Row label={t("cart.discount", { code: bill.coupon_code ?? "" })} value={`−${money(couponSaving(bill))}`} good /> : null}
       <View style={styles.divider} />
       <Row label={t("cart.toPay")} value={money(bill.total_paise)} strong />
       {bill.discount_paise ? (

@@ -199,6 +199,24 @@ services:
     ports: ["3001:3001"]
     environment: { <<: *webenv, PORT: "3001" }
 
+  # The customer website (#33). Its server renders the public pages, so it reads
+  # catalog and orders over compose's network; browsers use localhost.
+  customer-web:
+    <<: *web
+    build: { context: ., dockerfile: docker/web.Dockerfile, args: { APP: web } }
+    image: food-delivery/customer-web:dev
+    ports: ["3002:3002"]
+    environment:
+      <<: *webenv
+      PORT: "3002"
+      CATALOG_URL: http://catalog:8081
+      ORDERS_URL: http://orders:8083
+      SITE_URL: http://localhost:3002
+    depends_on:
+      identity: { condition: service_healthy }
+      catalog: { condition: service_healthy }
+      orders: { condition: service_healthy }
+
   # Metrics and alerts (#31): scrapes every service's :9464/metrics and
   # evaluates monitoring/alerts.yml. In production, point an Alertmanager
   # (or Amazon Managed Prometheus) at the same rules.

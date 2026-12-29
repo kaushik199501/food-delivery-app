@@ -124,7 +124,7 @@ func (g *Gateway) onConnect(s *socket.Socket) {
 		switch r.Name {
 		case auth.RoleRider:
 			rooms = append(rooms, RoomRider(uid))
-		case auth.RoleRestaurantOwner, auth.RoleRestaurantStaff:
+		case auth.RoleRestaurantOwner, auth.RoleRestaurantManager, auth.RoleRestaurantStaff:
 			if r.Scope != nil {
 				rooms = append(rooms, RoomRestaurant(*r.Scope))
 			}

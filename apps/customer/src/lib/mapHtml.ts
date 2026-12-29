@@ -1,5 +1,5 @@
 import { config } from "./config";
-import { fromWorld, toWorld } from "./mapMath";
+import { fromWorld, toWorld } from "@fd/customer-core/mapMath";
 import { colors } from "./theme";
 
 /** The address map page: tiles, a fixed centre pin, drag to move, +/- to zoom. */

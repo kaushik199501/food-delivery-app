@@ -4,11 +4,11 @@ import { KeyboardAvoidingView, Platform, StyleSheet, View } from "react-native";
 
 import { LanguagePicker } from "@/components/LanguagePicker";
 import { Button, Field, Screen, T } from "@/components/ui";
-import { errorKey } from "@/lib/errors";
+import { errorKey } from "@fd/customer-core/errors";
 import { useI18n } from "@/lib/i18n";
 import { api } from "@/lib/session";
 import { colors, space } from "@/lib/theme";
-import { cleanPhone, formatPhone, isValidPhone } from "@/lib/validation";
+import { cleanPhone, formatPhone, isValidPhone } from "@fd/customer-core/validation";
 
 /** Step 1: mobile number. One field, a numeric keypad, and a single button. */
 export default function PhoneScreen() {

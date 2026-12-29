@@ -4,6 +4,7 @@ import type { MessageKey } from "@fd/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { PickupControl } from "@/components/PickupControl";
 import { copyToAll, MAX_RANGES, pastMidnight, toSlots, toWeek, type Week, weekProblem } from "@/lib/hours";
 import { useI18n } from "@/lib/i18n";
 import { useRestaurant } from "@/lib/restaurant";
@@ -143,6 +144,7 @@ export default function HoursPage() {
           </button>
         )}
       </div>
+      <PickupControl id={restaurant.id} />
     </main>
   );
 }

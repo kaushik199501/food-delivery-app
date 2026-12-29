@@ -27,6 +27,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/blob"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/people"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/settings"
 )
 
@@ -42,7 +43,10 @@ type Error struct {
 	Code    string
 	Message string
 	Fields  map[string]string // field -> message, for forms
+	is      error             // the general case this is one of, for errors.Is
 }
+
+func (e *Error) Unwrap() error { return e.is }
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
 
@@ -78,10 +82,26 @@ type Service struct {
 	// ratingRules are the admin's settings for ratings and tips (#28).
 	ratingRules *settings.Store[RatingRules]
 	opsRules    *settings.Store[OpsRules]
+	referral    *settings.Store[ReferralRules]
+	party       *settings.Store[PartyRules]
+	ownOffers   *settings.Store[OfferLimits]
+	giftSecret  []byte
 	blobs       blob.Store // private files: complaint photos
 	badges      badgeCache
-	pay         *payments.Service
-	log         *slog.Logger
+	plans       planCache
+	benchmarks  benchmarkCache // comparisons with nearby outlets (#47)
+	cohorts     cohortCache    // returning customers (#54)
+	// Tills (#48).
+	pos          PosCatalog
+	posLocal     bool
+	posLimit     posLimiter
+	posCodeCache posCodeCache
+	pay          *payments.Service
+	risk         *settings.Store[RiskRules]
+	people       people.Directory
+	// webURL is the customer website, for tracking links (#37).
+	webURL string
+	log    *slog.Logger
 }
 
 // NewService builds the service. pricing is the built-in default; an admin's
@@ -101,7 +121,11 @@ func NewService(pool *pgxpool.Pool, catalog Catalog, pricing Pricing, pay *payme
 	support := settings.New("support", backend, DefaultSupportRules, 30*time.Second, log)
 	ratingRules := settings.New("ratings", backend, DefaultRatingRules, 30*time.Second, log)
 	opsRules := settings.New("restaurant_ops", backend, DefaultOpsRules, 30*time.Second, log)
-	svc := &Service{pool: pool, q: q, catalog: catalog, pricing: store, guards: guards, support: support, ratingRules: ratingRules, opsRules: opsRules, pay: pay, log: log}
+	svc := &Service{pool: pool, q: q, catalog: catalog, pricing: store, guards: guards, support: support, ratingRules: ratingRules, opsRules: opsRules, pay: pay,
+		risk:      settings.New("risk", backend, DefaultRiskRules, 30*time.Second, log),
+		referral:  settings.New("referral", backend, DefaultReferralRules, 30*time.Second, log),
+		party:     settings.New("party", backend, DefaultPartyRules, 30*time.Second, log),
+		ownOffers: settings.New("restaurant_offers", backend, DefaultOfferLimits, 30*time.Second, log), log: log}
 	pay.SetOrders(svc)
 	return svc
 }
@@ -114,6 +138,9 @@ type CartLine struct {
 	VariantID *uuid.UUID `json:"variant_id,omitempty"`
 	// Add-ons picked.
 	AddonIDs []uuid.UUID `json:"addon_ids,omitempty"`
+	// Whose line it is in a group order; set by the server only.
+	memberID uuid.UUID
+	forName  string
 }
 
 // key identifies a dish with its choices: the same dish with different
@@ -128,7 +155,7 @@ func (l CartLine) key() string {
 	if l.VariantID != nil {
 		v = l.VariantID.String()
 	}
-	return l.ItemID.String() + "|" + v + "|" + strings.Join(ids, ",")
+	return l.ItemID.String() + "|" + v + "|" + strings.Join(ids, ",") + "|" + l.memberID.String()
 }
 
 // Address is where the order goes.
@@ -146,6 +173,14 @@ type Cart struct {
 	TipPaise     int64      `json:"tip_paise"`
 	// CouponCode is what the customer typed or picked; "" = none.
 	CouponCode string `json:"coupon_code,omitempty"`
+	// Fulfilment is Delivery ("" means that) or Pickup; pickup needs no address.
+	Fulfilment string `json:"fulfilment,omitempty"`
+	// ScheduledFor is the start of the slot picked (#35); nil = as soon as possible.
+	ScheduledFor *time.Time `json:"scheduled_for,omitempty"`
+	// GroupCode orders a group's shared cart (#38): the lines are everyone's
+	// and `lines` and `restaurant_id` are ignored. Host only.
+	GroupCode string `json:"group_code,omitempty"`
+	group     *ordersdb.OrdersGroup
 }
 
 // QuoteLine is a priced line, echoed back for the bill.
@@ -161,6 +196,9 @@ type QuoteLine struct {
 	AddonIDs  []uuid.UUID `json:"addon_ids"`
 	// LineNo identifies a placed order's line (complaints name lines by it).
 	LineNo int32 `json:"line_no,omitempty"`
+	// ForName is whose dish it is in a group order.
+	ForName  string `json:"for_name,omitempty"`
+	memberID uuid.UUID
 }
 
 // Quote is the bill for a cart before it is placed.
@@ -177,9 +215,19 @@ type Quote struct {
 	Offers []Offer `json:"offers"`
 	// WalletBalancePaise lets the cart offer "pay from wallet" when it covers the total.
 	WalletBalancePaise int64 `json:"wallet_balance_paise"`
-	restaurant         CatalogRestaurant
-	coupon             *ordersdb.OrdersCoupon
-	travelMinutes      int
+	// PickupAvailable: this restaurant lets customers collect.
+	PickupAvailable bool `json:"pickup_available"`
+	// Split is each person's part of a group order's bill.
+	Split []Share `json:"split,omitempty"`
+	// Member is the customer's membership, when it is running.
+	Member *QuoteMember `json:"member,omitempty"`
+	// MemberOffer is what joining would save on this cart, for customers who aren't members.
+	MemberOffer   *MemberOffer `json:"member_offer,omitempty"`
+	member        *ordersdb.OrdersMembership
+	restaurant    CatalogRestaurant
+	coupon        *ordersdb.OrdersCoupon
+	travelMinutes int
+	zone          uuid.NullUUID // where it is delivered
 }
 
 // Delays are why an ETA is longer than usual, so the app can say so.
@@ -195,7 +243,11 @@ func (s *Service) validateCart(c Cart, p Pricing) error {
 	if len(c.Lines) == 0 {
 		return invalid("the cart is empty")
 	}
-	if len(c.Lines) > p.MaxItemsPerOrder {
+	most := p.MaxItemsPerOrder
+	if c.group != nil {
+		most = maxGroupLines
+	}
+	if len(c.Lines) > most {
 		return invalid("too many different items")
 	}
 	seen := map[string]bool{}
@@ -211,18 +263,24 @@ func (s *Service) validateCart(c Cart, p Pricing) error {
 		}
 		seen[l.key()] = true
 	}
+	if c.TipPaise < 0 || c.TipPaise > p.MaxTipPaise {
+		return invalid("tip is out of range")
+	}
+	if len(c.CouponCode) > 40 {
+		return invalid("coupon code is too long")
+	}
+	if err := c.validateKind(); err != nil {
+		return err
+	}
+	if c.Fulfilment == Pickup {
+		return nil // the address is the restaurant's
+	}
 	if c.Address.Lat < -90 || c.Address.Lat > 90 || c.Address.Lng < -180 || c.Address.Lng > 180 || (c.Address.Lat == 0 && c.Address.Lng == 0) {
 		return invalid("address location is missing")
 	}
 	// Saved addresses join flat, area and landmark: up to about 420 characters.
 	if strings.TrimSpace(c.Address.Text) == "" || utf8.RuneCountInString(c.Address.Text) > 450 {
 		return invalid("address text is required (up to 450 characters)")
-	}
-	if c.TipPaise < 0 || c.TipPaise > p.MaxTipPaise {
-		return invalid("tip is out of range")
-	}
-	if len(c.CouponCode) > 40 {
-		return invalid("coupon code is too long")
 	}
 	return nil
 }
@@ -235,10 +293,15 @@ func (s *Service) Quote(ctx context.Context, customerID uuid.UUID, c Cart) (*Quo
 
 func (s *Service) quote(ctx context.Context, customerID uuid.UUID, c Cart, withOffers bool) (*Quote, error) {
 	pricing := s.pricing.Get(ctx)
+	if err := s.fillFromGroup(ctx, customerID, &c); err != nil {
+		return nil, err
+	}
 	if err := s.validateCart(c, pricing); err != nil {
 		return nil, err
 	}
-	pc, err := s.catalog.PriceCheck(ctx, c.RestaurantID, c.Lines, geo.Point{Lat: c.Address.Lat, Lng: c.Address.Lng})
+	pickup := c.Fulfilment == Pickup
+	pc, err := s.catalog.PriceCheck(ctx, c.RestaurantID, c.Lines,
+		Destination{Point: geo.Point{Lat: c.Address.Lat, Lng: c.Address.Lng}, Pickup: pickup, At: c.ScheduledFor})
 	if errors.Is(err, ErrRestaurantNotFound) {
 		return nil, errRestaurantGone
 	}
@@ -248,16 +311,32 @@ func (s *Service) quote(ctx context.Context, customerID uuid.UUID, c Cart, withO
 	if !pc.Restaurant.IsAcceptingOrders {
 		return nil, errRestaurantShut
 	}
+	if pickup && !pc.Restaurant.OffersPickup {
+		return nil, errNoPickup
+	}
 	if err := serviceable(pc.Serviceability); err != nil {
+		if c.ScheduledFor != nil && errors.Is(err, errClosedNow) {
+			return nil, errSlotGone
+		}
 		return nil, err
 	}
-	if pc.Serviceability != nil {
+	var inZone uuid.NullUUID
+	switch {
+	case pickup:
+		pricing = pricing.forPickup()
+	case c.ScheduledFor != nil && time.Until(*c.ScheduledFor) > surgeHolds:
+		pricing.SurgeOn = false // today's rush isn't tomorrow's
+	}
+	if pc.Serviceability != nil && !pickup {
+		if id := pc.Serviceability.Zone.ID; id != nil {
+			inZone = uuid.NullUUID{UUID: *id, Valid: true}
+		}
 		pricing = withZoneFee(pricing, pc.Serviceability.Zone.ExtraFeePaise, pc.Serviceability.Zone.DelayReason)
 	}
 	if len(pc.Lines) != len(c.Lines) {
 		return nil, fmt.Errorf("catalog priced %d of %d lines", len(pc.Lines), len(c.Lines))
 	}
-	q := &Quote{RestaurantName: pc.Restaurant.Name, restaurant: pc.Restaurant}
+	q := &Quote{RestaurantName: pc.Restaurant.Name, restaurant: pc.Restaurant, PickupAvailable: pc.Restaurant.OffersPickup, zone: inZone}
 	lines := make([]Line, 0, len(c.Lines))
 	for i, l := range c.Lines {
 		it := pc.Lines[i]
@@ -274,10 +353,13 @@ func (s *Service) quote(ctx context.Context, customerID uuid.UUID, c Cart, withO
 			addons = []uuid.UUID{}
 		}
 		q.Lines = append(q.Lines, QuoteLine{ItemID: it.ItemID, Name: it.Name, UnitPricePaise: it.UnitPricePaise, Quantity: l.Quantity,
-			IsVeg: it.IsVeg, Options: it.Options, VariantID: it.VariantID, AddonIDs: addons})
+			IsVeg: it.IsVeg, Options: it.Options, VariantID: it.VariantID, AddonIDs: addons, ForName: l.forName, memberID: l.memberID})
 		lines = append(lines, Line{UnitPricePaise: it.UnitPricePaise, Quantity: l.Quantity})
 	}
-	dist := DistanceM(pc.Restaurant.Lat, pc.Restaurant.Lng, c.Address.Lat, c.Address.Lng)
+	dist := 0
+	if !pickup {
+		dist = DistanceM(pc.Restaurant.Lat, pc.Restaurant.Lng, c.Address.Lat, c.Address.Lng)
+	}
 	if dist > pricing.MaxDistanceM {
 		return nil, errTooFar
 	}
@@ -291,20 +373,37 @@ func (s *Service) quote(ctx context.Context, customerID uuid.UUID, c Cart, withO
 		if err != nil {
 			return nil, err
 		}
+		if d != nil && pickup && d.Kind == "free_delivery" {
+			d, res = nil, &CouponResult{Code: code, Problem: CouponDeliveryOnly, Message: couponMessage(CouponDeliveryOnly, 0)}
+		}
 		discount, q.Coupon = d, res
 		if d != nil {
 			q.coupon = coupon
 		}
 	}
-	bill, err := pricing.Compute(lines, dist, c.TipPaise, discount)
+	benefits, err := s.quoteMember(ctx, customerID, q, items, pickup)
 	if err != nil {
 		return nil, err
 	}
+	bill, err := pricing.Compute(lines, dist, c.TipPaise, discount, benefits)
+	if err != nil {
+		return nil, err
+	}
+	if discount != nil && bill.CouponCode == "" {
+		q.Coupon = &CouponResult{Code: discount.Code, Problem: CouponMemberBetter, Message: couponMessage(CouponMemberBetter, 0)}
+		q.coupon = nil
+	}
 	q.Bill = bill
+	q.Split = splitBill(q.Lines, bill.TotalPaise)
 	q.Offers = []Offer{}
 	if withOffers {
-		if q.Offers, err = s.offers(ctx, customerID, c.RestaurantID, pricing, lines, dist, c.TipPaise, items); err != nil {
+		if q.Offers, err = s.offers(ctx, customerID, c.RestaurantID, pricing, lines, dist, c.TipPaise, items, pickup, benefits); err != nil {
 			return nil, err
+		}
+		if benefits == nil {
+			if q.MemberOffer, err = s.memberOffer(ctx, pricing, lines, dist, c.TipPaise, discount, bill); err != nil {
+				return nil, err
+			}
 		}
 		if q.WalletBalancePaise, err = s.pay.Balance(ctx, customerID); err != nil {
 			return nil, err
@@ -315,10 +414,17 @@ func (s *Service) quote(ctx context.Context, customerID uuid.UUID, c Cart, withO
 		zone, reason = pc.Serviceability.Zone.DelayMinutes, pc.Serviceability.Zone.DelayReason
 	}
 	prep := int(pc.Restaurant.PrepTimeMinutes) + busy
-	q.EtaMinutes = geo.ETAMinutes(prep, dist) + zone
+	if pickup {
+		q.EtaMinutes, zone = prep, 0
+	} else {
+		q.EtaMinutes = geo.ETAMinutes(prep, dist) + zone
+	}
 	q.travelMinutes = q.EtaMinutes - prep
 	if busy > 0 || zone > 0 {
 		q.Delays = &Delays{BusyMinutes: busy, ZoneMinutes: zone, ZoneReason: reason}
+	}
+	if c.ScheduledFor != nil && time.Until(*c.ScheduledFor) < time.Duration(q.EtaMinutes)*time.Minute {
+		return nil, errSlotGone
 	}
 	return q, nil
 }
@@ -344,7 +450,7 @@ func serviceable(sv *Serviceability) error {
 		if sv.OpensAt != nil {
 			msg += "; it opens at " + sv.OpensAt.In(kolkata).Format("3:04 PM Mon")
 		}
-		return newErr(http.StatusConflict, "restaurant_closed", msg)
+		return &Error{Status: http.StatusConflict, Code: errClosedNow.Code, Message: msg, is: errClosedNow}
 	}
 	return nil
 }
@@ -357,6 +463,8 @@ type PlaceRequest struct {
 	PaymentMethod  string `json:"payment_method"`
 	DeliveryNote   string `json:"delivery_note"`
 	IdempotencyKey string `json:"idempotency_key"`
+	// Receiver is set when the order is for someone else (#37).
+	Receiver *Receiver `json:"receiver,omitempty"`
 }
 
 // Place creates the order. Repeating a request with the same idempotency key
@@ -371,8 +479,30 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 	if len(r.DeliveryNote) > 200 {
 		return nil, invalid("delivery note is too long")
 	}
+	if r.Fulfilment == "" {
+		r.Fulfilment = Delivery
+	}
+	if r.Fulfilment == Pickup && r.PaymentMethod == "cod" {
+		return nil, errPrepayPickup
+	}
+	to, err := r.receiver()
+	if err != nil {
+		return nil, err
+	}
 	if id, err := s.q.GetOrderIDByIdempotencyKey(ctx, ordersdb.GetOrderIDByIdempotencyKeyParams{CustomerID: customerID, IdempotencyKey: r.IdempotencyKey}); err == nil {
 		return s.view(ctx, id, ActorCustomer)
+	}
+	// A blocked account's token can work for a few minutes more.
+	if state, err := s.q.RiskState(ctx, customerID); err != nil {
+		return nil, err
+	} else if state == RiskBlocked {
+		return nil, errBlocked
+	}
+	if err := s.fillFromGroup(ctx, customerID, &r.Cart); err != nil {
+		return nil, err
+	}
+	if r.group != nil && r.group.Status != GroupLocked {
+		return nil, errGroupNotLocked
 	}
 	q, err := s.quote(ctx, customerID, r.Cart, false)
 	if err != nil {
@@ -388,17 +518,42 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 	}
 	dOTP, _ := randomString("0123456789", 4)
 	pOTP, _ := randomString("0123456789", 4)
+	track := pgtype.Text{}
+	if r.Receiver != nil {
+		if track.String, err = randomString(tokenAlphabet, 24); err != nil {
+			return nil, err
+		}
+		track.Valid = true
+	}
+	if r.Fulfilment == Pickup {
+		r.Address = Address{Text: "Pickup at the counter", Lat: q.restaurant.Lat, Lng: q.restaurant.Lng}
+	}
+	release := releaseAt(r.ScheduledFor, q.EtaMinutes)
 
 	var orderID uuid.UUID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		qtx := s.q.WithTx(tx)
-		if q.coupon != nil {
-			// Before the insert, so a first-order coupon doesn't count this order.
-			if err := redeem(ctx, qtx, q.coupon.ID, customerID, r.RestaurantID, q.Bill.ItemsTotalPaise); err != nil {
+		if d := deviceOf(ctx); d != "" {
+			if err := qtx.SawDevice(ctx, ordersdb.SawDeviceParams{DeviceID: d, CustomerID: customerID}); err != nil {
 				return err
 			}
 		}
-		status, expires := StatusPlaced, (*time.Time)(nil)
+		if q.coupon != nil {
+			// Before the insert, so a first-order coupon doesn't count this order.
+			if err := redeem(ctx, qtx, q.coupon.ID, customerID, s.phoneToCheck(ctx), r.RestaurantID, q.Bill.ItemsTotalPaise); err != nil {
+				return err
+			}
+		}
+		membership := uuid.NullUUID{}
+		if q.member != nil && q.Bill.MemberSavingPaise > 0 {
+			membership = uuid.NullUUID{UUID: q.member.ID, Valid: true}
+			if _, err := qtx.MembershipStillLive(ctx, q.member.ID); errors.Is(err, pgx.ErrNoRows) {
+				return errMembershipOver
+			} else if err != nil {
+				return err
+			}
+		}
+		status, expires := firstStatus(release), (*time.Time)(nil)
 		if r.PaymentMethod == "online" {
 			// Waits for the payment; the restaurant sees it once paid.
 			t := time.Now().Add(PaymentWindow)
@@ -418,6 +573,9 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 			DeliveryLat: r.Address.Lat, DeliveryLng: r.Address.Lng, DeliveryNote: strings.TrimSpace(r.DeliveryNote),
 			DistanceM: int32(q.Bill.DistanceM), DeliveryOtp: dOTP, PickupOtp: pOTP, IdempotencyKey: r.IdempotencyKey,
 			EtaMinutes: int32(q.EtaMinutes), TravelMinutes: int32(q.travelMinutes),
+			Fulfilment: r.Fulfilment, ScheduledFor: r.ScheduledFor, ReleaseAt: release,
+			ReceiverName: to.Name, ReceiverPhone: to.Phone, GiftMessage: to.Message, HideBill: to.HideBill, TrackToken: track,
+			ZoneID: q.zone, MembershipID: membership, MemberSavingPaise: q.Bill.MemberSavingPaise, DeliveryDiscountPaise: q.Bill.DeliveryDiscountPaise,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Lost a race with a retry of the same request.
@@ -434,7 +592,8 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 			items[i] = ordersdb.InsertOrderItemsParams{
 				OrderID: id, LineNo: int32(i + 1), ItemID: l.ItemID, Name: l.Name,
 				UnitPricePaise: l.UnitPricePaise, Quantity: int32(l.Quantity), IsVeg: l.IsVeg,
-				Options: l.Options, AddonIds: l.AddonIDs,
+				Options: l.Options, AddonIds: l.AddonIDs, ForName: l.ForName,
+				MemberID: uuid.NullUUID{UUID: l.memberID, Valid: l.memberID != uuid.Nil},
 			}
 			if l.VariantID != nil {
 				items[i].VariantID = uuid.NullUUID{UUID: *l.VariantID, Valid: true}
@@ -443,9 +602,21 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 		if _, err := qtx.InsertOrderItems(ctx, items); err != nil {
 			return err
 		}
+		if r.group != nil {
+			n, err := qtx.MarkGroupOrdered(ctx, ordersdb.MarkGroupOrderedParams{ID: r.group.ID, OrderID: uuid.NullUUID{UUID: id, Valid: true}, HostID: customerID, Version: r.group.Version})
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				return errGroupChanged
+			}
+			if err := groupChanged(ctx, qtx, *r.group); err != nil {
+				return err
+			}
+		}
 		if q.coupon != nil {
 			if err := qtx.InsertRedemption(ctx, ordersdb.InsertRedemptionParams{
-				OrderID: id, CouponID: q.coupon.ID, CustomerID: customerID, DiscountPaise: q.Bill.DiscountPaise,
+				OrderID: id, CouponID: q.coupon.ID, CustomerID: customerID, DiscountPaise: q.Bill.DiscountPaise - q.Bill.MemberSavingPaise,
 			}); err != nil {
 				return err
 			}
@@ -466,7 +637,7 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 			if err != nil {
 				return err
 			}
-			if err := qtx.UpdateOrderStatus(ctx, ordersdb.UpdateOrderStatusParams{ID: id, Status: StatusPlaced, PaymentStatus: pgtype.Text{String: "paid", Valid: true}}); err != nil {
+			if err := qtx.UpdateOrderStatus(ctx, ordersdb.UpdateOrderStatusParams{ID: id, Status: status, PaymentStatus: pgtype.Text{String: "paid", Valid: true}}); err != nil {
 				return err
 			}
 		}
@@ -474,7 +645,7 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 		if err != nil {
 			return err
 		}
-		return outbox(ctx, qtx, TopicOrderPlaced, o)
+		return announce(ctx, qtx, o)
 	})
 	if err != nil {
 		return nil, err
@@ -487,26 +658,39 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 // OrderView is an order as one party may see it. OTPs and the exact address
 // are only filled in for the party that needs them.
 type OrderView struct {
-	ID              uuid.UUID   `json:"id"`
-	Code            string      `json:"code"`
-	Status          string      `json:"status"`
-	RestaurantID    uuid.UUID   `json:"restaurant_id"`
-	RestaurantName  string      `json:"restaurant_name"`
-	RestaurantLat   float64     `json:"restaurant_lat"`
-	RestaurantLng   float64     `json:"restaurant_lng"`
-	Items           []QuoteLine `json:"items"`
-	Bill            Bill        `json:"bill"`
-	PaymentMethod   string      `json:"payment_method"`
-	PaymentStatus   string      `json:"payment_status"`
-	DeliveryAddress string      `json:"delivery_address,omitempty"`
-	DeliveryLat     float64     `json:"delivery_lat,omitempty"`
-	DeliveryLng     float64     `json:"delivery_lng,omitempty"`
-	DeliveryNote    string      `json:"delivery_note,omitempty"`
-	DeliveryOTP     string      `json:"delivery_otp,omitempty"`
-	PickupOTP       string      `json:"pickup_otp,omitempty"`
-	PrepTimeMinutes *int32      `json:"prep_time_minutes,omitempty"`
-	RiderID         *uuid.UUID  `json:"rider_id,omitempty"`
-	CancelReason    string      `json:"cancel_reason,omitempty"`
+	ID             uuid.UUID   `json:"id"`
+	Code           string      `json:"code"`
+	Status         string      `json:"status"`
+	RestaurantID   uuid.UUID   `json:"restaurant_id"`
+	RestaurantName string      `json:"restaurant_name"`
+	RestaurantLat  float64     `json:"restaurant_lat"`
+	RestaurantLng  float64     `json:"restaurant_lng"`
+	Items          []QuoteLine `json:"items"`
+	Bill           Bill        `json:"bill"`
+	PaymentMethod  string      `json:"payment_method"`
+	PaymentStatus  string      `json:"payment_status"`
+	// delivery, pickup (the customer collects at the counter), or restaurant
+	// (a party the restaurant brings itself, #43).
+	Fulfilment string `json:"fulfilment"`
+	// PartyID is the party order this came from.
+	PartyID *uuid.UUID `json:"party_id,omitempty"`
+	// ScheduledFor is the start of the half-hour slot the customer picked.
+	ScheduledFor *time.Time `json:"scheduled_for,omitempty"`
+	// Receiver is set when the order is for someone else. The restaurant only
+	// learns that the bill stays out of the bag.
+	Receiver *Receiver `json:"receiver,omitempty"`
+	HideBill bool      `json:"hide_bill,omitempty"`
+	// TrackURL is the receiver's tracking link, for the customer to share.
+	TrackURL        string     `json:"track_url,omitempty"`
+	DeliveryAddress string     `json:"delivery_address,omitempty"`
+	DeliveryLat     float64    `json:"delivery_lat,omitempty"`
+	DeliveryLng     float64    `json:"delivery_lng,omitempty"`
+	DeliveryNote    string     `json:"delivery_note,omitempty"`
+	DeliveryOTP     string     `json:"delivery_otp,omitempty"`
+	PickupOTP       string     `json:"pickup_otp,omitempty"`
+	PrepTimeMinutes *int32     `json:"prep_time_minutes,omitempty"`
+	RiderID         *uuid.UUID `json:"rider_id,omitempty"`
+	CancelReason    string     `json:"cancel_reason,omitempty"`
 	// Online orders: pay by this time or the order is cancelled.
 	PaymentExpiresAt *time.Time `json:"payment_expires_at,omitempty"`
 	RefundTo         string     `json:"refund_to,omitempty"`
@@ -529,6 +713,8 @@ type OrderView struct {
 	RestaurantCompensated  bool          `json:"restaurant_compensated,omitempty"`
 	RestaurantPenaltyPaise int64         `json:"restaurant_penalty_paise,omitempty"`
 	History                []StatusEvent `json:"history,omitempty"`
+	// Split is each person's part of a group order (customer only).
+	Split []Share `json:"split,omitempty"`
 	// Admin only.
 	CustomerID *uuid.UUID `json:"customer_id,omitempty"`
 	customerID uuid.UUID
@@ -542,6 +728,12 @@ func arriveBy(o ordersdb.OrdersOrder) *time.Time {
 	t := o.PlacedAt.Add(time.Duration(o.EtaMinutes) * time.Minute)
 	if o.AcceptedAt != nil && o.PrepTimeMinutes.Valid {
 		t = o.AcceptedAt.Add(time.Duration(o.PrepTimeMinutes.Int32+o.TravelMinutes) * time.Minute)
+	}
+	if o.PartyID.Valid {
+		return o.ScheduledFor // a party starts on time
+	}
+	if o.ScheduledFor != nil && t.Before(o.ScheduledFor.Add(SlotLength)) {
+		t = o.ScheduledFor.Add(SlotLength) // promised within the slot
 	}
 	return &t
 }
@@ -563,16 +755,21 @@ func toView(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, actor stri
 			TaxPaise: o.TaxPaise, TipPaise: o.TipPaise, DiscountPaise: o.DiscountPaise, TotalPaise: o.TotalPaise, DistanceM: int(o.DistanceM),
 			SmallCartFeePaise: o.SmallCartFeePaise, SurgeFeePaise: o.SurgeFeePaise, SurgeReason: o.SurgeReason,
 			FoodTaxPaise: o.FoodTaxPaise, RestaurantDiscountPaise: o.RestaurantDiscountPaise, CouponCode: o.CouponCode,
+			MemberSavingPaise: o.MemberSavingPaise, DeliveryDiscountPaise: o.DeliveryDiscountPaise,
 		},
 		PaymentMethod: o.PaymentMethod, PaymentStatus: o.PaymentStatus, CancelReason: o.CancelReason,
 		PaymentExpiresAt: o.PaymentExpiresAt, RefundTo: o.RefundTo,
 		PlacedAt: o.PlacedAt, AcceptedAt: o.AcceptedAt, ReadyAt: o.ReadyAt, PickedUpAt: o.PickedUpAt,
 		DeliveredAt: o.DeliveredAt, ClosedAt: o.ClosedAt, Items: []QuoteLine{}, customerID: o.CustomerID,
+		Fulfilment: o.Fulfilment, ScheduledFor: o.ScheduledFor, HideBill: o.HideBill,
 		ArriveBy: arriveBy(o), Fault: o.Fault, RefundPaise: o.RefundPaise,
 	}
 	if o.PrepTimeMinutes.Valid {
 		p := o.PrepTimeMinutes.Int32
 		v.PrepTimeMinutes = &p
+	}
+	if o.PartyID.Valid {
+		v.PartyID = &o.PartyID.UUID
 	}
 	if o.RiderID.Valid {
 		r := o.RiderID.UUID
@@ -580,7 +777,7 @@ func toView(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, actor stri
 	}
 	for _, it := range items {
 		line := QuoteLine{LineNo: it.LineNo, ItemID: it.ItemID, Name: it.Name, UnitPricePaise: it.UnitPricePaise, Quantity: int(it.Quantity), IsVeg: it.IsVeg,
-			Options: it.Options, AddonIDs: it.AddonIds}
+			Options: it.Options, AddonIDs: it.AddonIds, ForName: it.ForName, memberID: it.MemberID.UUID}
 		if it.VariantID.Valid {
 			vid := it.VariantID.UUID
 			line.VariantID = &vid
@@ -589,6 +786,18 @@ func toView(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, actor stri
 			line.AddonIDs = []uuid.UUID{}
 		}
 		v.Items = append(v.Items, line)
+	}
+	if actor == ActorCustomer {
+		v.Split = splitBill(v.Items, o.TotalPaise)
+	}
+	if o.ReceiverName != "" && actor != ActorRestaurant {
+		v.Receiver = &Receiver{Name: o.ReceiverName, HideBill: o.HideBill}
+		if actor != ActorRider || IsOpen(o.Status) {
+			v.Receiver.Phone = o.ReceiverPhone // the rider may need to call, only until it's delivered
+		}
+		if actor == ActorCustomer {
+			v.Receiver.Message = o.GiftMessage
+		}
 	}
 	switch actor {
 	case ActorCustomer:
@@ -601,6 +810,9 @@ func toView(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, actor stri
 		v.DeliveryAddress, v.DeliveryLat, v.DeliveryLng, v.DeliveryNote = o.DeliveryAddress, o.DeliveryLat, o.DeliveryLng, o.DeliveryNote
 	case ActorRestaurant:
 		v.DeliveryNote = o.DeliveryNote // cooking notes are useful; the address is not theirs to see
+		if o.Fulfilment == ByRestaurant {
+			v.DeliveryAddress, v.DeliveryLat, v.DeliveryLng = o.DeliveryAddress, o.DeliveryLat, o.DeliveryLng // they take it there
+		}
 	}
 	if actor == ActorAdmin {
 		cid := o.CustomerID
@@ -631,6 +843,9 @@ func (s *Service) views(ctx context.Context, os []ordersdb.OrdersOrder, actor st
 		out[i] = toView(o, byOrder[o.ID], actor)
 		if actor == ActorCustomer {
 			g := s.Safeguards(ctx)
+			if o.TrackToken.Valid {
+				out[i].TrackURL = s.webURL + "/t/" + o.TrackToken.String
+			}
 			out[i].CanCancel = customerCanCancel(o, g, time.Now())
 			if out[i].CanCancel {
 				out[i].CancelUntil = cancelDeadline(o, g)
@@ -686,17 +901,14 @@ func mayView(c *auth.Claims, actor string, o ordersdb.OrdersOrder) bool {
 		return o.CustomerID == uid
 	case ActorRestaurant:
 		// Unpaid online orders aren't the restaurant's business yet.
-		return o.Status != StatusAwaitingPayment && canActForRestaurant(c, o.RestaurantID)
+		// Nor are orders for a later slot, until it's time to cook.
+		return o.Status != StatusAwaitingPayment && o.Status != StatusScheduled && c.WorksAt(o.RestaurantID)
 	case ActorRider:
 		return o.RiderID.Valid && o.RiderID.UUID == uid
 	case ActorAdmin:
 		return c.Staff(auth.RoleStaffOps, auth.RoleStaffSupport, auth.RoleStaffFinance)
 	}
 	return false
-}
-
-func canActForRestaurant(c *auth.Claims, restaurantID uuid.UUID) bool {
-	return c.HasScoped(auth.RoleRestaurantOwner, restaurantID) || c.HasScoped(auth.RoleRestaurantStaff, restaurantID)
 }
 
 // ListMine returns the customer's orders, newest first, 20 per page.
@@ -710,7 +922,7 @@ func (s *Service) ListMine(ctx context.Context, customerID uuid.UUID, before *ti
 
 // RestaurantBoard returns the restaurant's open orders, oldest first.
 func (s *Service) RestaurantBoard(ctx context.Context, c *auth.Claims, restaurantID uuid.UUID) ([]OrderView, error) {
-	if !canActForRestaurant(c, restaurantID) {
+	if !c.WorksAt(restaurantID) {
 		return nil, errForbidden
 	}
 	os, err := s.q.ListRestaurantOpenOrders(ctx, restaurantID)
@@ -782,7 +994,10 @@ func (s *Service) transition(ctx context.Context, c *auth.Claims, actor string, 
 		if c == nil && ch.Reason == ReasonCustomerUnreachable && (o.Status != StatusPickedUp || !o.RiderID.Valid || o.RiderID.UUID != uid) {
 			return errNotAllowed
 		}
-		if !CanTransition(o.Status, ch.To, actor) {
+		if o.Fulfilment != Delivery && ch.To == StatusPickedUp {
+			ch.To = StatusDelivered // handed to the customer, not to a rider
+		}
+		if !canMove(o.Fulfilment, o.Status, ch.To, actor) {
 			return errNotAllowed
 		}
 		p := ordersdb.UpdateOrderStatusParams{ID: id, Status: ch.To}
@@ -836,7 +1051,7 @@ func (s *Service) transition(ctx context.Context, c *auth.Claims, actor string, 
 				return errWrongOTP
 			}
 		case StatusDelivered:
-			if actor == ActorRider && ch.OTP != o.DeliveryOtp {
+			if actor != ActorAdmin && ch.OTP != o.DeliveryOtp {
 				return errWrongOTP
 			}
 			if o.PaymentMethod == "cod" {
@@ -855,6 +1070,14 @@ func (s *Service) transition(ctx context.Context, c *auth.Claims, actor string, 
 		updated, err := qtx.GetOrder(ctx, id)
 		if err != nil {
 			return err
+		}
+		if updated.Status == StatusDelivered {
+			if err := s.rewardReferral(ctx, tx, updated); err != nil {
+				return err
+			}
+		}
+		if updated.Status == StatusPlaced {
+			return outbox(ctx, qtx, TopicOrderPlaced, updated) // a scheduled order reaching the kitchen
 		}
 		return outbox(ctx, qtx, TopicOrderStatusChanged, updated)
 	})
@@ -949,6 +1172,13 @@ type Event struct {
 	DeliveryLat   float64    `json:"delivery_lat"`
 	DeliveryLng   float64    `json:"delivery_lng"`
 	PrepMinutes   *int32     `json:"prep_time_minutes,omitempty"`
+	// Added in #49, for dispatch: when the food should be ready and when the
+	// customer was told it arrives.
+	ReadyBy  *time.Time `json:"ready_by,omitempty"`
+	ArriveBy *time.Time `json:"arrive_by,omitempty"`
+	// Added in #50: the delivery zone, and why there is a surge fee.
+	ZoneID      *uuid.UUID `json:"zone_id,omitempty"`
+	SurgeReason string     `json:"surge_reason,omitempty"`
 	// The bill, so the ledger can book an order without calling back.
 	ItemsTotalPaise  int64 `json:"items_total_paise"`
 	DeliveryFeePaise int64 `json:"delivery_fee_paise"`
@@ -973,14 +1203,25 @@ type Event struct {
 	// for a trip that ended at a closed door.
 	CancelReason string `json:"cancel_reason,omitempty"`
 	// Added in #25: GST on the food alone (section 9(5)), for GST returns.
-	FoodTaxPaise  int64     `json:"food_tax_paise"`
-	TotalPaise    int64     `json:"total_paise"`
-	PaymentMethod string    `json:"payment_method"`
-	PaymentStatus string    `json:"payment_status"`
-	At            time.Time `json:"at"`
+	FoodTaxPaise  int64  `json:"food_tax_paise"`
+	TotalPaise    int64  `json:"total_paise"`
+	PaymentMethod string `json:"payment_method"`
+	PaymentStatus string `json:"payment_status"`
+	// Added in #35-#37. Pickup orders have no rider; older events have "".
+	// "restaurant" (#43): a party the restaurant brings itself, no rider either.
+	Fulfilment   string     `json:"fulfilment,omitempty"`
+	ScheduledFor *time.Time `json:"scheduled_for,omitempty"`
+	// Added in #40: the part of the discount a membership gave.
+	MemberSavingPaise int64 `json:"member_saving_paise,omitempty"`
+	// Added in #43: the party this order came from.
+	PartyID *uuid.UUID `json:"party_id,omitempty"`
+	At      time.Time  `json:"at"`
 }
 
 func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.OrdersOrder) error {
+	if err := queuePos(ctx, q, o); err != nil {
+		return err
+	}
 	e := Event{
 		OrderID: o.ID, Code: o.Code, Status: o.Status, CustomerID: o.CustomerID, RestaurantID: o.RestaurantID,
 		RestaurantLat: o.RestaurantLat, RestaurantLng: o.RestaurantLng, DeliveryLat: o.DeliveryLat, DeliveryLng: o.DeliveryLng,
@@ -990,6 +1231,10 @@ func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.O
 		RefundTo: o.RefundTo, Fault: o.Fault, RefundPaise: o.RefundPaise, CancelReason: o.CancelReason,
 		RestaurantCompensated: o.RestaurantCompensated, RestaurantPenaltyPaise: o.RestaurantPenaltyPaise,
 		TotalPaise: o.TotalPaise, PaymentMethod: o.PaymentMethod, PaymentStatus: o.PaymentStatus, At: o.UpdatedAt,
+		Fulfilment: o.Fulfilment, ScheduledFor: o.ScheduledFor, MemberSavingPaise: o.MemberSavingPaise,
+	}
+	if o.PartyID.Valid {
+		e.PartyID = &o.PartyID.UUID
 	}
 	if o.RiderID.Valid {
 		r := o.RiderID.UUID
@@ -999,6 +1244,15 @@ func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.O
 		p := o.PrepTimeMinutes.Int32
 		e.PrepMinutes = &p
 	}
+	if e.ReadyBy = o.ReadyAt; e.ReadyBy == nil && o.AcceptedAt != nil && o.PrepTimeMinutes.Valid {
+		t := o.AcceptedAt.Add(time.Duration(o.PrepTimeMinutes.Int32) * time.Minute)
+		e.ReadyBy = &t
+	}
+	e.ArriveBy = arriveBy(o)
+	if o.ZoneID.Valid {
+		e.ZoneID = &o.ZoneID.UUID
+	}
+	e.SurgeReason = o.SurgeReason
 	b, err := json.Marshal(e)
 	if err != nil {
 		return err

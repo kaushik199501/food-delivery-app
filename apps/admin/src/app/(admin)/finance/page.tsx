@@ -4,27 +4,18 @@ import type { FinanceSettings, Payout } from "@fd/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
+import { RiderPayouts } from "@/components/RiderPayouts";
 import { Empty, ErrorNote, Pill, rupees } from "@/components/ui";
 import { bpsToPercent, istDate, lastWeek, percentToBps, utrProblem, week, weekLabel, weekOver } from "@/lib/finance";
+import { saveFile } from "@/lib/download";
 import { useSession } from "@/lib/session";
 
-type Tab = "payouts" | "tax" | "settings";
+type Tab = "payouts" | "riders" | "tax" | "settings";
 
 const STATUS_LABEL: Record<Payout["status"], string> = { ready: "ready to send", sending: "sending", paid: "paid", failed: "failed" };
 
 function apiError(error: unknown, fallback: string): Error {
   return new Error((error as { error?: { message?: string } } | undefined)?.error?.message ?? fallback);
-}
-
-function save(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 /** Money out to restaurants and the figures the accountant needs (#25). */
@@ -37,6 +28,7 @@ export default function FinancePage() {
         {(
           [
             ["payouts", "Restaurant payouts"],
+            ["riders", "Rider payouts"],
             ["tax", "GST, TDS and exports"],
             ["settings", "Company and tax settings"],
           ] as const
@@ -46,7 +38,7 @@ export default function FinancePage() {
           </button>
         ))}
       </div>
-      {tab === "payouts" ? <PayoutsTab /> : tab === "tax" ? <TaxTab /> : <FinanceSettingsForm />}
+      {tab === "payouts" ? <PayoutsTab /> : tab === "riders" ? <RiderPayouts /> : tab === "tax" ? <TaxTab /> : <FinanceSettingsForm />}
     </main>
   );
 }
@@ -102,7 +94,7 @@ function PayoutsTab() {
 
   async function invoice(p: Payout) {
     const res = await api.ledger.GET("/v1/ledger/payouts/{payoutID}/invoice.pdf", { params: { path: { payoutID: p.id } }, parseAs: "blob", cache: "no-store" });
-    if (res.data instanceof Blob) save(res.data, `invoice-${p.invoice_no.replaceAll("/", "-")}.pdf`);
+    if (res.data instanceof Blob) saveFile(res.data, `invoice-${p.invoice_no.replaceAll("/", "-")}.pdf`);
     else setNote("Could not download the invoice.");
   }
 
@@ -149,6 +141,7 @@ function PayoutsTab() {
               <th className="num">Orders</th>
               <th className="num">Food sold</th>
               <th className="num">Commission + GST</th>
+              <th className="num">Ads + GST</th>
               <th className="num">Adjustments</th>
               <th className="num">TDS</th>
               <th className="num">Pay</th>
@@ -166,6 +159,7 @@ function PayoutsTab() {
                 <td className="num">{p.orders}</td>
                 <td className="num">{rupees(p.food_paise)}</td>
                 <td className="num">{rupees(p.commission_paise + p.commission_gst_paise)}</td>
+                <td className="num">{p.ads_paise ? rupees(p.ads_paise + p.ads_gst_paise) : "—"}</td>
                 <td className="num">{p.adjustments_paise ? rupees(p.adjustments_paise) : "—"}</td>
                 <td className="num">
                   {rupees(p.tds_paise)}
@@ -204,6 +198,7 @@ function PayoutsTab() {
                 <th className="num">{total("orders")}</th>
                 <th className="num">{rupees(total("food_paise"))}</th>
                 <th className="num">{rupees(total("commission_paise") + total("commission_gst_paise"))}</th>
+                <th className="num">{rupees(total("ads_paise") + total("ads_gst_paise"))}</th>
                 <th className="num">{rupees(total("adjustments_paise"))}</th>
                 <th className="num">{rupees(total("tds_paise"))}</th>
                 <th className="num">{rupees(total("pay_paise"))}</th>
@@ -290,7 +285,7 @@ function TaxTab() {
     const opts = { params: { query: { from, to } }, parseAs: "blob" as const, cache: "no-store" as const };
     const res =
       kind === "sales" ? await api.ledger.GET("/v1/ledger/admin/exports/sales.csv", opts) : await api.ledger.GET("/v1/ledger/admin/exports/payouts.csv", opts);
-    if (res.data instanceof Blob) save(res.data, `${kind}-${from}-to-${to}.csv`);
+    if (res.data instanceof Blob) saveFile(res.data, `${kind}-${from}-to-${to}.csv`);
     else setProblem(apiError(res.error, "Could not export").message);
   }
   const s = sum.data;
@@ -300,6 +295,8 @@ function TaxTab() {
     ["GST on our delivery and platform fees", s?.fees_gst_paise, "18%"],
     ["Commission charged to restaurants", s?.commission_paise],
     ["GST on commission", s?.commission_gst_paise, "18%; on the commission invoices"],
+    ["Ads charged to restaurants", s?.ads_paise],
+    ["GST on ads", s?.ads_gst_paise, "18%; on the same invoices"],
     ["All GST to pay", s?.total_gst_paise],
     ["TDS withheld from payouts (income tax)", s?.tds_paise, `${s?.payouts ?? 0} payouts this month; deposit by the 7th of next month`],
     ["TCS withheld (GST)", s?.tcs_paise],

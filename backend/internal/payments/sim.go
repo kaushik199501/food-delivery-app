@@ -197,7 +197,7 @@ func (s *Sim) page(w http.ResponseWriter, r *http.Request) {
 
 // appLink lets the page link to the app's own scheme (fdcustomer://...),
 // which html/template would otherwise blank out. Return URLs were checked
-// against PAYMENTS_RETURN_SCHEMES when the payment was opened.
+// against PAYMENTS_RETURN_SCHEMES and PAYMENTS_RETURN_ORIGINS when the payment was opened.
 func appLink(u string) template.URL { return template.URL(u) } //nolint:gosec // allowlisted scheme
 
 // back is the app's return address with the outcome added.

@@ -1,7 +1,10 @@
-import type { Allergen, ItemInput, MenuItem } from "@fd/api-client";
+import type { Allergen, DietTag, ItemInput, MenuItem } from "@fd/api-client";
 
 /** Every allergen the catalog knows, in the order the form lists them. */
 export const ALLERGENS: Allergen[] = ["gluten", "dairy", "nuts", "peanuts", "soy", "fish", "shellfish", "sesame", "mustard", "celery", "sulphites"];
+
+/** Diets an owner can tick. High protein follows from the grams, so it isn't here. */
+export const DIET_TAGS: DietTag[] = ["vegan", "jain", "no_onion_garlic", "low_oil"];
 
 /** Prices are typed in rupees ("249" or "249.50") and sent in paise. */
 export type SizeForm = { id?: string; name: string; price: string };
@@ -16,6 +19,9 @@ export type DishForm = {
   containsEgg: boolean;
   spice: number;
   allergens: Allergen[];
+  calories: string;
+  protein: string;
+  diets: DietTag[];
   limitTime: boolean;
   from: string;
   until: string;
@@ -32,8 +38,12 @@ export function toPaise(s: string): number {
   return Math.round(Number(clean) * 100);
 }
 
+/** Blank means "not stated". */
+const whole = (s: string) => (s.trim() ? Number(s) : null);
+const wholeUpTo = (s: string, max: number) => !s.trim() || (/^\d+$/.test(s.trim()) && Number(s) <= max);
+
 export function emptyDish(categoryId: string): DishForm {
-  return { categoryId, name: "", description: "", price: "", isVeg: true, containsEgg: false, spice: 0, allergens: [], limitTime: false, from: "07:00", until: "11:00", sizes: [], groups: [] };
+  return { categoryId, name: "", description: "", price: "", isVeg: true, containsEgg: false, spice: 0, allergens: [], calories: "", protein: "", diets: [], limitTime: false, from: "07:00", until: "11:00", sizes: [], groups: [] };
 }
 
 export function fromItem(item: MenuItem, categoryId: string): DishForm {
@@ -46,6 +56,9 @@ export function fromItem(item: MenuItem, categoryId: string): DishForm {
     containsEgg: item.contains_egg,
     spice: item.spice_level,
     allergens: item.allergens,
+    calories: item.calories === null ? "" : String(item.calories),
+    protein: item.protein_g === null ? "" : String(item.protein_g),
+    diets: item.diet_tags.filter((d) => DIET_TAGS.includes(d)),
     limitTime: !!item.serves,
     from: item.serves?.from ?? "07:00",
     until: item.serves?.until ?? "11:00",
@@ -74,6 +87,9 @@ export function toInput(f: DishForm): ItemInput {
     contains_egg: f.containsEgg,
     spice_level: f.spice,
     allergens: f.allergens,
+    calories: whole(f.calories),
+    protein_g: whole(f.protein),
+    diet_tags: f.diets,
     serves: f.limitTime ? { from: f.from, until: f.until } : null,
     variants: f.sizes.map((s) => ({ ...(s.id ? { id: s.id } : {}), name: s.name, price_paise: toPaise(s.price) || 0 })),
     addon_groups: f.groups.map((g) => {
@@ -107,6 +123,8 @@ export function localProblems(f: DishForm): Record<string, string> {
       else if (Number.isNaN(toPaise(a.price || "0"))) p[`addon_groups.${i}.addons.${j}`] = "range";
     });
   });
+  if (!wholeUpTo(f.calories, 5000)) p.calories = "nutrition";
+  if (!wholeUpTo(f.protein, 300)) p.protein_g = "nutrition";
   if (f.limitTime && (!f.from || !f.until || f.from === f.until)) p.serves = "format";
   return p;
 }

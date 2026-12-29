@@ -50,7 +50,7 @@ export default function PayoutsPage() {
             <h2 style={{ margin: 0 }}>{t("rest.pay.next.title")}</h2>
             <span className="muted">{t("rest.pay.next.when", { date: day(up.next_run_on) })}</span>
           </div>
-          {up.orders === 0 && up.adjustments_paise === 0 ? (
+          {up.orders === 0 && up.adjustments_paise === 0 && up.ads_paise === 0 ? (
             <p className="muted">{t("rest.pay.next.none")}</p>
           ) : (
             <>

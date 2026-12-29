@@ -59,8 +59,13 @@ export async function forgetPush(): Promise<void> {
 /** Opens the right screen when a notification is tapped. */
 export function openFromNotification(data: Record<string, unknown> | undefined): void {
   const order = typeof data?.order_id === "string" ? data.order_id : "";
+  const party = data?.type === "party" && typeof data.id === "string" ? data.id : "";
   const thread = typeof data?.thread === "string" ? data.thread : "";
-  if (thread) router.push({ pathname: "/chat", params: { thread } });
+  if (data?.type === "membership") router.push("/membership");
+  else if (data?.type === "referral") router.push("/invite");
+  else if (data?.type === "gift_card") router.push("/gift-cards");
+  else if (party) router.push({ pathname: "/party/[id]", params: { id: party } });
+  else if (thread) router.push({ pathname: "/chat", params: { thread } });
   else if (order && data?.type === "ticket") router.push({ pathname: "/help/[id]", params: { id: order } });
   else if (order) router.push({ pathname: "/order/[id]", params: { id: order } });
 }

@@ -21,6 +21,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ledger/rider/money": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the rider can withdraw or take in advance now, and the last payouts (rider) */
+        get: operations["getRiderPay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledger/rider/withdrawals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send earnings to the rider's bank now, for a fee; repeat with the same id is safe (rider) */
+        post: operations["withdrawRiderPay"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledger/rider/advances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lend the rider a small amount, free, paid back from the next earnings (rider) */
+        post: operations["takeRiderAdvance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ledger/restaurants/{restaurantID}": {
         parameters: {
             query?: never;
@@ -310,6 +361,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ledger/admin/rider-payouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A week's rider payouts with totals (admin) */
+        get: operations["listRiderPayouts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ledger/admin/rider-pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Weekly pay, withdrawal and advance rules (admin) */
+        get: operations["getRiderPayRules"];
+        /** Change the rules; fields left out keep their values (admin) */
+        put: operations["putRiderPayRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ledger/admin/finance": {
         parameters: {
             query?: never;
@@ -341,6 +427,11 @@ export interface components {
         RiderSummary: {
             /**
              * Format: int64
+             * @description Pay taken in advance and not paid back yet
+             */
+            advance_paise: number;
+            /**
+             * Format: int64
              * @description Trip pay and tips not yet paid out
              */
             earned_paise: number;
@@ -354,6 +445,122 @@ export interface components {
              * @description Positive: we pay the rider. Negative: the rider deposits cash.
              */
             net_paise: number;
+        };
+        RiderTake: {
+            /**
+             * Format: uuid
+             * @description Made by the app for this request
+             */
+            id: string;
+            /**
+             * Format: int64
+             * @description Before the fee
+             */
+            amount_paise: number;
+        };
+        RiderPayout: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            rider_id: string;
+            /** @description In the admin list only */
+            rider_name?: string;
+            /** @enum {string} */
+            kind: "weekly" | "instant" | "advance";
+            /** Format: int64 */
+            amount_paise: number;
+            /**
+             * Format: int64
+             * @description Includes GST
+             */
+            fee_paise: number;
+            /**
+             * Format: int64
+             * @description What reaches the bank
+             */
+            pay_paise: number;
+            /** @enum {string} */
+            status: "sending" | "paid" | "failed";
+            /** @description The bank's reference (UTR) */
+            reference?: string;
+            failure?: string;
+            bank_last4: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            paid_at?: string;
+        };
+        RiderPay: components["schemas"]["RiderSummary"] & {
+            /** Format: int64 */
+            fee_paise: number;
+            /** Format: int64 */
+            min_paise: number;
+            /**
+             * Format: int64
+             * @description Most that can be withdrawn now
+             */
+            max_paise: number;
+            /** @enum {string} */
+            why_not?: "too_little" | "day_limit" | "no_bank";
+            /** @description Empty until the documents are verified */
+            bank_last4: string;
+            /** @description The next free payout, YYYY-MM-DD; empty when off */
+            next_weekly_on: string;
+            /** Format: int64 */
+            advance_min_paise: number;
+            /**
+             * Format: int64
+             * @description Most that can be taken in advance now
+             */
+            advance_max_paise: number;
+            /** @enum {string} */
+            advance_why_not?: "off" | "no_bank" | "open" | "withdraw_first" | "cash_first" | "too_new" | "too_little";
+            /** @description With too_new, the first day, YYYY-MM-DD */
+            advance_from?: string;
+            payouts: components["schemas"]["RiderPayout"][];
+        };
+        AdminRiderPayouts: {
+            payouts: components["schemas"]["RiderPayout"][];
+            /**
+             * Format: int64
+             * @description The week, whatever the filter
+             */
+            paid_paise: number;
+            /** Format: int64 */
+            fee_paise: number;
+            sending: number;
+            /**
+             * Format: int64
+             * @description Lent and not paid back yet, all riders
+             */
+            advances_paise: number;
+        };
+        RiderPayRules: {
+            weekly_on: boolean;
+            /** Format: int64 */
+            weekly_min_paise: number;
+            /** Format: int64 */
+            instant_fee_paise: number;
+            /** Format: int64 */
+            instant_min_paise: number;
+            /**
+             * Format: int64
+             * @description Most in a day
+             */
+            instant_day_paise: number;
+            instant_day_times: number;
+            advance_on: boolean;
+            /** Format: int64 */
+            advance_min_paise: number;
+            /** Format: int64 */
+            advance_max_paise: number;
+            /**
+             * Format: int64
+             * @description Share of an average week's earnings
+             */
+            advance_pct: number;
+            /** @description Days since the first earnings */
+            advance_after_days: number;
         };
         RestaurantSummary: {
             /** Format: int64 */
@@ -426,6 +633,13 @@ export interface components {
             commission_gst_paise: number;
             /**
              * Format: int64
+             * @description Sponsored listings, before GST
+             */
+            ads_paise: number;
+            /** Format: int64 */
+            ads_gst_paise: number;
+            /**
+             * Format: int64
              * @description Food paid for on failed orders, less penalties
              */
             adjustments_paise: number;
@@ -459,6 +673,13 @@ export interface components {
             commission_paise: number;
             /** Format: int64 */
             commission_gst_paise: number;
+            /**
+             * Format: int64
+             * @description Sponsored listings, before GST
+             */
+            ads_paise: number;
+            /** Format: int64 */
+            ads_gst_paise: number;
             /** Format: int64 */
             adjustments_paise: number;
             /** Format: int64 */
@@ -506,6 +727,13 @@ export interface components {
             commission_paise: number;
             /** Format: int64 */
             commission_gst_paise: number;
+            /**
+             * Format: int64
+             * @description Sponsored listings, before GST
+             */
+            ads_paise: number;
+            /** Format: int64 */
+            ads_gst_paise: number;
             /** Format: int64 */
             tds_paise: number;
             /** Format: int64 */
@@ -608,6 +836,112 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RiderSummary"];
+                };
+            };
+        };
+    };
+    getRiderPay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Money */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderPay"];
+                };
+            };
+        };
+    };
+    withdrawRiderPay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiderTake"];
+            };
+        };
+        responses: {
+            /** @description Paid, or sending while the bank has not answered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderPayout"];
+                };
+            };
+            400: components["responses"]["Error"];
+            /** @description too_much, day_limit or no_bank */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description bank_refused; the balance is unchanged */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    takeRiderAdvance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiderTake"];
+            };
+        };
+        responses: {
+            /** @description Paid, or sending while the bank has not answered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderPayout"];
+                };
+            };
+            400: components["responses"]["Error"];
+            /** @description too_much, advance_unavailable or no_bank */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description bank_refused; nothing is owed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -1034,6 +1368,79 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    listRiderPayouts: {
+        parameters: {
+            query?: {
+                /** @description Any day of the week; default this week */
+                week?: string;
+                status?: "sending" | "paid" | "failed";
+                kind?: "weekly" | "instant" | "advance";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Payouts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRiderPayouts"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    getRiderPayRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderPayRules"];
+                };
+            };
+        };
+    };
+    putRiderPayRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderPayRules"];
                 };
             };
             400: components["responses"]["Error"];

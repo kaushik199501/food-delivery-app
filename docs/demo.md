@@ -11,13 +11,14 @@ You need Docker, Go 1.26, Node 22 and pnpm 9.
 ```sh
 cp .env.example .env
 make keys        # once: dev signing and encryption keys, appended to .env
-make demo        # builds and starts every service, both web apps, seed data and demo logins
+make demo        # builds and starts every service, the three web apps, seed data and demo logins
 ```
 
 When it finishes:
 
 | What | Where |
 |---|---|
+| Customer website | http://localhost:3002 |
 | Restaurant dashboard | http://localhost:3000 |
 | Admin panel | http://localhost:3001 |
 | Backend services | http://localhost:8081 to 8087 |
@@ -34,7 +35,7 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
 | Admin panel | `admin@demo.test` | `Demo-Admin-2027` |
 | Restaurant dashboard (Thakurbari Kitchen, Park Street) | `owner@demo.test` | `Demo-Kitchen-2027` |
 | Rider app | `9830000101` (Ravi) or `9830000102` (Sumit) | code from `make otp` |
-| Customer app | any mobile number; first login asks for name and date of birth | code from `make otp` |
+| Customer app or website | any mobile number; first login asks for name and date of birth | code from `make otp` |
 
 - Staff logins ask for two-factor on first use: scan the QR code with Google Authenticator or
   any authenticator app, then type its 6-digit code. Next time only the 6-digit code is asked.
@@ -50,6 +51,105 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
    digits end in `0000` fails on purpose, so you can see that message.
 3. In the admin panel open **Sign-ups**, open it, look at the documents and **Approve**. The
    partner's screen then offers **Open my dashboard**.
+
+### Order on the website (no phone needed)
+
+1. Open http://localhost:3002, pick an area such as Park Street, and open **Thakurbari Kitchen**.
+2. Add dishes, open the cart, and log in with any mobile number (`make otp` shows the code).
+3. Save an address, apply `THAKUR20`, choose **Pay online** and press **Pay** on the test payment page,
+   or choose cash.
+4. Tap the heart on a restaurant or dish. It shows on the home page and under **Account > Favourites**,
+   where you can group favourites into collections.
+5. In the cart, try **Pickup**, **Choose a time**, or **Order for someone else** and share the tracking link.
+   A scheduled order reaches the kitchen shortly before its time.
+6. Tap **Order together**, send the link to a second login, and add dishes on both. The host locks it and
+   pays; both see who had what.
+7. In search, tap **Vegan** or **Under 500 kcal** without typing: every dish nearby that fits is listed. Menus have the same filters.
+8. Accept the order on the restaurant dashboard. The order page changes on its own.
+
+### Membership
+
+1. With a cart of ₹299 or more, tap **See membership** under the offers and join with a test payment or the wallet.
+2. Back in the cart the delivery fee is gone and 10% comes off the food. **Account, Membership** shows what you saved.
+3. Cancel before using it on an order to get the full price back. In the admin panel, **Membership** changes the plans.
+
+### Invites and gift cards
+
+1. **Account, Invite friends**: share the link. Open it in a private window, log in with another number, and accept. When that
+   customer's first delivery of ₹199 or more arrives at a different address, both wallets get ₹75.
+2. **Account, Gift cards**: buy one with a test payment and press **Send**. Open the link in the other window and add it to the wallet.
+3. In the admin panel, **Invites** changes the rewards and **Gift cards** shows what unused cards still owe.
+
+### Two orders on one trip
+
+Place two orders at Thakurbari Kitchen from addresses close to each other. Accept the first on the dashboard and take it
+in the rider app, then accept the second: the rider's home shows **Add to your trip** with the extra pay. Add it and the
+trip screen lists four stops. After pickup, the second customer's order page says one order is dropped off first. The
+rules are in admin **Settings → Dispatch**.
+
+### Rider shifts and rain pay
+
+1. In the admin panel open **Shifts and extra pay**. Switch on ₹15 for rain: the rider's home shows it, and each new offer says how much of the pay is rain pay.
+2. Under **Open a shift**, pick tomorrow, the hours, how many riders and a bonus. In the rider app open **Shifts** and book it. Booking the last place twice, or two shifts at the same hours, is refused with a reason.
+3. Thirty minutes before the start the rider gets a reminder. Online time during the shift is counted; after it ends the shift shows as attended or missed, and the bonus is in **Earnings**.
+
+### Rider levels
+
+In the admin panel, **Settings → Rider levels**, set silver to a few deliveries. Within ten minutes a rider who has them moves up and gets a notification. The rider app's home shows the level; tap it for the numbers, the targets and how it works.
+
+### Rider pay
+
+In the rider app open **Earnings → Withdraw or take an advance**. A verified rider with at least ₹100 due, after the cash they hold, can withdraw it for ₹5; the money goes through a test bank (an account ending 0000 is refused and the balance stays). For an advance without waiting four weeks, set **Settings → Rider pay → Days of earning before a first advance** to 0 in the admin panel. Finance sees every payout under **Finance → Rider payouts**.
+
+### Analytics
+
+In the admin panel open **Analytics** for orders, sales, delivery time and cancellations by day and zone, against the days before. Point at a bar for that day's figure. **Download CSV** gives the same figures as a spreadsheet, and **Customers who came back** shows how many new customers of each week or month ordered again. Orders delivered long after they were placed, as test orders often are, make the delivery time look very long.
+
+### Fraud checks
+
+On the website, order with the first-order coupon, log out, make a second account in the same browser and try the coupon again: the cart says it was already used from this phone. With a third account a case shows up within ten minutes in the admin panel under **Fraud checks**, where you can limit or block an account, unblock it, or close the case.
+
+### Connect a till
+
+1. In the restaurant dashboard, as an owner, open **Till (POS)**, name the till and press **Make a key**. Copy the key.
+2. `curl -H "Authorization: Bearer <key>" http://localhost:8083/v1/pos/menu` shows the menu; [pos-api.md](pos-api.md) has the rest.
+3. Run any small web server on this computer, enter its address (plain http is fine in development) and press **Send a test**. New orders then arrive there too.
+   With `make demo` the services run inside Docker, so use `http://host.docker.internal:<port>` (Docker Desktop) instead of `localhost`.
+
+### Business insights
+
+1. Open a restaurant's menu on the website and add a dish. Log in and order, and let the order be delivered.
+2. In the restaurant dashboard, as an owner or manager, open **Insights**. Within 15 seconds it shows the visit and the cart, and the order after it's placed.
+3. The hour-by-hour week, new and returning customers and dishes fill up with delivered orders. The comparison needs 10 delivered orders here and at 5 other restaurants nearby.
+
+### Sponsored listings
+
+1. In the restaurant dashboard, as an owner, open **Ads** and press **Make an ad**. Set the most for a tap and a budget a day, then **Send for review**.
+2. In the admin panel open **Ads** and press **Approve**. It shows within 30 seconds.
+3. Open the website or app at an address where that restaurant is open but isn't first in the list. It appears at the top of **All restaurants**, marked **Ad**.
+4. Tap it. Within 15 seconds **Ads** in the dashboard shows the view and the paid tap. Tapping again the same day is free.
+5. After midnight in India the day's total, with GST, appears in **Payouts** as **Ads, with GST**.
+
+### A restaurant's own offer
+
+1. In the restaurant dashboard open **Offers**, press **New offer** and pick what you want: new customers, bigger orders or more orders.
+2. Change the numbers if you like and press **Start offer**. It appears in the customer's cart and, within a minute, on the restaurant's card.
+3. After a delivered order that used it, the card shows orders, food sold, what you gave and new customers. **Pause** stops it at once.
+4. In the admin panel, **Coupons** lists it, can stop it, and sets the limits for every restaurant.
+
+### Restaurant team
+
+1. In the restaurant dashboard open **Team**, type an email, pick **Kitchen** and press **Make invite link**.
+2. Open the link in a private window, fill in the form and log in: only **Orders** and **Menu** show.
+3. Back in **Team**, change that person to **Manager**. Their next page load (within 15 minutes) shows hours, reviews and sales too.
+4. **Add another outlet** starts a second application. Once it's approved the top bar switches between outlets and **Sales** can show them all.
+
+### Party orders
+
+1. In the restaurant dashboard open **Party orders**, tick **Take party orders** and save.
+2. As a customer open that restaurant's menu, tap **Plan a party order**, pick a day and dishes and ask for a price.
+3. In the dashboard press **Send a price** (add a line for delivery if you like). The customer pays the deposit, then the rest.
+4. It joins the kitchen's orders three hours before the time. In the admin panel, **Party orders** lists them and holds the rules.
 
 ## 3. Put the apps on Android phones
 
@@ -208,7 +308,7 @@ the rider app on another. Admin on a second browser tab.
 
 ## When something goes wrong
 
-- `make demo` says a port is in use: something else is on 3000, 3001, 5432, 6379, 9092 or 8081-8087.
+- `make demo` says a port is in use: something else is on 3000 to 3002, 5432, 6379, 9092 or 8081-8087.
   Stop it (or `make demo-down` an earlier run) and try again.
 - No offer reaches the rider: the rider must be **online** and within the delivery radius of the
   restaurant. Check the rider's location.

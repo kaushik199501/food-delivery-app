@@ -101,10 +101,14 @@ type Bill struct {
 	TipPaise          int64  `json:"tip_paise"`
 	DiscountPaise     int64  `json:"discount_paise"`
 	// The part of the discount the restaurant pays for.
-	RestaurantDiscountPaise int64  `json:"restaurant_discount_paise"`
-	CouponCode              string `json:"coupon_code,omitempty"`
-	TotalPaise              int64  `json:"total_paise"`
-	DistanceM               int    `json:"distance_m"`
+	RestaurantDiscountPaise int64 `json:"restaurant_discount_paise"`
+	// The part of the discount the customer's membership gave (#40).
+	MemberSavingPaise int64 `json:"member_saving_paise"`
+	// The part of the discount that is off the delivery fee; the rest is off the food.
+	DeliveryDiscountPaise int64  `json:"delivery_discount_paise"`
+	CouponCode            string `json:"coupon_code,omitempty"`
+	TotalPaise            int64  `json:"total_paise"`
+	DistanceM             int    `json:"distance_m"`
 }
 
 // ErrTooFar is returned when the address is outside the delivery radius.
@@ -125,8 +129,32 @@ type Discount struct {
 	Restaurant bool   // the restaurant pays for it
 }
 
-// Compute prices a cart. All arithmetic is in integer paise.
-func (p Pricing) Compute(lines []Line, distanceM int, tipPaise int64, d *Discount) (Bill, error) {
+// Benefits are what a membership gives on each order (#40).
+type Benefits struct {
+	FreeDelivery         bool  `json:"free_delivery"`
+	FreeDeliveryMinPaise int64 `json:"free_delivery_min_paise"` // food total it starts from
+	DiscountBps          int64 `json:"discount_bps"`            // off the food; 0 = none
+	DiscountMaxPaise     int64 `json:"discount_max_paise"`      // 0 = no cap
+	DiscountMinPaise     int64 `json:"discount_min_paise"`      // food total it starts from
+}
+
+// foodOff is the member discount on this much food.
+func (m Benefits) foodOff(items int64) int64 {
+	if items < m.DiscountMinPaise {
+		return 0
+	}
+	off := pct(items, m.DiscountBps)
+	if m.DiscountMaxPaise > 0 {
+		off = min(off, m.DiscountMaxPaise)
+	}
+	return min(off, items)
+}
+
+// Compute prices a cart. All arithmetic is in integer paise. m is the
+// customer's membership (nil for none). A coupon and the member discount
+// never add up on the food: the customer gets the bigger one, and when the
+// coupon wouldn't save anything on top it is left out (CouponCode is empty).
+func (p Pricing) Compute(lines []Line, distanceM int, tipPaise int64, d *Discount, m *Benefits) (Bill, error) {
 	if distanceM > p.MaxDistanceM {
 		return Bill{}, ErrTooFar
 	}
@@ -155,25 +183,37 @@ func (p Pricing) Compute(lines []Line, distanceM int, tipPaise int64, d *Discoun
 	}
 
 	var foodOff, deliveryOff int64
-	if d != nil {
-		switch d.Kind {
-		case "percent":
-			foodOff = pct(items, d.Value)
-		case "flat":
-			foodOff = d.Value
-		case "free_delivery":
+	if m != nil {
+		foodOff = m.foodOff(items)
+		if m.FreeDelivery && items >= m.FreeDeliveryMinPaise {
 			deliveryOff = delivery
 		}
-		if d.MaxPaise > 0 {
-			foodOff = min(foodOff, d.MaxPaise)
+		b.MemberSavingPaise = foodOff + deliveryOff
+	}
+	if d != nil {
+		var off int64
+		switch d.Kind {
+		case "percent":
+			off = pct(items, d.Value)
+		case "flat":
+			off = d.Value
 		}
-		foodOff = min(foodOff, items)
-		b.DiscountPaise = foodOff + deliveryOff
-		b.CouponCode = d.Code
-		if d.Restaurant {
-			b.RestaurantDiscountPaise = foodOff
+		if d.MaxPaise > 0 {
+			off = min(off, d.MaxPaise)
+		}
+		off = min(off, items)
+		switch {
+		case d.Kind == "free_delivery" && deliveryOff == 0:
+			deliveryOff, b.CouponCode = delivery, d.Code
+		case d.Kind != "free_delivery" && (off > foodOff || m == nil):
+			b.MemberSavingPaise -= foodOff
+			foodOff, b.CouponCode = off, d.Code
+			if d.Restaurant {
+				b.RestaurantDiscountPaise = off
+			}
 		}
 	}
+	b.DiscountPaise, b.DeliveryDiscountPaise = foodOff+deliveryOff, deliveryOff
 	// GST is on what is actually charged, so it follows the discount.
 	b.FoodTaxPaise = pct(items-foodOff, p.FoodGSTBasisPoints)
 	b.TaxPaise = b.FoodTaxPaise + pct(delivery-deliveryOff+p.PlatformFeePaise+b.SmallCartFeePaise+b.SurgeFeePaise, p.FeesGSTBasisPoints)

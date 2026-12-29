@@ -6,7 +6,7 @@ import { useState, type FormEvent } from "react";
 
 import { Empty, ErrorNote, Pill, rupees, when } from "@/components/ui";
 import { UserList } from "@/components/UserList";
-import { ago, depositPaise, incentiveBody, KYC_LABEL, KYC_TONE, kolkataToday, VEHICLE_LABEL } from "@/lib/riders";
+import { ago, depositPaise, incentiveBody, KYC_LABEL, KYC_TONE, LEVEL_LABEL, kolkataToday, VEHICLE_LABEL } from "@/lib/riders";
 import { useSession } from "@/lib/session";
 
 type Tab = "riders" | "sos" | "bonuses" | "logins";
@@ -116,6 +116,7 @@ function RidersTab() {
               <th>Rider</th>
               <th>Vehicle</th>
               <th>Documents</th>
+              <th>Level</th>
               <th>Zone</th>
               <th>Now</th>
               <th className="num">Cash held</th>
@@ -143,6 +144,7 @@ function RidersTab() {
                       </div>
                     ))}
                 </td>
+                <td>{LEVEL_LABEL[r.level]}</td>
                 <td>{zoneName(r.zone_id)}</td>
                 <td>{r.busy ? <Pill value="picked_up" label="on a trip" /> : r.online ? <Pill value="active" label="online" /> : <span className="muted">offline</span>}</td>
                 <td className="num">{rupees(r.cash_paise)}</td>

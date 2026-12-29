@@ -26,7 +26,7 @@ async function must<T>(p: Promise<Res<T>>): Promise<T> {
  *   orders       list/show            orders service
  *   restaurants  list/show            catalog (show = public page with menu)
  *   users        list, update status  identity (riders = users filtered by role)
- *   settings     show/update          "pricing", "safeguards", "support", "ratings" and "restaurant_ops" (orders), "dispatch" and "rider_rules" (dispatch)
+ *   settings     show/update          "pricing", "safeguards", "support", "ratings", "risk" and "restaurant_ops" (orders), "dispatch", "rider_rules" and "rider_levels" (dispatch), "rider_pay" (ledger)
  */
 export function makeDataProvider(api: Api): DataProvider {
   return {
@@ -125,6 +125,13 @@ export function makeDataProvider(api: Api): DataProvider {
                 )),
               } as never,
             };
+          if (sid === "risk")
+            return {
+              data: {
+                id: sid,
+                ...(await must(api.orders.GET("/v1/admin/settings/risk", { cache: "no-store" }))),
+              } as never,
+            };
           if (sid === "restaurant_ops")
             return {
               data: {
@@ -164,6 +171,28 @@ export function makeDataProvider(api: Api): DataProvider {
                 id: sid,
                 ...(await must(
                   api.dispatch.GET("/v1/dispatch/admin/rider-rules", {
+                    cache: "no-store",
+                  }),
+                )),
+              } as never,
+            };
+          if (sid === "rider_pay")
+            return {
+              data: {
+                id: sid,
+                ...(await must(
+                  api.ledger.GET("/v1/ledger/admin/rider-pay", {
+                    cache: "no-store",
+                  }),
+                )),
+              } as never,
+            };
+          if (sid === "rider_levels")
+            return {
+              data: {
+                id: sid,
+                ...(await must(
+                  api.dispatch.GET("/v1/dispatch/admin/rider-levels", {
                     cache: "no-store",
                   }),
                 )),
@@ -237,6 +266,13 @@ export function makeDataProvider(api: Api): DataProvider {
                 )),
               } as never,
             };
+          if (sid === "risk")
+            return {
+              data: {
+                id: sid,
+                ...(await must(api.orders.PUT("/v1/admin/settings/risk", { body: body as never }))),
+              } as never,
+            };
           if (sid === "restaurant_ops")
             return {
               data: {
@@ -276,6 +312,28 @@ export function makeDataProvider(api: Api): DataProvider {
                 id: sid,
                 ...(await must(
                   api.dispatch.PUT("/v1/dispatch/admin/rider-rules", {
+                    body: body as never,
+                  }),
+                )),
+              } as never,
+            };
+          if (sid === "rider_pay")
+            return {
+              data: {
+                id: sid,
+                ...(await must(
+                  api.ledger.PUT("/v1/ledger/admin/rider-pay", {
+                    body: body as never,
+                  }),
+                )),
+              } as never,
+            };
+          if (sid === "rider_levels")
+            return {
+              data: {
+                id: sid,
+                ...(await must(
+                  api.dispatch.PUT("/v1/dispatch/admin/rider-levels", {
                     body: body as never,
                   }),
                 )),

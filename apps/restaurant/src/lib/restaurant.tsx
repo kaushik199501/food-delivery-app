@@ -2,10 +2,18 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 
-export interface CurrentRestaurant {
+export interface Outlet {
   id: string;
+  /** Empty until its page has loaded. */
   name: string;
   isOwner: boolean;
+  /** Owner or manager. */
+  isManager: boolean;
+}
+
+export interface CurrentRestaurant extends Outlet {
+  /** Every outlet this login works at, the current one included. */
+  outlets: Outlet[];
 }
 
 const Ctx = createContext<CurrentRestaurant | null>(null);

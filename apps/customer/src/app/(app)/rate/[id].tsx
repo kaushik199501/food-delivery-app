@@ -7,11 +7,12 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View }
 
 import { StarPicker } from "@/components/Stars";
 import { Button, Screen, T } from "@/components/ui";
-import { errorKey } from "@/lib/errors";
-import { isOn, useFlags } from "@/lib/flags";
+import { errorKey } from "@fd/customer-core/errors";
+import { isOn } from "@fd/customer-core/flags";
+import { useFlags } from "@/lib/flags";
 import { useI18n } from "@/lib/i18n";
 import { tipOnline } from "@/lib/payments";
-import { keepFitting, tagKey, tagsFor, tipPaise, toggle } from "@/lib/rating";
+import { keepFitting, tagKey, tagsFor, tipPaise, toggle } from "@fd/customer-core/rating";
 import { api } from "@/lib/session";
 import { colors, fontFamily, fontSize, radius, space, touch } from "@/lib/theme";
 

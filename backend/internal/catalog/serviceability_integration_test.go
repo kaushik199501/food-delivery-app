@@ -75,7 +75,7 @@ func TestZonesAndHours(t *testing.T) {
 		t.Fatalf("outside: %+v", res)
 	}
 	// Price check sees the zone and the other zone's restaurant.
-	pc, _ := svc.PriceLines(ctx, saltLake, []Choice{{ItemID: uuid.New()}}, &customer)
+	pc, _ := svc.PriceLines(ctx, saltLake, []Choice{{ItemID: uuid.New()}}, &customer, PriceWhen{})
 	if pc.Serviceability == nil || pc.Serviceability.SameZone {
 		t.Fatalf("salt lake should be out of the customer's zone: %+v", pc.Serviceability)
 	}
@@ -106,7 +106,7 @@ func TestZonesAndHours(t *testing.T) {
 	if got := etaOf(res, parkStreet); got != before+25 || res.Zone.DelayReason != "rain" {
 		t.Fatalf("delayed eta %d (was %d), zone %+v", got, before, res.Zone)
 	}
-	pc, _ = svc.PriceLines(ctx, parkStreet, []Choice{{ItemID: uuid.New()}}, &customer)
+	pc, _ = svc.PriceLines(ctx, parkStreet, []Choice{{ItemID: uuid.New()}}, &customer, PriceWhen{})
 	if pc.Restaurant.BusyMinutes != 15 || pc.Serviceability.Zone.DelayMinutes != 10 {
 		t.Fatalf("price check: busy %d, zone %+v", pc.Restaurant.BusyMinutes, pc.Serviceability.Zone)
 	}
@@ -134,7 +134,7 @@ func TestZonesAndHours(t *testing.T) {
 	if err := svc.SetIncident(ctx, zid, Incident{DelayMinutes: 15, DelayReason: "rain", ExtraFeePaise: 2000}); err != nil {
 		t.Fatal(err)
 	}
-	pc, _ = svc.PriceLines(ctx, parkStreet, []Choice{{ItemID: uuid.New()}}, &customer)
+	pc, _ = svc.PriceLines(ctx, parkStreet, []Choice{{ItemID: uuid.New()}}, &customer, PriceWhen{})
 	if pc.Serviceability.Zone.DelayMinutes != 15 || pc.Serviceability.Zone.ExtraFeePaise != 2000 || pc.Serviceability.Zone.Status != ZoneOK {
 		t.Fatalf("incident: %+v", pc.Serviceability.Zone)
 	}

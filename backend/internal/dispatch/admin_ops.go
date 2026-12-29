@@ -38,6 +38,7 @@ type LiveJob struct {
 	PickupLng    float64    `json:"pickup_lng"`
 	DropLat      float64    `json:"drop_lat"`
 	DropLng      float64    `json:"drop_lng"`
+	Shared       bool       `json:"shared"` // on one trip with another order
 	Round        int        `json:"round"`
 	CreatedAt    time.Time  `json:"created_at"`
 }
@@ -117,7 +118,7 @@ func (s *Service) LiveMap(ctx context.Context) (*Live, error) {
 	out := &Live{Riders: riders, Jobs: make([]LiveJob, 0, len(jobs)), At: s.now()}
 	for _, j := range jobs {
 		lj := LiveJob{OrderID: j.OrderID, Code: j.OrderCode, Status: j.Status, PickedUp: j.PickedUpAt != nil, RestaurantID: j.RestaurantID,
-			PickupLat: j.PickupLat, PickupLng: j.PickupLng, DropLat: j.DropLat, DropLng: j.DropLng, Round: int(j.Round), CreatedAt: j.CreatedAt}
+			PickupLat: j.PickupLat, PickupLng: j.PickupLng, DropLat: j.DropLat, DropLng: j.DropLng, Shared: j.TripID.Valid, Round: int(j.Round), CreatedAt: j.CreatedAt}
 		if j.RiderID.Valid {
 			id := j.RiderID.UUID
 			lj.RiderID = &id
@@ -156,6 +157,9 @@ func (s *Service) Reassign(ctx context.Context, orderID uuid.UUID, reason string
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
+		if err := splitTrip(ctx, q, job); err != nil {
+			return err
+		}
 		if err := q.ReleaseJob(ctx, dispatchdb.ReleaseJobParams{OrderID: orderID, RiderID: nullID(rider)}); err != nil {
 			return err
 		}
@@ -164,7 +168,7 @@ func (s *Service) Reassign(ctx context.Context, orderID uuid.UUID, reason string
 	if err != nil {
 		return err
 	}
-	if err := s.fleet.ClearBusy(ctx, rider, orderID); err != nil {
+	if err := s.nextOrder(ctx, rider, orderID); err != nil {
 		return err
 	}
 	s.notify(ctx, rider, orderID, "closed")

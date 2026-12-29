@@ -37,6 +37,7 @@ PostGIS 16, Redis 7, Kafka 3.9 (single-node KRaft).
 |-----|-------|--------|
 | `customer` | Expo SDK 58, expo-router, React Query, zustand, socket.io-client | login, ordering and live tracking done (#12) |
 | `rider` | Expo SDK 58, expo-location + expo-task-manager, socket.io-client | done (#11) |
+| `web` | Next.js 16 (public pages rendered on the server), React Query, zustand, socket.io-client, leaflet | customer website (#33) |
 | `restaurant` | Next.js 16 (client pages), React Query, socket.io-client | done (#9) |
 | `admin` | Next.js 16 + Refine (headless) | done (#13) |
 
@@ -44,12 +45,232 @@ Apps import `@fd/api-client` (typed from `backend/api/*.yaml`) and `@fd/i18n`. S
 data goes through React Query (cache + optimistic updates); small client state
 (session, cart) in zustand. Tokens are kept in SecureStore on mobile.
 
-Web apps (restaurant dashboard, admin) log in through `@fd/web-auth`: a tiny route
+Web apps (customer website, restaurant dashboard, admin) log in through `@fd/web-auth`: a tiny route
 in the Next.js server (`/api/session/*`) talks to identity, keeps the refresh token in
 an httpOnly, SameSite=Strict cookie scoped to `/api/session`, and hands the page only
 the 15-minute access token (kept in memory). The page calls the Go APIs directly with
 that bearer token, so the services allow the web origins listed in `CORS_ORIGINS`
 (exact matches, no credentials). Fonts are self-hosted with `@fontsource`.
+
+### Customer website (#33)
+
+- `apps/web` has the whole customer journey in a browser: home, search, restaurant page, cart and
+  checkout, live tracking, chat, help, ratings, tips, wallet, addresses and privacy. Rules shared
+  with the mobile app (cart lines, order steps, help choices) live in `@fd/customer-core`.
+- Home, search, restaurant and review pages are rendered on the server, so they load fast and search
+  engines can read them (`sitemap.xml`, `robots.txt`, share cards and schema.org data). Personal
+  pages are rendered in the browser and marked `noindex`.
+- The delivery spot and language are plain cookies (`fd_spot`, `fd_locale`) so the server can render
+  the right page first time. The cart is in localStorage and works before login.
+- Two open tabs share one rotating refresh token. `@fd/web-auth` refreshes under a Web Lock, so the
+  tabs take turns and neither is logged out.
+- Online payment leaves the site and comes back. Orders only returns to origins listed in
+  `PAYMENTS_RETURN_ORIGINS`, so a forged return address can't send a customer elsewhere.
+- `GET /v1/offers` is public: the restaurant page shows offers before login.
+
+### Analytics (#54)
+
+`orders/analytics.go`; admin page **Analytics** (operations, finance, marketing, restaurants).
+
+- `GET /v1/admin/analytics?from&to` answers one row per Kolkata day and zone (at most 366 days) with sums, never averages, plus
+  the reasons orders were lost. The page (`lib/analytics.ts`) adds up those rows for the charts, the tables and the CSV, so they
+  always agree. The comparison is a second request for the same number of days before.
+- Days go by `placed_at`, when the order reached the restaurant. Checkouts nobody paid for are left out. Sales are the food in
+  delivered orders after the restaurant's own discount, as on the restaurant's own Sales page. Delivery time covers rider
+  deliveries only; late means later than the time first promised.
+- `GET /v1/admin/analytics/cohorts?by=week|month&zone_id` groups customers by their first delivered order and counts how many of
+  them ordered in each period after it. It reads the index `orders_customer_delivered` and is kept for 10 minutes.
+- Orders carry a zone since #50; older ones show as "Zone not recorded". The CSVs are made in the browser, with text that a
+  spreadsheet would run as a formula made harmless.
+
+### Fraud checks (#53)
+
+`orders/risk.go`, `dispatch/risk.go` and `platform/people`; admin page **Fraud checks**. Rules point, people decide.
+
+- **The phone.** The customer app and the website send `X-Device-ID` to orders: on Android a hash of the id Android gives this
+  app alone, elsewhere a random id kept on the device. No hardware number or fingerprint. Placing an order keeps it in
+  `orders.devices`; it is in "Download my data" and goes with a deleted account. The privacy policy must mention it.
+- **By itself** only a perk is refused: coupons for new customers and per-customer limits count every account that ordered from
+  the same phone (`used_on_phone`), and an invite between two accounts on one phone pays nothing (staff can still pay it).
+- **Cases.** `RunRisk` looks at the last 30 days every 10 minutes: 3 accounts on one phone, 3 accounts at one door with
+  new-customer coupons, or 3 refunded complaints that are 40% of a customer's orders. Each finding is one row in
+  `orders.risk_cases`; a closed case opens again only if it grew. While a refunds case is open, that customer's complaints
+  wait for a person.
+- **Decisions.** *Limited* (`orders.risk_accounts`): can order, but no coupons, invite rewards or automatic refunds. *Blocked*:
+  identity stops sign-in and refresh (`PUT /internal/v1/users/{id}/blocked`), and orders refuses new orders at once. Both need
+  a reason and are in the audit log. Thresholds are the admin setting `risk`. Riders: see Dispatch.
+
+### Referrals (#41)
+
+- `orders.referral_codes` holds one code a customer (made when the invite page is first opened, shared as `<website>/r/<code>`), and
+  `orders.referrals` one row per friend who used a code, with the rewards copied from the rules. Code: `orders/referrals.go`.
+- Only new customers can use a code: no order yet, one code ever, not their own, and not one from somebody they invited.
+- The reward is decided in the transaction that delivers an order: a home delivery with enough food within the days allowed. Pick-up
+  orders don't count. If the referrer has ordered to the same door (within about 50 m and the same address text), the invite is refused; marketing can
+  look at it and pay it at `/referrals` in the admin panel. Checks by device and phone come with #53.
+- Past the monthly limit the friend is still paid and the referrer isn't. Rules are the settings row `referral`, edited at `/referrals`.
+
+### Tills / POS integration (#48)
+
+- The partner API is `/v1/pos/*` in orders; the guide for billing companies is [`docs/pos-api.md`](pos-api.md). Code: `orders/pos*.go`, `catalog/pos_menu.go`.
+- A key (`orders.pos_keys`, only its SHA-256 is kept) works for one outlet and acts as one more member of its kitchen, so every order rule is the
+  dashboard's own. The order's history names the key. 120 requests a minute per key, counted in each instance.
+- Every order change passes through `outbox()`, which also writes `orders.pos_deliveries` in the same transaction when the outlet has a webhook.
+  `RunPosWebhooks` sends them with nine retries over about 22 hours. A till hears of an order only from `order.placed` on, and never who the customer is.
+- Messages are signed the Standard Webhooks way. The secret is worked out from `GIFT_CARD_SECRET`, the outlet and a version number, so changing that
+  setting changes every till's secret too.
+- Owners choose the address, so the sender refuses any that isn't on the public internet, checked on the address actually dialled, and follows no redirects.
+  In development (`APP_ENV` other than `production`) localhost and plain http are allowed.
+- Menu, stock and store status are passed to catalog's internal `/internal/v1/pos/{id}/*`. `menu_items.pos_code` links a dish to the till; the first sync links by name.
+
+### Business insights (#47)
+
+- **Menu visits.** The website and app send `POST /v1/restaurants/{id}/visits` with `menu` when a menu opens and `cart` once it has a dish in the
+  cart. A person counts once a day per step: a keyed hash of the account (or address and browser for guests) sits in Redis for 25 hours, and
+  `catalog.menu_visits` holds only daily totals, saved every 15 seconds. Guests behind one address with the same browser count as one. Code: `catalog/visits.go`.
+- **Everything else** is `GET /v1/restaurants/{id}/insights` in orders (`orders/insights.go`): people ordering by day, orders by weekday and hour,
+  dishes sold, new and returning customers. The dashboard joins the two halves, using only days that have visits, so older orders can't inflate the funnel.
+- **Comparison.** Catalog lists restaurants within 10 km and says which are alike (a shared cuisine, price for two between half and double). Orders takes the
+  closest group with at least 5 that delivered 10 or more orders: alike within 5 km, alike within 10 km, anyone within 5 km, anyone within 10 km. Owners get rounded
+  medians, never names, and their own other outlets are left out of the group. Kept in memory for an hour.
+
+### Sponsored listings (#46)
+
+- An owner asks for an ad (`catalog.ad_campaigns`, one open per outlet): the most for a tap, a budget a day, home and/or search. Our team
+  approves it at `/ads` in the admin panel; later changes of amounts need no review. Code: `catalog/ads.go`, `ledger/ads.go`.
+- `/v1/home` and `/v1/search` answer with `ads`. Only restaurants the customer could order from now compete, in search only among what was
+  found, and never the one already first. Winners have the best bid × rating and pay just enough to stay ahead of the next, never more than their bid.
+  Apps must show ads with the "Ad" label; the restaurant's ordinary place in the list stays.
+- Each ad carries a signed token (campaign, price, place, good for an hour). A tap sends it to `POST /v1/ads/click`. A visitor is charged for once
+  in 24 hours per ad, an address for at most 20 taps, and the budget is checked in the same update that adds the spend, so a day never goes over.
+  Visitors and addresses are stored only as keyed hashes; taps are deleted after 90 days, and a deleted account is untied from them.
+- `catalog.ad_days` holds a day's results. An order counts when a signed-in customer had tapped the ad within the 24 hours before it was delivered
+  (from Kafka `order.status_changed`), so guests' orders are missing from it. Views are counted in memory and saved every 15 seconds.
+- Ten minutes after midnight in India the ledger pulls finished days (`/internal/v1/ads/unbilled`), books `ad_spend` (owed to restaurant → sponsored
+  listings + 18% GST) and an `ads` line for the next payout, then tells catalog. The entry id is made from campaign and day, so a repeat books nothing.
+  The weekly invoice lists ads under SAC 998365. Rules are the catalog settings row `ads`.
+
+### Offers restaurants make themselves (#45)
+
+- An owner's offer is an ordinary row in `orders.coupons` with `self_serve = true`, so the cart checks, the use limits and the ledger
+  split (off the restaurant's share, commission on what is left) are the same as for coupons our team makes. Code: `orders/own_offers.go`.
+- The platform's limits (highest percent, most off one order, offers at once, longest run) are the settings row `restaurant_offers`,
+  edited on `/coupons` in the admin panel. A lower limit doesn't touch running offers, but a paused one must fit it to resume.
+- What an offer gives can't change after it is made, so its results describe one offer. Owners can pause it, resume it or move its last day.
+- `new_here_only` is for people with no live order at that restaurant; it is checked again in the order's transaction.
+- When our team switches an offer off it is marked `stopped`, and the owner can't switch it back on.
+- Results count delivered orders. A new customer is somebody whose first delivered order at the outlet used the offer.
+
+### Restaurant teams and outlets (#44)
+
+- Three restaurant logins, each scoped to one outlet in `identity.user_roles`. `restaurant_staff` is the **kitchen**: orders, sold-out
+  dishes, pausing and busy mode. `restaurant_manager` adds the menu, hours, pickup, reviews, complaints, party prices and sales.
+  `restaurant_owner` adds payouts, party settings and the team. Code asks `claims.WorksAt(id)`, `claims.Manages(id)` or
+  `HasScoped(RoleRestaurantOwner, id)` (`platform/auth/auth.go`); the dashboard mirrors it in `PAGE_ACCESS` (`lib/board.ts`): change both together.
+- An owner invites an email address to one or more outlets (`identity.team_invites`, `identity/team.go`). We send nothing: the owner shares the
+  link. Its token sits after `#` so it stays out of logs, only its SHA-256 is stored, and it works once within 7 days. A new person sets up
+  a login (18+); somebody with a login gives its password. Either way they still log in with the authenticator app. An invite stops
+  working for outlets its sender no longer owns.
+- Owners can't add or change other owners; support does. Somebody removed keeps access until their token runs out, at most 15 minutes.
+- One person can have several applications but only one open at a time (partial unique index). `POST /v1/partner/application/another` starts
+  the next, copying legal and bank details (the account number is sealed again, because it is tied to its application) but no documents.
+- `GET /v1/sales` adds up every outlet the caller owns or manages with one grouped query.
+
+### Party orders (#43)
+
+- A customer asks one restaurant for a price for 10 or more people on a later day; the restaurant answers with its own lines and
+  prices; a deposit books it; the rest is due before the day. Tables `orders.parties` and `orders.party_settings` (each restaurant switches
+  it on and sets notice, parties a day, smallest order and whether it brings the food). Code: `orders/party.go`.
+- Status: `requested` → `quoted` → `confirmed` (deposit paid) → `paid` → `started`. It ends early as `declined`, `cancelled` or `expired`.
+  Every change locks the row and checks the status, so a price can't change under a payment.
+- Our riders never carry one: the customer collects (`pickup`), or the restaurant brings it (fulfilment `restaurant`, only used here).
+- Three hours before the event a worker (`RunParties`) turns it into an ordinary order, already accepted and paid, so the kitchen board,
+  handover code, ratings, complaints and payouts work as for any order. The customer can't cancel that order.
+- Cancelling: free until 48 hours before; later, or when the rest isn't paid 24 hours before, the deposit goes to the restaurant. If the
+  restaurant or support calls it off, everything comes back. The rules are the settings row `party`, edited at `/parties` in the admin panel;
+  a price keeps the times it was sent with.
+- Until the order starts, the money is a liability in the ledger account `party_deposits`.
+
+### Gift cards (#42)
+
+- `orders.gift_cards`: ₹100 to ₹10,000, bought online only (so wallet credit can't be turned into cards), at most ₹20,000 a buyer
+  in 24 hours. Code: `orders/giftcards.go`. A card is redeemed once, in full, into the wallet, where the money doesn't expire and can't be cashed out.
+- The 16-character code is `HMAC(GIFT_CARD_SECRET, card id)`. Only its SHA-256 is stored, so a copy of the database gives nobody a usable
+  card. Production needs its own secret. Changing it stops buyers seeing old codes; codes already sent keep working.
+- The link is `<website>/gift#<code>`: browsers don't send what follows the `#`, and looking a card up is a POST, so codes stay out of logs.
+- Unused cards expire after 12 months (buyer reminded 30 days before). The buyer can take one back within 7 days, to where it was paid from.
+- Before launch a lawyer should confirm the limits and validity against RBI's rules on prepaid instruments; they are constants at the top of the file.
+
+### Membership (#40)
+
+- `orders.member_plans` (managed by marketing at `/membership` in the admin panel) and `orders.memberships`, one row per period
+  bought. A purchase copies the plan's terms, so editing a plan never changes what somebody paid for. Code: `orders/membership.go`.
+- A period never renews by itself. A renewal bought early starts when the current one ends (one ahead at most), and a reminder goes
+  out three days before the last day. Automatic renewal needs UPI Autopay or card mandates from the real payment gateway.
+- `Pricing.Compute` takes the member's `Benefits`: free delivery and a percentage off the food, each from its own food total. Surge
+  is still charged. A coupon and the member discount never add up on the food; the bigger one counts, and a coupon that saves
+  nothing on top answers `member_better`. The bill has `member_saving_paise` and `delivery_discount_paise`, both inside `discount_paise`.
+- Quotes carry `member` (with the food still needed for free delivery) or `member_offer` (what joining would save on this cart).
+  In a group order the host's membership counts.
+- Paid online (`payments.payments.purpose = membership`, the membership id in `order_id`) or from the wallet. Paying twice sends the
+  second payment back. An unused period can be cancelled within the plan's refund days for a full refund.
+- Buying and cancelling take a lock per customer; an order using the benefits holds the membership row, so it can't be refunded at the same moment.
+- `customer.purchase` (paid, refunded, ending) goes to the ledger and notify.
+
+### Healthy and diet filters (#39)
+
+- `catalog.menu_items` has optional `calories` and `protein_g` (one serving) and `diet_tags` (vegan, jain, no_onion_garlic,
+  high_protein, low_oil). Rules are in `catalog/diet.go`: a vegan or Jain mark that the food type or allergens contradict is
+  refused, Jain adds no_onion_garlic, and high_protein is only ever set from the grams (20 or more).
+- `diet=jain,light` on `/v1/search` and `/v1/restaurants` (`veg` and `light`, 500 kcal or less, are filters but not tags). A dish must
+  fit all of them. Search with a diet and no words lists what fits nearby, at most 5 dishes a restaurant.
+- Inside a menu the filter runs on the device (`@fd/customer-core/diet`) and offers only filters that would change the list.
+- A dish without stated calories is never "light": not stated is not the same as low.
+
+### Scheduled, pickup and gift orders (#35 to #37)
+
+- **Scheduled.** An order for later has the status `scheduled` before `placed`. Slots are half an hour,
+  today and the next two days, computed by catalog from the opening hours
+  (`GET /v1/restaurants/{id}/slots`). `release_at` = slot − ETA − 10 minutes; the orders worker
+  `RunScheduled` (every 20 s, partial index on `release_at`) moves it to `placed`, and only then does
+  the kitchen see it. Until then the customer can change the slot (`POST /v1/orders/{id}/schedule`) or
+  cancel for free; the price stays as agreed. A restaurant closed by its hours can still take an order
+  for later. Busy mode, zone delays and surge don't apply to slots over two hours away.
+- **Pickup.** `fulfilment: pickup` has no delivery, small-cart or surge fee, no tip and no dispatch job, and is
+  paid in advance. The customer shows their code at the counter; the restaurant's handover with that code
+  completes the order. Restaurants switch it on or off (`PUT /v1/restaurants/{id}/pickup`).
+- **For someone else.** `receiver` holds a name, phone, message and `hide_bill` (needs paying in advance).
+  The customer shares `track_url` (`CUSTOMER_WEB_URL` + `/t/<token>`); the public `GET /v1/track/{token}`
+  shows progress and the delivery code, never the address, no prices when the bill is hidden, and stops 24 hours
+  after the order ends. Only the rider on the order sees the receiver's phone, until delivery. The
+  restaurant sees only that the bill stays out of the bag. Account deletion removes the receiver's details.
+- Shared screen rules (steps, wording, slots, gift checks) are in `@fd/customer-core/orderKinds`.
+
+### Group orders (#38)
+
+- One shared cart, reached by a link `/g/<code>` (10 random characters, so it can't be guessed). Tables
+  `orders.groups` and `orders.group_members`; each person's dishes are one `lines` value on their own row, so
+  two people never overwrite each other. A person logs in, joins with a name, and can change only their own dishes.
+- `open` → the host locks it (`locked`, nobody can change dishes) → the host pays through the normal checkout with
+  `group_code` (`ordered`), or cancels (`cancelled`). The dishes and prices come from the server's copy of the
+  group, never from the host's phone. A group lives 6 hours, holds 20 people and 100 lines, a host has one at a
+  time, and `RunGroupCleanup` deletes it after 30 days.
+- `split` in the quote and order is each person's part: their dishes, plus fees, taxes and discounts shared in
+  proportion, rounded so that the parts add up to the bill exactly. It is information only: the host pays all of it.
+- `order_items.for_name` prints the person's name on the kitchen's order. Deleting an account blanks it.
+- Every change writes `group.changed` (with the people to tell) to the outbox; the gateway sends `group:changed`
+  and the apps refetch. While you are in a group the phone's cart *is* your part of it: `groupSync` in
+  `@fd/customer-core/group` saves local changes after a short pause and applies server changes.
+
+### Favourites and collections (#34)
+
+- Catalog owns them (`catalog.favourites`, `favourite_lists`, `favourite_list_entries`): a favourite is
+  a restaurant, or a dish at one. Limits: 500 favourites and 30 collections per customer.
+- `GET /v1/favourites?lat&lng` returns everything in one read, with each restaurant as seen from that
+  point and `delivers_here`. It is a fixed number of queries whatever the size.
+- Saving and removing are safe to repeat (`PUT` / `DELETE`), so the heart changes at once in the apps and
+  goes back only if the server refuses. The rules are in `@fd/customer-core/favourites`.
+- Catalog now takes part in account deletion and "Download my data" (`/v1/favourites/my-data`).
 
 ### Saved addresses (#16)
 
@@ -462,7 +683,7 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   marketing per channel when Notifications settings or an unsubscribe link change it (notify).
 - **Download my data**: `GET /v1/me/data` (identity: profile, roles, addresses, consents),
   `/v1/orders/my-data` (orders, payments, wallet, reviews, tickets) and `/v1/notify/my-data`
-  (preferences, devices, messages). The app joins them into one JSON file to share or save.
+  (preferences, devices, messages) and `/v1/favourites/my-data` (catalog). The app joins them into one JSON file to share or save.
 - **Delete my account**: `POST /v1/me/delete`, customers only. Refused with `open_orders` while
   an order is under way and with `wallet_balance` unless the person ticks that they give up their
   wallet balance (identity asks orders `/internal/v1/customers/{id}/standing`). Identity blanks
@@ -472,7 +693,8 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   does its part in one transaction with a row in `privacy.erasure_steps`: orders blanks
   addresses, notes, reviews and complaint photos and rounds drop points to about 1 km (orders
   and money stay, as tax law requires); payments forfeits the wallet; ledger posts
-  `wallet_forfeit`; notify deletes devices, preferences and messages; dispatch rounds drop points.
+  `wallet_forfeit`; notify deletes devices, preferences and messages; dispatch rounds drop points;
+  catalog deletes favourites and collections.
 - **Breach log**: `privacy.breaches` (when found, what data, how many people, Board and people
   notified, fix). Admin **Breach log** shows the 72-hour reporting clock.
 - **Errors (Sentry)**: on only when `SENTRY_DSN` is set. Go services report panics (the router's
@@ -495,7 +717,7 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
 
 - `docker-compose.yml` has the infrastructure by default and the whole app under the `app`
   profile (`make demo`). One backend image (`docker/backend.Dockerfile`) holds every Go binary;
-  compose picks one per service. The two Next.js apps build as standalone servers
+  compose picks one per service. The three Next.js apps build as standalone servers
   (`docker/web.Dockerfile`, `NEXT_OUTPUT=standalone`); their browser URLs are baked in at build.
 - Compose services read secrets from `.env` and override host names (`postgres`, `kafka:19092`).
   Kafka advertises `localhost:9092` to your machine and `kafka:19092` inside compose.
@@ -566,7 +788,7 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   "Cart pricing and coupons (#21)" above.
 - Placing is idempotent: the app sends an `idempotency_key`; a retry returns the same order.
 - Status flow and who may move it are one table in `internal/orders/states.go`
-  ([awaiting_payment,] placed, accepted, ready, picked_up, delivered; exits rejected and
+  ([awaiting_payment,] [scheduled,] placed, accepted, ready, picked_up, delivered; pickup orders skip picked_up; exits rejected and
   cancelled). Customers can cancel only before the restaurant accepts; see "Payments" above for
   `awaiting_payment`.
 - Two 4-digit OTPs per order: the rider shows the pickup OTP to the restaurant at handover,
@@ -595,6 +817,38 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
 - `delivered` closes the job and frees the rider; `cancelled`/`rejected` close every
   open offer. Payout per trip (`dispatch.Rules`): ₹25 + ₹6/km restaurant to customer,
   rounded to the rupee, between ₹30 and ₹120. Moves to admin settings with zones (#20).
+- **Two orders on one trip (#49, `dispatch/batch.go`).** A rider who has accepted one order and not picked it up yet can
+  be offered a second one from the same kitchen or one within 800 m. `planJoin` tries the four ways to visit the stops
+  (4 minutes per km, 2 minutes at each counter and door, waiting for food that isn't ready) and allows the join only if
+  both customers still get their food by `arrive_by`, the time they were promised; the order events carry it with
+  `ready_by`. The shortest way that fits wins. The first order's pay never changes; the added one pays ₹15 + ₹6 per
+  extra km, never more than it pays alone, and that amount is on the offer (`added`, `extra_m`). Two is the most.
+  Both jobs carry the same `trip_id` and their place in the line. The check runs again on accept. If one order is
+  cancelled or moved to another rider, the other goes back to its full pay (`full_payout_paise`). Free riders get the
+  same offer in the same round, so nobody waits longer for a join. Admin settings: on/off, pay, longest detour.
+- **Shifts (#50, `dispatch/shifts.go`).** Ops open shifts (zone or all zones, hours, places, a bonus for turning up); riders
+  book up to 7 days ahead. The seat count is checked while the shift row is locked, so the last place goes to one rider, and
+  a rider can't hold two shifts at the same time. Location pings add online time to a booked shift that is on (gaps are
+  not counted). `RunShifts` works every minute: a reminder 30 minutes before, and when a shift ends each booking becomes
+  `attended` (online for `shift_attend_pct` of it, 80%) or `missed`. The bonus goes to the ledger as a rider incentive
+  keyed by the booking, so it is paid once. Reminders and called-off shifts go to notify on Kafka `dispatch.shift`.
+  Anyone can still go online without a shift.
+- **Extra pay in rain or a rush.** A trip's payout includes the higher of two amounts, never both: the boost ops switched on
+  for the zone or everywhere (`dispatch.boosts`, ends by itself) and the rider's share (`surge_share_pct`, 80%) of the surge
+  fee the customer paid. It is fixed when the job opens and shown in the offer (`extra_paise`, `extra_reason`). Orders
+  keep the `zone_id` they were delivered in and send it with every event.
+- **Levels (#51, `dispatch/levels.go`).** Bronze, silver and gold come from the last 28 days: trips finished, the average of the
+  customers' delivery stars (from Kafka `order.rated`, kept on the job), offers accepted and trips finished after accepting.
+  Offers another rider took, cancelled orders and offers of a second order never count; fewer than 5 ratings or 10 offers are
+  not judged. `RunLevels` works every 10 minutes: up as soon as the targets are met, down only in the first pass of a week
+  (Monday). A level opens shifts 1 or 2 days sooner and adds 10% or 20% to daily bonuses. It never changes who is offered an
+  order. Targets and rewards are admin settings (`rider_levels`). Changes reach notify on Kafka `dispatch.level`.
+- **False positions (#53, `dispatch/risk.go`).** The rider app says when Android marks a position as made by a fake GPS app;
+  those are refused (`fake_location`). Moves faster than `max_speed_kmh` (150) are let through, since phones lose their place,
+  but both are counted on one open case per rider (`dispatch.risk_cases`). From `risk_signs` (3) on the rider shows under
+  Fraud checks, where ops can block them: identity stops sign-in and the rider is taken offline.
+- `GET /v1/dispatch/rider/trip` is the trip as ordered stops. While a rider has two orders, each location ping goes to both
+  customers, and the second one's position answer says `other_stop_first`.
 - Dispatch publishes `dispatch.offers_changed` (keyed by rider) so the realtime gateway
   can push "refresh your offers" to the rider app; the app also polls as a fallback.
 - `GET /v1/dispatch/orders/{id}/rider` gives the live rider position to the order's
@@ -618,6 +872,7 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   |---|---|---|
   | `order:updated` | `order_id, code, status, rider_id?, at` | order, restaurant, customer, rider, admin |
   | `offers:changed` | `order_id, reason (offered/taken/closed), at` | rider |
+  | `group:changed` | `code` | everyone in that shared cart |
   | `rider:location` | `order_id, lat, lng, at` (volatile) | order |
 
   Messages are hints: no addresses, phones or OTPs. Apps refetch over HTTP (React Query
@@ -632,13 +887,13 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
 - Double-entry journal in integer paise (`ledger.accounts`, `entries`, `postings`; positive
   amount = debit). A deferred constraint trigger refuses any entry whose postings don't sum to
   zero, and another trigger makes postings append-only. Fixes are reversing entries.
-- Booked only from order events (consumer group `ledger`), never from a public endpoint. Each
+- Booked only from Kafka events (consumer group `ledger`), never from a public endpoint. Each
   entry kind is unique per order, so replayed events can't double-post:
 
   | Event | Entry | Postings |
   |---|---|---|
   | `placed`, online or wallet, paid | `payment_captured` | Dr gateway (online) or customer wallet (wallet), Cr customer prepaid (total) |
-  | `delivered` | `order_delivered` | Dr customer prepaid (online) or rider cash (COD) for the total, Dr discounts (the platform-funded part); Cr restaurant payable (food less the restaurant-funded discount, minus commission and its GST), commission, GST collected (order GST + GST on commission), delivery fees (+ surge), platform fees (+ small-cart fee), rider payable (tip) |
+  | `delivered` | `order_delivered` | Dr customer prepaid (online) or rider cash (COD) for the total, Dr discounts (the platform-funded part), Dr membership benefits (the membership's part, #40); Cr restaurant payable (food less the restaurant-funded discount, minus commission and its GST), commission, GST collected (order GST + GST on commission), delivery fees (+ surge), platform fees (+ small-cart fee), rider payable (tip) |
   | `delivered` | `rider_payout` | Dr rider payouts, Cr rider payable (trip pay from dispatch's internal `GET /internal/v1/trips/{id}`) |
   | `cancelled`/`rejected`, refunded | `refund` | Dr customer prepaid, Cr gateway (refund to source) or customer wallet (refund to wallet, or a wallet-paid order), for `refund_paise` |
   | `cancelled`, paid, not refunded (customer's fault after cooking) | `cancellation_kept` | Dr customer prepaid, Cr cancellation fees |
@@ -647,7 +902,20 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   | `cancelled` with `customer_unreachable` and a rider | `rider_payout` | as for `delivered`: the rider is paid the trip |
   | `dispatch.rider_money` `cash_deposit` | `rider_cash_deposit` | Dr rider cash deposits (hub/bank), Cr rider cash |
   | `dispatch.rider_money` `incentive` | `rider_incentive` | Dr rider incentives (expense), Cr rider payable |
+  | `customer.purchase` `paid`, membership (#40) | `membership_sold` (order_id = membership id) | Dr gateway or customer wallet, Cr membership fees, Cr GST collected (18% inside the price) |
+  | `customer.purchase` `refunded` | `membership_refund` | the same the other way round |
+  | `customer.purchase` `joined` / `invited`, referral (#41) | `referral_credit` (order_id = credit id) | Dr invite rewards, Cr customer wallet |
+  | `customer.purchase` `paid`, gift card (#42) | `gift_card_sold` (order_id = card id) | Dr gateway, Cr gift cards not used yet (a liability); no GST, which is charged on the food later |
+  | `customer.purchase` `refunded` / `redeemed` / `expired`, gift card | `gift_card_refund` / `gift_card_redeemed` / `gift_card_expired` | Dr gift cards not used yet, Cr gateway / the redeemer's wallet / expired gift cards (income) |
+  | `customer.purchase` `paid`, party order (#43) | `party_deposit` / `party_balance` (order_id = party id) | Dr gateway or customer wallet, Cr party deposits (a liability) |
+  | `customer.purchase` `started` | `party_started` | Dr party deposits, Cr customer prepaid; from there it is booked like any prepaid order |
+  | `customer.purchase` `refunded`, party order | `party_deposit_refund` / `party_balance_refund` | Dr party deposits, Cr gateway or wallet |
+  | `customer.purchase` `kept` | `party_deposit_kept` | Dr party deposits, Cr restaurant payable (no commission) |
   | weekly payout paid | `restaurant_payout` (order_id = payout id) | Dr restaurant payable (net), Cr bank (pay), Cr TDS payable, Cr TCS payable |
+  | rider payout, weekly or withdrawn (#52) | `rider_paid` (order_id = payout id) | Dr rider payable, Cr bank, Cr withdrawal fees and GST |
+  | rider takes an advance | `rider_advance` | Dr rider advance, Cr bank |
+  | advance paid back from earnings | `rider_advance_repaid` | Dr rider payable, Cr rider advance |
+  | bank refuses a rider payout | `rider_payout_returned` | the first or second one undone |
 
 - Commission: 20% of items plus 18% GST on it (`ledger.Rules`), or the restaurant's contract rate from sign-up (#25).
   The order event carries the full bill so the ledger never calls orders.
@@ -655,5 +923,15 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   and the service exits; it retries from the same offset after restart.
 - Order GST is one account for now; the food (5%, section 9(5)) and fees (18%) split for GST
   returns is reported from `ledger.restaurant_lines` (#25); payouts are booked when paid. Rider cash deposits and bonuses are booked (#24).
+- **Rider pay (#52, `ledger/rider_pay.go`).** What a rider can take is pay, tips and bonuses less the cash they hold and any
+  advance. `RunRiderPay` works every 5 minutes: from Monday 06:00 India time it pays every rider once for the week, free
+  (`ledger.rider_runs`; one weekly payout per rider and week in `ledger.rider_payouts`), takes advances back from new
+  earnings, and asks again about payouts the bank never answered. In between, `POST /v1/ledger/rider/withdrawals` pays out
+  for a fee (₹5 with GST, ₹100 to ₹5,000 a day, 3 times) and `POST /v1/ledger/rider/advances` lends up to ₹1,000 or 30% of an
+  average week, one at a time, from 28 days after the first earnings, with no fee or interest, and only when there is nothing
+  to withdraw (or it would be a way around the fee) and the rider does not owe us cash. The entry is booked under a
+  lock per rider before the bank is called, the app's request id is the payout id, and the bank is always asked with that
+  id, so nothing is paid twice. A refusal books the money back. Bank details (last four digits, IFSC) come in one batched
+  call from dispatch (`POST /internal/v1/riders/banks`), verified riders only. Rules are the admin setting `rider_pay`.
 - Reads: rider earnings and cash in hand, restaurant payable (owner only), and for admins every
   account, statements, an order's postings and the trial balance (always 0).

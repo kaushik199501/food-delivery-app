@@ -72,6 +72,31 @@ describe("session routes", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("logs customers in by phone code, and only on the customer site", async () => {
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string);
+      expect((init.headers as Record<string, string>)["X-Forwarded-For"]).toBe("1.2.3.4");
+      if (url.endsWith("/v1/auth/otp/request")) {
+        expect(body).toEqual({ phone: "9830012345", app: "customer" });
+        return new Response(null, { status: 204 });
+      }
+      expect(url).toBe("http://id/v1/auth/otp/verify");
+      expect(body).toEqual({ phone: "9830012345", app: "customer", code: "123456" });
+      return json(200, { status: "ok", tokens });
+    });
+    const head = { "X-FD-Session": "1", "X-Forwarded-For": "1.2.3.4" };
+    const site = createSessionRoutes({ identityUrl: "http://id", app: "customer", fetch: fetch as never });
+    expect((await site.handle(req("otp-request", { phone: "9830012345", app: "rider" }, head), "otp-request")).status).toBe(200);
+    const res = await site.handle(req("otp-verify", { phone: "9830012345", code: "123456" }, head), "otp-verify");
+    expect((await res.json()).tokens.refresh_token).toBeUndefined();
+    expect(res.headers.get("Set-Cookie")).toContain("fd_customer_refresh=rt-secret");
+
+    expect((await site.handle(req("login", {}, head), "login")).status).toBe(404);
+    const admin = createSessionRoutes({ identityUrl: "http://id", app: "admin", fetch: fetch as never });
+    expect((await admin.handle(req("otp-verify", {}, head), "otp-verify")).status).toBe(404);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("answers a refresh without a cookie as signed out, without calling identity", async () => {
     const s = createSessionRoutes({ identityUrl: "http://id", app: "restaurant", fetch: () => Promise.reject(new Error("called identity")) });
     const res = await s.handle(new Request("http://app/api/session/refresh", { method: "POST", headers: { "X-FD-Session": "1" } }), "refresh");

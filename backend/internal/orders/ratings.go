@@ -293,7 +293,7 @@ func (s *Service) Rate(ctx context.Context, customerID, orderID uuid.UUID, in Ra
 		if err != nil {
 			return err
 		}
-		return ratedOutbox(ctx, q, o.RestaurantID)
+		return ratedOutbox(ctx, q, o.RestaurantID, orderID, o.RiderID, in.DeliveryStars)
 	})
 	if err != nil {
 		return nil, err
@@ -308,14 +308,19 @@ type RatedEvent struct {
 	Rating       float64   `json:"rating"`
 	RatingCount  int       `json:"rating_count"`
 	At           time.Time `json:"at"`
+	// The delivery, for the rider's level (#51). No stars: food only.
+	OrderID       uuid.UUID     `json:"order_id"`
+	RiderID       uuid.NullUUID `json:"rider_id"`
+	DeliveryStars *int          `json:"delivery_stars,omitempty"`
 }
 
-func ratedOutbox(ctx context.Context, q *ordersdb.Queries, restaurantID uuid.UUID) error {
+func ratedOutbox(ctx context.Context, q *ordersdb.Queries, restaurantID, orderID uuid.UUID, riderID uuid.NullUUID, stars *int) error {
 	sum, err := q.RestaurantRatingSummary(ctx, restaurantID)
 	if err != nil {
 		return err
 	}
-	b, err := json.Marshal(RatedEvent{RestaurantID: restaurantID, Rating: sum.Rating, RatingCount: int(sum.RatingCount), At: time.Now().UTC()})
+	b, err := json.Marshal(RatedEvent{RestaurantID: restaurantID, Rating: sum.Rating, RatingCount: int(sum.RatingCount), At: time.Now().UTC(),
+		OrderID: orderID, RiderID: riderID, DeliveryStars: stars})
 	if err != nil {
 		return err
 	}
@@ -525,7 +530,7 @@ type RestaurantRatingsPage struct {
 // RestaurantRatings lists every rating of a restaurant's orders (hidden
 // reviews without their text), newest first.
 func (s *Service) RestaurantRatings(ctx context.Context, c *auth.Claims, restaurantID uuid.UUID, limit, offset int32) (*RestaurantRatingsPage, error) {
-	if !canActForRestaurant(c, restaurantID) {
+	if !c.Manages(restaurantID) {
 		return nil, errForbidden
 	}
 	sum, err := s.q.RestaurantRatingSummary(ctx, restaurantID)
@@ -555,7 +560,7 @@ func (s *Service) Reply(ctx context.Context, c *auth.Claims, orderID uuid.UUID, 
 	if err != nil {
 		return nil, err
 	}
-	if !canActForRestaurant(c, r.RestaurantID) {
+	if !c.Manages(r.RestaurantID) {
 		return nil, errForbidden
 	}
 	text = strings.TrimSpace(text)

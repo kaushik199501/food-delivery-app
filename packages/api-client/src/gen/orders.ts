@@ -66,7 +66,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Live public offers for restaurant cards (customer); cached a minute */
+        /** Live public offers for restaurant cards (no login needed); cached a minute */
         get: operations["listOfferBadges"];
         put?: never;
         post?: never;
@@ -105,6 +105,173 @@ export interface paths {
         /** Cancel (customer): before the restaurant accepts, or within the free-cancel time after placing (409 kitchen_started after that). A paid order is refunded to source or wallet. */
         post: operations["cancelOrder"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orders/{id}/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a scheduled order to another slot, before its kitchen has it (customer). The price stays. */
+        post: operations["rescheduleOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/track/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the receiver of an order for someone else sees by link (no login). Stops 24 hours after the order ends. */
+        get: operations["trackOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a group order, a shared cart people join by link (customer). Closes any group the host had open. */
+        post: operations["startGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        /** The group order. People who haven't joined only see who invites them and where. */
+        get: operations["getGroup"];
+        put?: never;
+        post?: never;
+        /** Cancel the group order (host) */
+        delete: operations["cancelGroup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{code}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join, or change your name */
+        post: operations["joinGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{code}/lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace your own dishes in the shared cart */
+        put: operations["setGroupLines"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{code}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Tell the others you have finished choosing. Changing your dishes clears it. */
+        put: operations["setGroupDone"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{code}/lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Lock the shared cart to pay for it, or open it again (host) */
+        put: operations["lockGroup"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{code}/people/{personID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+                personID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Leave the group, or take someone out (host) */
+        delete: operations["leaveGroup"];
         options?: never;
         head?: never;
         patch?: never;
@@ -287,7 +454,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Restaurant hands food to the rider after checking the rider's pickup OTP */
+        /** Restaurant hands food to the rider after checking the rider's pickup OTP; on pickup orders, to the customer after checking theirs (that completes the order) */
         post: operations["handOverOrder"];
         delete?: never;
         options?: never;
@@ -364,6 +531,561 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/membership/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Membership plans on sale, cheapest first (public, cached a minute) */
+        get: operations["listMemberPlans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/membership": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The customer's running and next period, with what each saved (empty when they have none) */
+        get: operations["getMembership"];
+        put?: never;
+        /** Buy a period, or renew early (the next period starts when this one ends). Nothing renews by itself. Online purchases answer with a page to pay on. The same key never buys twice. */
+        post: operations["joinMembership"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/membership/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the gateway about an online purchase, when the customer comes back from the payment page */
+        post: operations["checkMembership"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/membership/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel an unused period for a full refund (409 not_refundable once used or too late) */
+        post: operations["cancelMembership"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/referral/offers/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What an invite code gives a new customer (public; the page behind an invite link) */
+        get: operations["getReferralOffer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/referral": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The customer's invite code and link, the friends who used it, and the invite they used themselves */
+        get: operations["getReferral"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/referral/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Use a friend's code, before the first order. Both get wallet credit when the first big enough delivery arrives. */
+        post: operations["useReferral"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/referrals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Invite rules, the last 30 days, and invites the self-referral check refused (marketing; finance and support can look) */
+        get: operations["adminReferrals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/referrals/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change the invite rules; codes already used keep the rewards they were promised (marketing) */
+        put: operations["adminPutReferralRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/referrals/{id}/allow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pay a refused invite after all (marketing) */
+        post: operations["adminAllowReferral"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gift-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gift cards the customer bought, newest first */
+        get: operations["listGiftCards"];
+        put?: never;
+        /** Buy a gift card; answers with a page to pay on. The same key never makes two cards. */
+        post: operations["buyGiftCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gift-cards/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What a gift card holds, for whoever has its code (public; a POST so the code stays out of access logs) */
+        post: operations["lookAtGiftCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gift-cards/redeem": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put a gift card's whole value in the customer's wallet, once */
+        post: operations["redeemGiftCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gift-cards/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the gateway about a card, when the buyer comes back from the payment page */
+        post: operations["checkGiftCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/gift-cards/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take back an unused card in its first week; the money goes back to where it was paid from */
+        post: operations["cancelGiftCard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/restaurants/{restaurantID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether and how a restaurant takes party orders, with the platform's rules (public) */
+        get: operations["partyTerms"];
+        /** A restaurant's own terms for party orders (its owner) */
+        put: operations["savePartySettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/restaurants/{restaurantID}/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A restaurant's party orders. Open ones by date, or the last 50 that are over. */
+        get: operations["restaurantParties"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The customer's party orders, newest first */
+        get: operations["listParties"];
+        put?: never;
+        /**
+         * Ask a restaurant for a price for a party. The same key never asks twice.
+         * @description 409 codes: party_off, party_no_delivery, party_too_soon, party_too_far, party_day_full, party_too_many, party_too_small, item_unavailable.
+         */
+        post: operations["askParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of the customer's party orders */
+        get: operations["getParty"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/{id}/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a price back to the restaurant with what should change */
+        post: operations["askPartyChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/{id}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pay the deposit, or everything still owed. The deposit holds the day.
+         * @description 409 codes: party_changed, party_pay_all (too close for a deposit), party_day_full, wallet_low.
+         */
+        post: operations["payParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the gateway about a payment, when the customer comes back before the webhook */
+        post: operations["checkParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Call a party off. cancel_refund_paise says beforehand what comes back. */
+        post: operations["cancelParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/{id}/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The restaurant's price, or a new one until the customer pays. GST and the platform fee are added. */
+        post: operations["quoteParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/{id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The restaurant says no, before anything is paid */
+        post: operations["declineParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/{id}/call-off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The restaurant's owner calls off a booked party; the customer gets everything back */
+        post: operations["callOffParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/parties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Party orders, newest first, and the rules (support, ops; finance can look) */
+        get: operations["adminParties"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/parties/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Call off a party with everything back to the customer (support, ops) */
+        post: operations["adminCancelParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/party": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** The platform's rules for party orders (admins). Prices already sent keep theirs. */
+        put: operations["adminSavePartyRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/gift-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Gift cards and what unused ones still owe, without codes, names or messages (finance, support, marketing) */
+        get: operations["adminGiftCards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/member-plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every plan with how many members it has (marketing; finance and support can look) */
+        get: operations["adminListMemberPlans"];
+        put?: never;
+        /** Add a plan (marketing). 400 carries field errors. */
+        post: operations["adminCreateMemberPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/member-plans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a plan; people who already bought keep their terms (marketing) */
+        put: operations["adminUpdateMemberPlan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/coupons": {
         parameters: {
             query?: never;
@@ -376,6 +1098,24 @@ export interface paths {
         put?: never;
         /** Add a coupon (admin). 400 carries field errors. */
         post: operations["adminCreateCoupon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/coupons/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What restaurants may do with their own offers (admin) */
+        get: operations["adminGetOfferLimits"];
+        /** Change the limits; offers already running keep going (admin) */
+        put: operations["adminPutOfferLimits"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -835,9 +1575,391 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Sales dashboard for the last few Kolkata days (restaurant owner) */
+        /** Sales dashboard for the last few Kolkata days (owner or manager) */
         get: operations["restaurantSales"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who orders and when, what sells, and an anonymous comparison with nearby outlets (owner or manager) */
+        get: operations["restaurantInsights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/pos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The outlet's till keys, webhook and last 20 messages (owner) */
+        get: operations["getPosSetup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/pos/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a key for a till (owner). The secret is only in this answer. */
+        post: operations["createPosKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/pos/keys/{keyID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop a key at once (owner) */
+        delete: operations["revokePosKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/pos/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set where orders are sent, or stop with an empty url (owner) */
+        put: operations["savePosWebhook"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/pos/webhook/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a test message (owner) */
+        post: operations["testPosWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pos/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The outlet's open orders, oldest first (till) */
+        get: operations["posOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pos/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One order (till) */
+        get: operations["posOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pos/orders/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept, reject, or mark an order ready or picked up (till). Sending the same status again is fine. */
+        post: operations["posOrderStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pos/menu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The menu as customers see it, with the till's codes (till) */
+        get: operations["posMenu"];
+        /** Make our menu follow the till's (till). All of it is saved or nothing; 422 names each problem by its place. */
+        put: operations["posSyncMenu"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pos/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark dishes sold out or back by the till's code (till) */
+        post: operations["posStock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pos/store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start or stop taking orders (till) */
+        post: operations["posStore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        /** One outlet's offers with what each brought in, newest first (owner) */
+        get: operations["restaurantOffers"];
+        put?: never;
+        /** Make an offer the outlet pays for, within the platform's limits (owner). 400 carries field errors. */
+        post: operations["createRestaurantOffer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/offers/{offerID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pause, resume, extend or end an offer the outlet made (owner). What it gives never changes. */
+        put: operations["changeRestaurantOffer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sales added up over every outlet the caller owns or manages */
+        get: operations["combinedSales"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the fraud checks found among customers, newest first (support, operations) */
+        get: operations["listRiskCases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/risk/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a case dealt with; it opens again only if it grows (support, operations) */
+        post: operations["closeRiskCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Orders, sales, delivery time and cancellations by day and zone (operations, finance, marketing, restaurants)
+         * @description Kolkata days by the time the order reached the restaurant. Checkouts nobody paid for are left out.
+         */
+        get: operations["getAnalytics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/analytics/cohorts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many new customers of each week or month ordered again */
+        get: operations["getCohorts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/risk/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customers limited or blocked after a fraud check, newest decision first */
+        get: operations["listRiskAccounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/risk/accounts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Limit, block or clear a customer the checks pointed at (support, operations) */
+        put: operations["setRiskState"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** When the fraud checks open a case (admin) */
+        get: operations["getRiskRules"];
+        /** Change the fraud check rules; fields left out keep their value (admin) */
+        put: operations["putRiskRules"];
         post?: never;
         delete?: never;
         options?: never;
@@ -973,6 +2095,58 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Analytics: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            rows: components["schemas"]["AnalyticsDay"][];
+            reasons: components["schemas"]["AnalyticsReason"][];
+        };
+        AnalyticsDay: {
+            /** Format: date */
+            day: string;
+            /**
+             * Format: uuid
+             * @description Missing for orders placed before zones were kept
+             */
+            zone_id?: string;
+            orders: number;
+            delivered: number;
+            rejected: number;
+            cancelled: number;
+            /**
+             * Format: int64
+             * @description Food in delivered orders, after the restaurants' own discounts
+             */
+            sales_paise: number;
+            /** @description Delivered by a rider; the orders behind delivery_seconds and late */
+            timed: number;
+            /**
+             * Format: int64
+             * @description Order to door, added up
+             */
+            delivery_seconds: number;
+            /** @description Later than the time first promised */
+            late: number;
+        };
+        AnalyticsReason: {
+            /** Format: uuid */
+            zone_id?: string;
+            /** @enum {string} */
+            status: "cancelled" | "rejected";
+            reason: string;
+            orders: number;
+        };
+        Cohort: {
+            /**
+             * Format: date
+             * @description Monday of the week or first of the month
+             */
+            start: string;
+            /** @description First: customers in the group. Then how many of them ordered 1, 2, 3... periods later */
+            active: number[];
+        };
         ErrorBody: {
             error: {
                 code: string;
@@ -984,7 +2158,7 @@ export interface components {
             };
         };
         /** @enum {string} */
-        OrderStatus: "awaiting_payment" | "placed" | "accepted" | "ready" | "picked_up" | "delivered" | "rejected" | "cancelled";
+        OrderStatus: "awaiting_payment" | "scheduled" | "placed" | "accepted" | "ready" | "picked_up" | "delivered" | "rejected" | "cancelled";
         Address: {
             text: string;
             lat: number;
@@ -1010,11 +2184,111 @@ export interface components {
             tip_paise?: number;
             /** @description As typed; case and spaces don't matter */
             coupon_code?: string;
+            fulfilment?: components["schemas"]["Fulfilment"];
+            /**
+             * Format: date-time
+             * @description Start of a slot from GET /v1/restaurants/{id}/slots; left out = as soon as possible
+             */
+            scheduled_for?: string;
+            /** @description Order a locked group order (host): the dishes are everyone's, and restaurant_id and lines are ignored */
+            group_code?: string;
+        };
+        /**
+         * @description pickup: the customer collects at the counter; no delivery fee, tip or rider, and paid in advance. The address is ignored.
+         * @enum {string}
+         */
+        Fulfilment: "delivery" | "pickup";
+        /** @description Who an order for someone else goes to. Restaurants never see it; riders see the phone until delivery. */
+        Receiver: {
+            name: string;
+            /** @description Indian mobile number (required when ordering) */
+            phone?: string;
+            /** @description Shown on the receiver's tracking page */
+            message?: string;
+            /** @description No prices on the tracking page and no bill in the bag; needs paying in advance */
+            hide_bill: boolean;
+        };
+        /** @description One person's part of a group order's bill */
+        Share: {
+            name: string;
+            items_paise: number;
+            /** @description Their dishes plus their part of fees, taxes, tip and discount */
+            share_paise: number;
+        };
+        Group: {
+            code: string;
+            /** @description The link to share */
+            url: string;
+            /** Format: uuid */
+            restaurant_id: string;
+            restaurant_name: string;
+            /** @enum {string} */
+            status: "open" | "locked" | "ordered" | "cancelled" | "expired";
+            host_name: string;
+            is_host: boolean;
+            joined: boolean;
+            people: components["schemas"]["GroupPerson"][];
+            items_total_paise: number;
+            /** Format: date-time */
+            expires_at: string;
+            order?: {
+                /**
+                 * Format: uuid
+                 * @description Host only
+                 */
+                id?: string;
+                code: string;
+                status: components["schemas"]["OrderStatus"];
+                fulfilment: components["schemas"]["Fulfilment"];
+                total_paise: number;
+                /** Format: date-time */
+                scheduled_for?: string;
+                /** Format: date-time */
+                arrive_by?: string;
+            };
+        };
+        GroupPerson: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            is_host: boolean;
+            is_me: boolean;
+            done: boolean;
+            lines: components["schemas"]["Line"][];
+            items_paise: number;
+            /** @description Once ordered. Their part of the whole bill */
+            share_paise?: number;
+        };
+        Tracking: {
+            code: string;
+            status: components["schemas"]["OrderStatus"];
+            restaurant_name: string;
+            receiver_name: string;
+            message?: string;
+            items: {
+                name: string;
+                options: string;
+                quantity: number;
+                is_veg: boolean;
+            }[];
+            /** Format: date-time */
+            scheduled_for?: string;
+            /** Format: date-time */
+            arrive_by?: string;
+            /** Format: date-time */
+            delivered_at?: string;
+            /** @description Code to tell the delivery partner */
+            delivery_otp?: string;
+            /** @description Left out when the bill is hidden */
+            total_paise?: number;
+            /** @description To pay at the door */
+            cash_due_paise: number;
         };
         PlaceRequest: components["schemas"]["Cart"] & {
             /** @enum {string} */
             payment_method: "cod" | "online" | "wallet";
             delivery_note?: string;
+            receiver?: components["schemas"]["Receiver"];
             idempotency_key: string;
         };
         Line: {
@@ -1025,6 +2299,8 @@ export interface components {
             unit_price_paise: number;
             quantity: number;
             is_veg: boolean;
+            /** @description Whose dish it is in a group order */
+            for_name?: string;
             /** @description Size and add-ons as text, e.g. "Full · Raita"; empty for a plain dish */
             options: string;
             /** Format: uuid */
@@ -1049,6 +2325,10 @@ export interface components {
             discount_paise: number;
             /** @description Part of the discount the restaurant pays for */
             restaurant_discount_paise: number;
+            /** @description Part of the discount the customer's membership gave */
+            member_saving_paise: number;
+            /** @description Part of the discount that is off the delivery fee */
+            delivery_discount_paise: number;
             coupon_code?: string;
             total_paise: number;
             distance_m: number;
@@ -1352,6 +2632,252 @@ export interface components {
             rating: number;
             rating_count: number;
         };
+        Insights: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** @description People who ordered, by Kolkata day; days without orders are left out */
+            buyers: {
+                /** Format: date */
+                day: string;
+                people: number;
+            }[];
+            /** @description Delivered orders by weekday (Monday first) and hour (0 to 23) */
+            week: number[][];
+            /** @description Best seller first */
+            dishes: components["schemas"]["DishSales"][];
+            customers: {
+                total: number;
+                /** @description First delivered order at this outlet ever */
+                new: number;
+                /** @description Had one before this period */
+                returning: number;
+                /** @description More than one in this period */
+                ordered_again: number;
+                orders: number;
+                sales_paise: number;
+            };
+            benchmark: components["schemas"]["Benchmark"] | null;
+        };
+        DishSales: {
+            name: string;
+            quantity: number;
+            orders: number;
+            sales_paise: number;
+        };
+        /** @description The outlet beside the middle one of at least 5 busy outlets nearby. Never says who they are. */
+        Benchmark: {
+            outlets: number;
+            km: number;
+            /** @description They share a cuisine and cost about the same; otherwise any restaurant nearby */
+            alike: boolean;
+            rows: components["schemas"]["BenchmarkMetric"][];
+        };
+        BenchmarkMetric: {
+            /** @enum {string} */
+            key: "orders_a_day" | "average_order" | "orders_a_customer" | "prep_minutes" | "rejected" | "rating";
+            /** @description average_order in paise; rejected is a share, 0 to 1 */
+            yours: number;
+            typical: number;
+            /** @enum {string} */
+            standing: "better" | "same" | "behind";
+        };
+        PosKey: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Its last 4 characters */
+            hint: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_used_at: string | null;
+        };
+        PosDelivery: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            event: "order.placed" | "order.updated" | "test";
+            order_code: string;
+            order_status: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            delivered_at: string | null;
+            /**
+             * Format: date-time
+             * @description Next try; null when delivered or given up
+             */
+            next_at: string | null;
+            attempts: number;
+            response_code: number | null;
+            /** @enum {string} */
+            error: "" | "address" | "timeout" | "connection" | "response" | "internal" | "removed";
+        };
+        PosSetup: {
+            keys: components["schemas"]["PosKey"][];
+            webhook: {
+                url: string;
+                secret: string;
+            } | null;
+            deliveries: components["schemas"]["PosDelivery"][];
+        };
+        PosItem: {
+            /** Format: uuid */
+            item_id: string;
+            /** @description The till's own code; null when the dish isn't linked */
+            code: string | null;
+            name: string;
+            options: string;
+            /** Format: uuid */
+            variant_id: string | null;
+            addon_ids: string[];
+            quantity: number;
+            unit_price_paise: number;
+            is_veg: boolean;
+            /** @description Whose dish it is in a group order */
+            for_name: string;
+        };
+        /** @description What the kitchen needs. It never says who the customer is or where they live. */
+        PosOrder: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            status: components["schemas"]["OrderStatus"];
+            /** @enum {string} */
+            fulfilment: "delivery" | "pickup" | "restaurant";
+            items: components["schemas"]["PosItem"][];
+            note: string;
+            /** @description A gift: leave the bill out of the bag */
+            hide_bill: boolean;
+            items_total_paise: number;
+            /** @description The part of the discount the restaurant pays */
+            restaurant_discount_paise: number;
+            food_tax_paise: number;
+            payment_method: string;
+            prep_time_minutes: number | null;
+            cancel_reason: string;
+            /** Format: date-time */
+            placed_at: string;
+            /** Format: date-time */
+            scheduled_for: string | null;
+            /** Format: date-time */
+            accepted_at: string | null;
+            /** Format: date-time */
+            ready_at: string | null;
+            /** Format: date-time */
+            picked_up_at: string | null;
+            /** Format: date-time */
+            delivered_at: string | null;
+        };
+        PosStatus: {
+            /** @enum {string} */
+            status: "accepted" | "rejected" | "ready" | "picked_up";
+            /** @description Needed to accept */
+            prep_minutes?: number;
+            /** @description Needed to reject */
+            reason?: string;
+            /** @description The rider's or customer's code, needed for picked_up */
+            pickup_code?: string;
+        };
+        PosMenu: {
+            /** Format: uuid */
+            restaurant_id: string;
+            name: string;
+            is_accepting_orders: boolean;
+            categories: {
+                name: string;
+                items: {
+                    /** Format: uuid */
+                    item_id: string;
+                    code: string | null;
+                    name: string;
+                    description: string;
+                    price_paise: number;
+                    is_veg: boolean;
+                    is_available: boolean;
+                    variants: {
+                        /** Format: uuid */
+                        id?: string;
+                        name?: string;
+                        price_paise?: number;
+                    }[];
+                    addon_groups: {
+                        /** Format: uuid */
+                        id?: string;
+                        name?: string;
+                        min?: number;
+                        max?: number;
+                        addons?: {
+                            /** Format: uuid */
+                            id?: string;
+                            name?: string;
+                            price_paise?: number;
+                            is_veg?: boolean;
+                            is_available?: boolean;
+                        }[];
+                    }[];
+                }[];
+            }[];
+        };
+        PosMenuInput: {
+            categories: {
+                name: string;
+                items: {
+                    /** @description The till's own code, the same every time */
+                    code: string;
+                    name: string;
+                    /** @description Left out keeps ours */
+                    description?: string;
+                    /** @description Ignored for dishes with variants */
+                    price_paise: number;
+                    is_veg: boolean;
+                    /** @default true */
+                    is_available: boolean;
+                    /** @description Sizes, two or more; left out keeps ours, [] removes them */
+                    variants?: {
+                        name: string;
+                        price_paise: number;
+                    }[];
+                    /** @description Left out keeps ours, [] removes them */
+                    addon_groups?: {
+                        name: string;
+                        min: number;
+                        max: number;
+                        addons: {
+                            name: string;
+                            price_paise: number;
+                            is_veg: boolean;
+                            /** @default true */
+                            is_available: boolean;
+                        }[];
+                    }[];
+                }[];
+            }[];
+        };
+        CombinedSales: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            days: components["schemas"]["SalesDay"][];
+            /** @description Best seller first */
+            outlets: components["schemas"]["OutletSales"][];
+            /** @description Delivered orders */
+            orders: number;
+            sales_paise: number;
+            avg_order_paise: number;
+        };
+        OutletSales: {
+            /** Format: uuid */
+            restaurant_id: string;
+            orders: number;
+            sales_paise: number;
+            rejected: number;
+            cancelled: number;
+            missed: number;
+        };
         RefundUse: {
             count: number;
             paise: number;
@@ -1372,7 +2898,7 @@ export interface components {
             /** @description + in, - out */
             amount_paise: number;
             /** @enum {string} */
-            kind: "refund" | "order_payment" | "adjustment";
+            kind: "refund" | "support_refund" | "order_payment" | "tip" | "adjustment" | "forfeit" | "membership" | "membership_refund" | "referral" | "gift_card" | "party_deposit" | "party_balance" | "party_deposit_refund" | "party_balance_refund";
             /** Format: uuid */
             order_id?: string;
             note: string;
@@ -1445,7 +2971,7 @@ export interface components {
         /** @enum {string} */
         CouponKind: "percent" | "flat" | "free_delivery";
         /** @enum {string} */
-        CouponProblem: "not_found" | "expired" | "other_restaurant" | "min_order" | "used_up" | "sold_out" | "first_order";
+        CouponProblem: "not_found" | "expired" | "other_restaurant" | "min_order" | "used_up" | "sold_out" | "first_order" | "new_here" | "used_on_phone" | "not_allowed" | "delivery_only" | "member_better";
         CouponResult: {
             code: string;
             applied: boolean;
@@ -1485,6 +3011,383 @@ export interface components {
             by_restaurant: {
                 [key: string]: components["schemas"]["OfferBadge"];
             };
+        };
+        MemberBenefits: {
+            free_delivery: boolean;
+            /** @description Food total free delivery starts from */
+            free_delivery_min_paise: number;
+            /** @description Off the food, 1000 = 10%; 0 = none */
+            discount_bps: number;
+            /** @description 0 = no cap */
+            discount_max_paise: number;
+            discount_min_paise: number;
+        };
+        MemberPlanInput: components["schemas"]["MemberBenefits"] & {
+            name: string;
+            /** @description GST included */
+            price_paise: number;
+            days: number;
+            /** @description Full refund this many days if unused */
+            refund_days: number;
+            is_active: boolean;
+        };
+        MemberPlan: components["schemas"]["MemberBenefits"] & {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description GST included */
+            price_paise: number;
+            days: number;
+            refund_days: number;
+        };
+        AdminMemberPlan: components["schemas"]["MemberPlan"] & {
+            is_active: boolean;
+            /** @description Customers in a running period */
+            members: number;
+        };
+        ReferralRules: {
+            enabled: boolean;
+            /** @description The new customer gets */
+            friend_paise: number;
+            /** @description The one who invited gets */
+            referrer_paise: number;
+            /** @description Food in the order that counts */
+            min_order_paise: number;
+            valid_days: number;
+            /** @description Friends that pay a referrer in a calendar month */
+            monthly_limit: number;
+        };
+        Referral: {
+            rules: components["schemas"]["ReferralRules"];
+            code: string;
+            url: string;
+            earned_paise: number;
+            this_month: number;
+            /** @description They have not ordered or used a code yet */
+            can_use_code: boolean;
+            friends: {
+                /** Format: date-time */
+                joined_at: string;
+                status: components["schemas"]["ReferralStatus"];
+                reward_paise: number;
+            }[];
+            claim?: {
+                status: components["schemas"]["ReferralStatus"];
+                reward_paise: number;
+                min_order_paise: number;
+                /** Format: date-time */
+                expires_at: string;
+            };
+        };
+        /** @enum {string} */
+        ReferralStatus: "waiting" | "rewarded" | "expired" | "refused";
+        ReferralReport: {
+            rules: components["schemas"]["ReferralRules"];
+            last_30_days: {
+                joined: number;
+                rewarded: number;
+                refused: number;
+                friend_paise: number;
+                referrer_paise: number;
+            };
+            refused: components["schemas"]["RefusedReferral"][];
+            has_more: boolean;
+        };
+        /** @enum {string} */
+        RiskKind: "shared_phone" | "coupon_door" | "refunds";
+        /** @enum {string} */
+        RiskState: "ok" | "limited" | "blocked";
+        RiskAccount: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            phone: string;
+            state: components["schemas"]["RiskState"];
+            note?: string;
+            /** @description Delivered, ever */
+            orders: number;
+            /** Format: int64 */
+            spent_paise: number;
+            refunds: number;
+            /** Format: int64 */
+            refund_paise: number;
+        };
+        RiskCase: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["RiskKind"];
+            /** @enum {string} */
+            status: "open" | "closed";
+            /** @description coupon_door has address, codes and discount_paise; refunds has refunds, refund_paise and orders */
+            detail: {
+                address?: string;
+                codes?: string[];
+                /** Format: int64 */
+                discount_paise?: number;
+                refunds?: number;
+                /** Format: int64 */
+                refund_paise?: number;
+                orders?: number;
+            };
+            accounts: components["schemas"]["RiskAccount"][];
+            note?: string;
+            /** Format: date-time */
+            opened_at: string;
+            /** Format: date-time */
+            decided_at?: string;
+        };
+        RiskRules: {
+            /** @description New-customer coupons and per-customer limits count everyone on the same phone */
+            phone_check: boolean;
+            phone_accounts: number;
+            door_accounts: number;
+            refunds: number;
+            refund_share_pct: number;
+        };
+        RefusedReferral: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            friend_id: string;
+            /** Format: uuid */
+            referrer_id: string;
+            /** @enum {string} */
+            reason: "same_address" | "same_phone" | "limited_account";
+            /** Format: uuid */
+            order_id: string;
+            order_code: string;
+            /** @description What paying it would cost */
+            paise: number;
+            /** Format: date-time */
+            at: string;
+        };
+        /** @enum {string} */
+        GiftStatus: "pending" | "active" | "redeemed" | "cancelled" | "expired";
+        /**
+         * @description How an order reaches the customer. restaurant: a party order the restaurant brings itself, with no rider.
+         * @enum {string}
+         */
+        OrderFulfilment: "delivery" | "pickup" | "restaurant";
+        /**
+         * @description requested: waiting for the restaurant. quoted: it sent a price. confirmed: deposit paid. paid: all paid. started: order_id is with the kitchen.
+         * @enum {string}
+         */
+        PartyStatus: "requested" | "quoted" | "confirmed" | "paid" | "started" | "declined" | "cancelled" | "expired";
+        PartySettings: {
+            enabled: boolean;
+            min_notice_hours: number;
+            max_per_day: number;
+            min_order_paise: number;
+            /** @description The restaurant brings the food itself */
+            delivers: boolean;
+        };
+        PartyRules: {
+            enabled: boolean;
+            deposit_percent: number;
+            /** @description Until this long before the party the deposit comes back */
+            free_cancel_hours: number;
+            /** @description The rest is due this long before the party */
+            balance_due_hours: number;
+            reply_hours: number;
+            quote_hours: number;
+            max_ahead_days: number;
+        };
+        PartyTerms: {
+            enabled: boolean;
+            min_notice_hours: number;
+            max_per_day: number;
+            min_order_paise: number;
+            delivers: boolean;
+            rules: components["schemas"]["PartyRules"];
+            min_guests: number;
+        };
+        PartyLine: {
+            /**
+             * Format: uuid
+             * @description Absent for a line the restaurant added
+             */
+            item_id?: string;
+            name: string;
+            options: string;
+            quantity: number;
+            unit_price_paise: number;
+            is_veg: boolean;
+        };
+        PartyRequest: {
+            /** Format: uuid */
+            restaurant_id: string;
+            /**
+             * Format: date-time
+             * @description On the hour or half hour
+             */
+            event_at: string;
+            guests: number;
+            /** @enum {string} */
+            fulfilment: "pickup" | "restaurant";
+            address?: components["schemas"]["Address"];
+            lines: {
+                /** Format: uuid */
+                item_id: string;
+                /** Format: uuid */
+                variant_id?: string;
+                quantity: number;
+            }[];
+            note: string;
+            idempotency_key: string;
+        };
+        PartyQuote: {
+            lines: components["schemas"]["PartyLine"][];
+            note: string;
+            bill: components["schemas"]["Bill"];
+            deposit_paise: number;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            balance_due_at: string;
+            /** Format: date-time */
+            free_cancel_until: string;
+        };
+        Party: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            status: components["schemas"]["PartyStatus"];
+            /** Format: uuid */
+            restaurant_id: string;
+            restaurant_name: string;
+            /** Format: date-time */
+            event_at: string;
+            guests: number;
+            /** @enum {string} */
+            fulfilment: "pickup" | "restaurant";
+            address?: string;
+            distance_m?: number;
+            note: string;
+            /** @description What the customer asked for, at menu prices */
+            lines: components["schemas"]["PartyLine"][];
+            /** Format: date-time */
+            reply_by: string;
+            /** Format: date-time */
+            created_at: string;
+            quote?: components["schemas"]["PartyQuote"];
+            paid_paise: number;
+            /** @description What the customer can pay now. deposit_paise is 0 when only the whole amount is taken. */
+            pay?: {
+                deposit_paise: number;
+                rest_paise: number;
+            };
+            can_cancel: boolean;
+            /** @description What would come back if the customer cancelled now */
+            cancel_refund_paise: number;
+            /** @enum {string} */
+            closed_by?: "customer" | "restaurant" | "admin" | "unpaid";
+            close_reason?: string;
+            /** Format: date-time */
+            closed_at?: string;
+            refund_paise: number;
+            /** Format: uuid */
+            order_id?: string;
+        };
+        GiftCard: {
+            /** Format: uuid */
+            id: string;
+            amount_paise: number;
+            to_name: string;
+            from_name: string;
+            message: string;
+            status: components["schemas"]["GiftStatus"];
+            /** @description Set while the card can be used */
+            code?: string;
+            /** @description The link to send; the code sits after the # */
+            url?: string;
+            /** Format: date-time */
+            bought_at?: string;
+            /** Format: date-time */
+            expires_at?: string;
+            /**
+             * Format: date-time
+             * @description Set while the buyer can take it back
+             */
+            refund_until?: string;
+        };
+        GiftLook: {
+            amount_paise: number;
+            to_name: string;
+            from_name: string;
+            message: string;
+            status: components["schemas"]["GiftStatus"];
+            /** Format: date-time */
+            expires_at?: string;
+        };
+        AdminGiftCards: {
+            unused_cards: number;
+            unused_paise: number;
+            has_more: boolean;
+            cards: components["schemas"]["AdminGiftCard"][];
+        };
+        AdminGiftCard: {
+            /** Format: uuid */
+            id: string;
+            amount_paise: number;
+            status: components["schemas"]["GiftStatus"];
+            /** Format: date-time */
+            bought_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            closed_at?: string;
+            /** Format: uuid */
+            buyer_id: string;
+            /** Format: uuid */
+            redeemed_by?: string;
+        };
+        MemberPeriod: components["schemas"]["MemberBenefits"] & {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            price_paise: number;
+            /** @enum {string} */
+            method: "online" | "wallet";
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            /** @description Orders it saved on */
+            orders: number;
+            saved_paise: number;
+            /**
+             * Format: date-time
+             * @description Set while cancelling gives a full refund
+             */
+            refund_until?: string;
+        };
+        Membership: {
+            current?: components["schemas"]["MemberPeriod"];
+            next?: components["schemas"]["MemberPeriod"];
+        };
+        JoinedMembership: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "pending" | "active" | "cancelled";
+            checkout_url?: string;
+            membership: components["schemas"]["Membership"];
+        };
+        QuoteMember: {
+            name: string;
+            /** Format: date-time */
+            ends_at: string;
+            /** @description More food that makes delivery free (0 when it is, or doesn't apply) */
+            free_delivery_gap_paise: number;
+        };
+        MemberOffer: {
+            /** Format: uuid */
+            plan_id: string;
+            name: string;
+            price_paise: number;
+            days: number;
+            /** @description What joining would save on this cart */
+            saving_paise: number;
         };
         CouponInput: {
             /** @description 3-20 letters or digits; upper-cased. Ignored on update. */
@@ -1542,6 +3445,53 @@ export interface components {
             uses: number;
             discount_given_paise: number;
             live_now: boolean;
+            /** @description Made by the restaurant itself */
+            self_serve: boolean;
+            /** @description Switched off by our team, so the restaurant can't switch it on */
+            stopped: boolean;
+            /** @description Only for people who never ordered from the restaurant */
+            new_here_only: boolean;
+        };
+        OfferLimits: {
+            /** @description false: no new offers; running ones keep going */
+            enabled: boolean;
+            max_percent: number;
+            /** @description The most one order can get off */
+            max_off_paise: number;
+            /** @description Running or planned at once in one outlet */
+            max_live: number;
+            max_days: number;
+        };
+        OwnOffer: components["schemas"]["Coupon"] & {
+            delivered: number;
+            /** @description Food delivered with it, after the discount */
+            sales_paise: number;
+            /** @description People whose first delivered order here used it */
+            new_customers: number;
+        };
+        OwnOffers: {
+            limits: components["schemas"]["OfferLimits"];
+            offers: components["schemas"]["OwnOffer"][];
+        };
+        NewOffer: {
+            /** @description 3-20 letters or digits; upper-cased */
+            code: string;
+            title: string;
+            /** @enum {string} */
+            kind: "percent" | "flat";
+            /** @description percent: basis points; flat: paise */
+            value: number;
+            /** @description Required for percent */
+            max_discount_paise?: number;
+            min_order_paise: number;
+            new_here_only?: boolean;
+            /** @default 1 */
+            per_user_limit: number;
+            total_limit?: number | null;
+            /** Format: date-time */
+            starts_at?: string | null;
+            /** Format: date-time */
+            ends_at: string;
         };
         Quote: {
             restaurant_name: string;
@@ -1549,9 +3499,15 @@ export interface components {
             bill: components["schemas"]["Bill"];
             eta_minutes: number;
             coupon?: components["schemas"]["CouponResult"];
+            /** @description This restaurant lets customers collect */
+            pickup_available: boolean;
+            /** @description Group order: each person's part */
+            split?: components["schemas"]["Share"][];
             /** @description Offer 'pay from wallet' when it covers the total */
             wallet_balance_paise: number;
             delays?: components["schemas"]["Delays"];
+            member?: components["schemas"]["QuoteMember"];
+            member_offer?: components["schemas"]["MemberOffer"];
             offers: components["schemas"]["Offer"][];
         };
         StatusEvent: {
@@ -1587,9 +3543,27 @@ export interface components {
             payment_expires_at?: string;
             /** @enum {string} */
             refund_to?: "source" | "wallet";
+            fulfilment: components["schemas"]["OrderFulfilment"];
+            /**
+             * Format: uuid
+             * @description The party order it came from
+             */
+            party_id?: string;
             /**
              * Format: date-time
-             * @description Promised delivery time of an open order
+             * @description Start of the half-hour slot the customer picked
+             */
+            scheduled_for?: string;
+            receiver?: components["schemas"]["Receiver"];
+            /** @description Restaurant: leave the bill out of the bag */
+            hide_bill?: boolean;
+            /** @description Group order: each person's part (customer only) */
+            split?: components["schemas"]["Share"][];
+            /** @description Customer: the receiver's tracking link, to share */
+            track_url?: string;
+            /**
+             * Format: date-time
+             * @description Promised delivery (or pickup) time of an open order
              */
             arrive_by?: string;
             /** @description Customer: the Cancel button works now */
@@ -1614,7 +3588,7 @@ export interface components {
             delivery_lat?: number;
             delivery_lng?: number;
             delivery_note?: string;
-            /** @description Customer only */
+            /** @description Customer only: for the rider, or for the counter on pickup orders */
             delivery_otp?: string;
             /** @description Assigned rider only */
             pickup_otp?: string;
@@ -1693,6 +3667,15 @@ export interface components {
                 "application/json": components["schemas"]["Order"];
             };
         };
+        /** @description The group order as the caller may see it */
+        Group: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Group"];
+            };
+        };
         /** @description Orders */
         OrderList: {
             headers: {
@@ -1707,8 +3690,21 @@ export interface components {
     };
     parameters: {
         OrderID: string;
+        GroupCode: string;
     };
     requestBodies: {
+        Code: {
+            content: {
+                "application/json": {
+                    code: string;
+                };
+            };
+        };
+        MemberPlan: {
+            content: {
+                "application/json": components["schemas"]["MemberPlanInput"];
+            };
+        };
         Coupon: {
             content: {
                 "application/json": components["schemas"]["CouponInput"];
@@ -1878,6 +3874,216 @@ export interface operations {
         responses: {
             200: components["responses"]["Order"];
             409: components["responses"]["Error"];
+        };
+    };
+    rescheduleOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: date-time
+                     * @description Start of a slot from GET /v1/restaurants/{id}/slots
+                     */
+                    scheduled_for: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Order"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    trackOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Order progress */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tracking"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    startGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    restaurant_id: string;
+                    /** @description What the others see */
+                    name: string;
+                    /** @description The host's own dishes so far */
+                    lines: components["schemas"]["CartLine"][];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Group"];
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Group"];
+            404: components["responses"]["Error"];
+        };
+    };
+    cancelGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Group"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    joinGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Group"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    setGroupLines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    lines: components["schemas"]["CartLine"][];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Group"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    setGroupDone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    done: boolean;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Group"];
+            409: components["responses"]["Error"];
+        };
+    };
+    lockGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    locked: boolean;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Group"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    leaveGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: components["parameters"]["GroupCode"];
+                personID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Group"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     payOrder: {
@@ -2233,6 +4439,975 @@ export interface operations {
             400: components["responses"]["Error"];
         };
     };
+    listMemberPlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plans */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        plans: components["schemas"]["MemberPlan"][];
+                    };
+                };
+            };
+        };
+    };
+    getMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Membership */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Membership"];
+                };
+            };
+        };
+    };
+    joinMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    plan_id: string;
+                    /** @description The price the customer saw; 409 plan_changed when it differs */
+                    price_paise: number;
+                    /** @enum {string} */
+                    method: "online" | "wallet";
+                    idempotency_key: string;
+                    /** @description Where the payment page sends them back; joined=<id> is added to it */
+                    return_url?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Bought or waiting for payment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinedMembership"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    checkMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How the purchase stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinedMembership"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    cancelMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    refund_to?: "source" | "wallet";
+                };
+            };
+        };
+        responses: {
+            /** @description What is left */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Membership"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getReferralOffer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The offer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferralRules"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getReferral: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Invites */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Referral"];
+                };
+            };
+        };
+    };
+    useReferral: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Code"];
+        responses: {
+            /** @description Joined */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Referral"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    adminReferrals: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferralReport"];
+                };
+            };
+        };
+    };
+    adminPutReferralRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferralRules"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferralRules"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    adminAllowReferral: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paid */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        status: string;
+                    };
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    listGiftCards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cards */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cards: components["schemas"]["GiftCard"][];
+                    };
+                };
+            };
+        };
+    };
+    buyGiftCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    amount_paise: number;
+                    to_name?: string;
+                    from_name?: string;
+                    message?: string;
+                    idempotency_key: string;
+                    /** @description Where the payment page sends them back; bought=<id> is added to it */
+                    return_url?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Waiting for payment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        checkout_url?: string;
+                        card: components["schemas"]["GiftCard"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    lookAtGiftCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Code"];
+        responses: {
+            /** @description The card */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GiftLook"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    redeemGiftCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["Code"];
+        responses: {
+            /** @description Added */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        amount_paise: number;
+                        balance_paise: number;
+                    };
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    checkGiftCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The card */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GiftCard"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    cancelGiftCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The card */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GiftCard"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    partyTerms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Terms */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartyTerms"];
+                };
+            };
+        };
+    };
+    savePartySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartySettings"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartyTerms"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    restaurantParties: {
+        parameters: {
+            query?: {
+                past?: boolean;
+            };
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Party orders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        parties: components["schemas"]["Party"][];
+                    };
+                };
+            };
+        };
+    };
+    listParties: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Party orders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        parties: components["schemas"]["Party"][];
+                    };
+                };
+            };
+        };
+    };
+    askParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartyRequest"];
+            };
+        };
+        responses: {
+            /** @description Sent to the restaurant */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Party order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    askPartyChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    note: string;
+                    guests?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Sent back */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    payParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    part: "deposit" | "rest";
+                    /** @enum {string} */
+                    method: "online" | "wallet";
+                    /** @description Where the payment page sends them back; paid=1 is added to it */
+                    return_url?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description A page to pay on, or the party paid from the wallet */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        checkout_url?: string;
+                        party: components["schemas"]["Party"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    checkParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Party order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    cancelParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    refund_to?: "source" | "wallet";
+                };
+            };
+        };
+        responses: {
+            /** @description Cancelled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    quoteParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    lines: components["schemas"]["PartyLine"][];
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Sent to the customer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    declineParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Declined */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    callOffParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Cancelled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    adminParties: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["PartyStatus"];
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Party orders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        rules: components["schemas"]["PartyRules"];
+                        parties: components["schemas"]["Party"][];
+                        has_more: boolean;
+                    };
+                };
+            };
+        };
+    };
+    adminCancelParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Cancelled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    adminSavePartyRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartyRules"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartyRules"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    adminGiftCards: {
+        parameters: {
+            query?: {
+                status?: "active" | "redeemed" | "cancelled" | "expired";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cards */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminGiftCards"];
+                };
+            };
+        };
+    };
+    adminListMemberPlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plans */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        plans: components["schemas"]["AdminMemberPlan"][];
+                    };
+                };
+            };
+        };
+    };
+    adminCreateMemberPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["MemberPlan"];
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMemberPlan"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    adminUpdateMemberPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["MemberPlan"];
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMemberPlan"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
     adminListCoupons: {
         parameters: {
             query?: never;
@@ -2271,6 +5446,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Coupon"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    adminGetOfferLimits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Limits */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferLimits"];
+                };
+            };
+        };
+    };
+    adminPutOfferLimits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferLimits"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferLimits"];
                 };
             };
             400: components["responses"]["Error"];
@@ -3081,6 +6301,692 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    restaurantInsights: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Insights */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Insights"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getPosSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Setup */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosSetup"];
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    createPosKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Made */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        key: components["schemas"]["PosKey"];
+                        secret: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    revokePosKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+                keyID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stopped */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    savePosWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    url: string;
+                    /** @description Replace the signing secret */
+                    new_secret?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosSetup"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    testPosWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description On its way */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    posOrders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Orders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        orders: components["schemas"]["PosOrder"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+        };
+    };
+    posOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosOrder"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    posOrderStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PosStatus"];
+            };
+        };
+        responses: {
+            /** @description Order now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosOrder"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    posMenu: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Menu */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosMenu"];
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    posSyncMenu: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PosMenuInput"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        created: number;
+                        updated: number;
+                        unchanged: number;
+                        /** @description Coded dishes left out and so taken off sale */
+                        hidden: number;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    posStock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    items: {
+                        code: string;
+                        is_available: boolean;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Codes that are on no dish */
+                        unknown: string[];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    posStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    is_accepting_orders: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        is_accepting_orders: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    restaurantOffers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Offers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnOffers"];
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    createRestaurantOffer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewOffer"];
+            };
+        };
+        responses: {
+            /** @description Created and running */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnOffer"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    changeRestaurantOffer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+                offerID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    is_active: boolean;
+                    /** Format: date-time */
+                    ends_at: string;
+                    total_limit: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    combinedSales: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sales */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CombinedSales"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    listRiskCases: {
+        parameters: {
+            query?: {
+                status?: "open" | "closed";
+                kind?: components["schemas"]["RiskKind"];
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cases */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cases: components["schemas"]["RiskCase"][];
+                        has_more: boolean;
+                    };
+                };
+            };
+        };
+    };
+    closeRiskCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Closed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        status?: string;
+                    };
+                };
+            };
+            409: components["responses"]["Error"];
+        };
+    };
+    getAnalytics: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description Included; at most 366 days */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per day and zone with any orders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Analytics"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    getCohorts: {
+        parameters: {
+            query: {
+                by: "week" | "month";
+                /** @description Customers whose first order was in this zone */
+                zone_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The last 8 weeks or 6 months, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cohorts: components["schemas"]["Cohort"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    listRiskAccounts: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accounts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        accounts: components["schemas"]["RiskAccount"][];
+                        has_more: boolean;
+                    };
+                };
+            };
+        };
+    };
+    setRiskState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    state: components["schemas"]["RiskState"];
+                    /** @description Why; needed to limit or block */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        state?: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getRiskRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskRules"];
+                };
+            };
+        };
+    };
+    putRiskRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskRules"];
+                };
+            };
+            400: components["responses"]["Error"];
         };
     };
     adminRestaurantAlerts: {

@@ -5,7 +5,7 @@ import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable,
 import { Button, Screen, T } from "@/components/ui";
 import { useChat } from "@/lib/chat";
 import { useI18n } from "@/lib/i18n";
-import type { Shown } from "@/lib/messages";
+import type { Shown } from "@fd/customer-core/messages";
 import { colors, fontFamily, fontSize, radius, space, touch } from "@/lib/theme";
 
 /** A conversation with the rider (order:<id>) or with our support team (support:me). */

@@ -1,5 +1,5 @@
 import type { Address, AddressInput } from "@fd/api-client";
-import type { MessageKey } from "@fd/i18n";
+import { pickAddress, removeAddress } from "@fd/customer-core/addresses";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
@@ -44,12 +44,6 @@ function useChosenId() {
     },
     () => chosenId,
   );
-}
-
-/** The chosen address, else the default, else the first; undefined while loading or when none are saved. */
-export function pickAddress(list: Address[] | undefined, chosen: string | null): Address | undefined {
-  if (!list?.length) return undefined;
-  return list.find((a) => a.id === chosen) ?? list.find((a) => a.is_default) ?? list[0];
 }
 
 export type DeliveryPlace =
@@ -121,17 +115,6 @@ export function useMakeDefault() {
   });
 }
 
-/** Same rule as the server: deleting the default makes the newest remaining one the default. */
-export function removeAddress(list: Address[], id: string): Address[] {
-  const gone = list.find((a) => a.id === id);
-  const rest = list.filter((a) => a.id !== id);
-  if (gone?.is_default && rest.length && !rest.some((a) => a.is_default)) {
-    // The list is default-first then newest-first, so rest[0] is the newest.
-    return rest.map((a, i) => ({ ...a, is_default: i === 0 }));
-  }
-  return rest;
-}
-
 export async function checkAddress(input: AddressInput) {
   const { data, error } = await api.identity.POST("/v1/me/addresses/check", { body: input });
   if (error) fail(error);
@@ -145,10 +128,4 @@ export async function reversePlace(lat: number, lng: number): Promise<string | n
   } catch {
     return null;
   }
-}
-
-/** "Home", "Work", or the customer's own name for an "other" address. */
-export function labelOf(t: (k: MessageKey) => string, a: Pick<Address, "label" | "label_note">): string {
-  if (a.label === "other" && a.label_note) return a.label_note;
-  return t(`address.label.${a.label}` as MessageKey);
 }

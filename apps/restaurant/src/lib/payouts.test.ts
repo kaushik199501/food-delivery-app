@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { breakdown, invoiceFile, statusOf } from "./payouts";
 
 const base = {
-  orders: 2, food_paise: 104000, commission_paise: 20800, commission_gst_paise: 3744, adjustments_paise: 0,
+  orders: 2, food_paise: 104000, commission_paise: 20800, commission_gst_paise: 3744, ads_paise: 0, ads_gst_paise: 0, adjustments_paise: 0,
   net_paise: 79456, tds_paise: 104, tcs_paise: 0, pay_paise: 79352, next_run_on: "2026-12-28", has_pan: true,
 };
 

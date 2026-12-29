@@ -26,7 +26,7 @@ The first login shows a QR code for an authenticator app; later logins ask for t
 Admins see everything. Other staff get in too and see only their areas (#30): `staff_ops`
 (live map, orders, riders, zones), `staff_support` (orders, refunds, complaints, reviews, chats,
 customers), `staff_catalog` (restaurants, sign-ups, menus, banners), `staff_finance` (payments,
-payouts, rider cash) and `staff_marketing` (coupons, banners, messages). Admins add colleagues
+payouts, rider cash) and `staff_marketing` (coupons, ads, banners, messages). Admins add colleagues
 in **Staff**; `idctl create-staff -role staff_support` works too.
 
 ## Screens
@@ -54,6 +54,13 @@ in **Staff**; `idctl create-staff -role staff_support` works too.
 - **Home banners**: what customers see at the top of the app. Add one with a title, subtitle and what
   a tap opens (a restaurant, a collection, a cuisine or a search), optional start and end dates, then a
   picture. Switch on/off and reorder with one click (instant, undone if the server refuses).
+- **Membership** (#40): the plans on sale, their benefits, price and refund days, and how many members each has. Changes
+  apply to new purchases only.
+- **Invites** (#41): rewards and limits, the last 30 days, and invites refused as self-referrals, which can be paid after all.
+- **Gift cards** (#42): cards sold, their status and what unused ones still owe. Codes, names and messages are never shown.
+- **Party orders** (#43): every request and booking, cancelling with everything back, and the rules (deposit, times).
+- **Ads** (#46): approve or refuse restaurants' ads, stop a running one, see 30 days of views, paid taps, earnings and orders, and set
+  prices, budgets and how many ads show. Marketing decides; finance and support can look.
 - **Coupons**: every coupon with what it gives, where, who pays (platform or the restaurant), limits,
   uses and total given. Add or edit with field-level errors; switch on/off with one click (instant,
   undone if refused). Codes can't change once made; private coupons work only when typed.

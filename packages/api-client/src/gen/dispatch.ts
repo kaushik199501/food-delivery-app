@@ -106,6 +106,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dispatch/rider/trip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The trip in hand as ordered stops, one or two orders (rider) */
+        get: operations["getRiderTrip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/dispatch/rider/trips": {
         parameters: {
             query?: never;
@@ -348,6 +365,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dispatch/admin/risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Riders whose positions look false, latest sign first (operations) */
+        get: operations["listRiderRisk"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/risk/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a rider's case dealt with; new signs open a new one (operations) */
+        post: operations["closeRiderRisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/risk/riders/{riderID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Block a rider (offline at once, can't sign in) or let them back (operations) */
+        put: operations["setRiderBlocked"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/dispatch/admin/rider-rules": {
         parameters: {
             query?: never;
@@ -359,6 +427,24 @@ export interface paths {
         get: operations["getRiderRules"];
         /** Change rider rules; fields left out keep their value (admin) */
         put: operations["putRiderRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/rider-levels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What silver and gold riders need and get (admin) */
+        get: operations["getLevelRules"];
+        /** Change the level rules; fields left out keep their value (admin) */
+        put: operations["putLevelRules"];
         post?: never;
         delete?: never;
         options?: never;
@@ -447,6 +533,145 @@ export interface paths {
         put: operations["updateIncentive"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/rider/level": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The rider's level, the numbers behind it and what each level needs and gives (rider) */
+        get: operations["getRiderLevel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/rider/shifts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Shifts to book in the next 7 days, and how the last two weeks went (rider) */
+        get: operations["listRiderShifts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/rider/shifts/{id}/book": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take a place on a shift (rider) */
+        post: operations["bookShift"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/rider/shifts/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give the place back, up to the cut-off before the start (rider) */
+        post: operations["cancelShiftBooking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/shifts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 14 days of shifts with bookings and attendance (staff) */
+        get: operations["listShifts"];
+        put?: never;
+        /** Open a shift, on one day or several in a row (staff) */
+        post: operations["createShifts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/shifts/{id}/riders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who booked a shift and how it went (staff) */
+        get: operations["listShiftRiders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/shifts/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Call a shift off before it starts; riders who booked it are told (staff) */
+        post: operations["cancelShift"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/boosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Extra pay per trip that is on now (staff) */
+        get: operations["listBoosts"];
+        put?: never;
+        /** Switch extra pay on for a zone or everywhere; it ends by itself (staff) */
+        post: operations["startBoost"];
+        /** Switch extra pay off (staff). Trips already offered keep it. */
+        delete: operations["stopBoost"];
         options?: never;
         head?: never;
         patch?: never;
@@ -541,6 +766,193 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        Level: "bronze" | "silver" | "gold";
+        LevelRules: {
+            silver_trips: number;
+            /**
+             * Format: double
+             * @description Average stars, 1 to 5
+             */
+            silver_rating: number;
+            silver_acceptance_pct: number;
+            silver_completion_pct: number;
+            /** @description Shifts open this many days sooner */
+            silver_early_days: number;
+            /** @description More on daily bonuses */
+            silver_bonus_pct: number;
+            gold_trips: number;
+            /**
+             * Format: double
+             * @description Average stars, 1 to 5
+             */
+            gold_rating: number;
+            gold_acceptance_pct: number;
+            gold_completion_pct: number;
+            /** @description Shifts open this many days sooner */
+            gold_early_days: number;
+            /** @description More on daily bonuses */
+            gold_bonus_pct: number;
+        };
+        LevelRulesInput: {
+            silver_trips?: number;
+            /**
+             * Format: double
+             * @description Average stars, 1 to 5
+             */
+            silver_rating?: number;
+            silver_acceptance_pct?: number;
+            silver_completion_pct?: number;
+            /** @description Shifts open this many days sooner */
+            silver_early_days?: number;
+            /** @description More on daily bonuses */
+            silver_bonus_pct?: number;
+            gold_trips?: number;
+            /**
+             * Format: double
+             * @description Average stars, 1 to 5
+             */
+            gold_rating?: number;
+            gold_acceptance_pct?: number;
+            gold_completion_pct?: number;
+            /** @description Shifts open this many days sooner */
+            gold_early_days?: number;
+            /** @description More on daily bonuses */
+            gold_bonus_pct?: number;
+        };
+        LevelGoal: {
+            trips: number;
+            /** Format: double */
+            rating: number;
+            acceptance_pct: number;
+            completion_pct: number;
+            early_days: number;
+            bonus_pct: number;
+        };
+        RiderLevel: {
+            level: components["schemas"]["Level"];
+            heading: components["schemas"]["Level"];
+            /**
+             * Format: date
+             * @description The next Monday; a level only goes down then, to `heading`
+             */
+            review_on: string;
+            /** @description How many days the numbers cover */
+            days: number;
+            /** @description A number left out is too young to judge and never holds a rider back */
+            stats: {
+                trips: number;
+                /** Format: double */
+                rating?: number;
+                acceptance_pct?: number;
+                completion_pct?: number;
+            };
+            silver: components["schemas"]["LevelGoal"];
+            gold: components["schemas"]["LevelGoal"];
+        };
+        Shift: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description Left out: riders of every zone
+             */
+            zone_id?: string;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            /**
+             * Format: int64
+             * @description For turning up; what was paid, on a past shift
+             */
+            bonus_paise: number;
+            seats_left: number;
+            /** @enum {string} */
+            status: "open" | "booked" | "attended" | "missed";
+            online_minutes: number;
+            /** @description Open to this rider's level before others */
+            early?: boolean;
+        };
+        RiderShifts: {
+            shifts: components["schemas"]["Shift"][];
+            past: components["schemas"]["Shift"][];
+            /** @description A booking can be cancelled until this long before the start */
+            cancel_minutes: number;
+            /** @description Share of the hours to be online for the bonus */
+            attend_pct: number;
+        };
+        ShiftInput: {
+            /** Format: uuid */
+            zone_id?: string | null;
+            /** Format: date */
+            date: string;
+            /** @description HH:MM, India time */
+            start: string;
+            /** @description HH:MM; earlier than start means the next morning */
+            end: string;
+            days: number;
+            seats: number;
+            /** Format: int64 */
+            bonus_paise: number;
+        };
+        AdminShift: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            zone_id?: string;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            seats: number;
+            /** Format: int64 */
+            bonus_paise: number;
+            /** Format: date-time */
+            cancelled_at?: string;
+            booked: number;
+            attended: number;
+            missed: number;
+        };
+        ShiftRider: {
+            /** Format: uuid */
+            rider_id: string;
+            name: string;
+            /** @enum {string} */
+            status: "booked" | "cancelled" | "attended" | "missed";
+            online_minutes: number;
+            /** Format: date-time */
+            last_seen_at?: string;
+            /** Format: int64 */
+            bonus_paise: number;
+        };
+        /** @enum {string} */
+        BoostReason: "rain" | "demand" | "late_night" | "festival";
+        Boost: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description Left out: everywhere
+             */
+            zone_id?: string;
+            reason: components["schemas"]["BoostReason"];
+            /**
+             * Format: int64
+             * @description Per trip
+             */
+            extra_paise: number;
+            /** Format: date-time */
+            ends_at: string;
+        };
+        BoostInput: {
+            /** Format: uuid */
+            zone_id?: string | null;
+            reason: components["schemas"]["BoostReason"];
+            /** Format: int64 */
+            extra_paise: number;
+            hours: number;
+        };
         LiveRider: {
             /** Format: uuid */
             rider_id: string;
@@ -566,6 +978,8 @@ export interface components {
             pickup_lng: number;
             drop_lat: number;
             drop_lng: number;
+            /** @description On one trip with another order */
+            shared: boolean;
             /** @description Offer rounds so far (searching trips) */
             round: number;
             /** Format: date-time */
@@ -590,6 +1004,32 @@ export interface components {
         Location: {
             lat: number;
             lng: number;
+            /** @description The phone says a fake GPS app made this up; refused with fake_location */
+            mocked?: boolean;
+        };
+        RiderRisk: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            rider_id: string;
+            name: string;
+            phone: string;
+            level: string;
+            blocked: boolean;
+            /** @description Positions from a fake GPS app */
+            mocked: number;
+            /** @description Moves no vehicle can make */
+            jumps: number;
+            worst_kmh: number;
+            /** Format: date-time */
+            first_at: string;
+            /** Format: date-time */
+            last_at: string;
+            /** @enum {string} */
+            status: "open" | "closed";
+            note?: string;
+            /** Format: date-time */
+            decided_at?: string;
         };
         RiderHome: {
             online: boolean;
@@ -618,6 +1058,9 @@ export interface components {
              * @description At or above it, no cash orders until a deposit
              */
             cash_limit_paise: number;
+            boost?: components["schemas"]["Boost"];
+            next_shift?: components["schemas"]["Shift"];
+            level?: components["schemas"]["Level"];
         };
         /** @enum {string} */
         KYCStatus: "none" | "verified" | "failed";
@@ -669,6 +1112,7 @@ export interface components {
         AdminRider: components["schemas"]["RiderProfile"] & {
             online: boolean;
             busy: boolean;
+            level: components["schemas"]["Level"];
         };
         Deposit: {
             /** Format: uuid */
@@ -723,6 +1167,11 @@ export interface components {
             trips_done?: number;
             /** @description Rider view: bonus already earned today */
             earned?: boolean;
+            /**
+             * Format: int64
+             * @description Rider view: the part of bonus_paise their level adds
+             */
+            level_extra_paise?: number;
         };
         RiderWeek: {
             /**
@@ -805,6 +1254,13 @@ export interface components {
             unreachable_min_calls: number;
             return_within_m: number;
             at_door_m: number;
+            shift_attend_pct: number;
+            shift_cancel_minutes: number;
+            refuse_fake_gps: boolean;
+            /** @description The fastest a rider can move between two positions */
+            max_speed_kmh: number;
+            /** @description False-looking positions before ops is asked to check */
+            risk_signs: number;
             insurer_name: string;
             insurance_helpline: string;
             /** Format: int64 */
@@ -819,6 +1275,11 @@ export interface components {
             unreachable_min_calls?: number;
             return_within_m?: number;
             at_door_m?: number;
+            shift_attend_pct?: number;
+            shift_cancel_minutes?: number;
+            refuse_fake_gps?: boolean;
+            max_speed_kmh?: number;
+            risk_signs?: number;
             insurer_name?: string;
             insurance_helpline?: string;
             /** Format: int64 */
@@ -842,6 +1303,41 @@ export interface components {
             payout_paise: number;
             /** Format: date-time */
             expires_at: string;
+            /** @description Joins the trip in hand; payout_paise is on top of what that trip pays */
+            added: boolean;
+            /**
+             * Format: int64
+             * @description Rain or rush pay, inside payout_paise
+             */
+            extra_paise?: number;
+            /** @description rain, demand, late_night, traffic or festival */
+            extra_reason?: string;
+            /** @description How much longer the trip gets (added orders) */
+            extra_m?: number;
+        };
+        CurrentTrip: {
+            /** @description In the order to visit them; empty when free */
+            stops: components["schemas"]["Stop"][];
+            /**
+             * Format: int64
+             * @description For every order on the trip
+             */
+            payout_paise: number;
+        };
+        Stop: {
+            /** @enum {string} */
+            kind: "pickup" | "drop";
+            /** Format: uuid */
+            order_id: string;
+            order_code: string;
+            lat: number;
+            lng: number;
+            done: boolean;
+            /**
+             * Format: date-time
+             * @description Food ready by (pickup) or promised by (drop)
+             */
+            by?: string;
         };
         /** @enum {string} */
         TripStatus: "searching" | "assigned" | "delivered" | "undeliverable" | "cancelled";
@@ -867,6 +1363,13 @@ export interface components {
              * @description Collected at the door
              */
             cash_paise?: number;
+            /**
+             * Format: int64
+             * @description Rain or rush pay, inside payout_paise
+             */
+            extra_paise?: number;
+            /** @description Delivered on one trip with another order */
+            shared?: boolean;
         };
         RiderPosition: {
             /** Format: uuid */
@@ -877,6 +1380,8 @@ export interface components {
             rider_id?: string;
             lat?: number;
             lng?: number;
+            /** @description The rider drops another order off before this one */
+            other_stop_first?: boolean;
         };
         DispatchSettings: {
             /** @description How long a rider has to accept */
@@ -890,6 +1395,17 @@ export interface components {
             min_payout_paise: number;
             /** Format: int64 */
             max_payout_paise: number;
+            /** @description Of the customer's surge fee, paid to the rider */
+            surge_share_pct: number;
+            /** @description Offer a second nearby order to a rider on the way to pick up */
+            batching: boolean;
+            /**
+             * Format: int64
+             * @description Pay for the added order, plus the per-km pay for the extra distance
+             */
+            batch_base_paise: number;
+            /** @description How much longer a trip may get */
+            batch_max_extra_m: number;
         };
     };
     responses: {
@@ -920,6 +1436,15 @@ export interface components {
                 "application/json": components["schemas"]["RiderProfile"];
             };
         };
+        /** @description Shifts */
+        RiderShifts: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["RiderShifts"];
+            };
+        };
         /** @description Cash held */
         RiderCash: {
             headers: {
@@ -940,6 +1465,7 @@ export interface components {
         };
     };
     parameters: {
+        ShiftID: string;
         OrderID: string;
         RiderID: string;
     };
@@ -1053,6 +1579,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getRiderTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current trip */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentTrip"];
+                };
             };
         };
     };
@@ -1371,6 +1917,95 @@ export interface operations {
             400: components["responses"]["Error"];
         };
     };
+    listRiderRisk: {
+        parameters: {
+            query?: {
+                status?: "open" | "closed";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cases */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cases: components["schemas"]["RiderRisk"][];
+                        has_more: boolean;
+                    };
+                };
+            };
+        };
+    };
+    closeRiderRisk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Closed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        status?: string;
+                    };
+                };
+            };
+            409: components["responses"]["Error"];
+        };
+    };
+    setRiderBlocked: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                riderID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    blocked: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        blocked?: boolean;
+                    };
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
     getRiderRules: {
         parameters: {
             query?: never;
@@ -1411,6 +2046,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RiderRules"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    getLevelRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LevelRules"];
+                };
+            };
+        };
+    };
+    putLevelRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LevelRulesInput"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LevelRules"];
                 };
             };
             400: components["responses"]["Error"];
@@ -1562,6 +2242,237 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    getRiderLevel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Level */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderLevel"];
+                };
+            };
+        };
+    };
+    listRiderShifts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["RiderShifts"];
+        };
+    };
+    bookShift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ShiftID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["RiderShifts"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    cancelShiftBooking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ShiftID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["RiderShifts"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    listShifts: {
+        parameters: {
+            query?: {
+                /** @description First day; today when left out */
+                from?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Shifts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        shifts: components["schemas"]["AdminShift"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    createShifts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShiftInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        created: number;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    listShiftRiders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ShiftID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Riders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        riders: components["schemas"]["ShiftRider"][];
+                    };
+                };
+            };
+        };
+    };
+    cancelShift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ShiftID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cancelled */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Error"];
+        };
+    };
+    listBoosts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Boosts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        boosts: components["schemas"]["Boost"][];
+                    };
+                };
+            };
+        };
+    };
+    startBoost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoostInput"];
+            };
+        };
+        responses: {
+            /** @description On */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Boost"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    stopBoost: {
+        parameters: {
+            query?: {
+                /** @description Left out: the one that is on everywhere */
+                zone_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Off */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     listSOS: {

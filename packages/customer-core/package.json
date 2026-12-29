@@ -1,0 +1,23 @@
+{
+  "name": "@fd/customer-core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Customer rules shared by the mobile app and the website: cart, customising, reorder, help, ratings, tracking maths",
+  "exports": { "./*": "./src/*.ts" },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fd/api-client": "workspace:*",
+    "@fd/i18n": "workspace:*"
+  },
+  "devDependencies": {
+    "@fd/config": "workspace:*",
+    "eslint": "^9.39.5",
+    "typescript": "5.9.3",
+    "vitest": "^4.1.2"
+  }
+}

@@ -13,6 +13,96 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activeBoosts = `-- name: ActiveBoosts :many
+SELECT id, zone_id, reason, extra_paise, starts_at, ends_at, created_by FROM dispatch.boosts WHERE ends_at > $1 AND starts_at <= $1 ORDER BY extra_paise DESC
+`
+
+func (q *Queries) ActiveBoosts(ctx context.Context, now time.Time) ([]DispatchBoost, error) {
+	rows, err := q.db.Query(ctx, activeBoosts, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DispatchBoost{}
+	for rows.Next() {
+		var i DispatchBoost
+		if err := rows.Scan(
+			&i.ID,
+			&i.ZoneID,
+			&i.Reason,
+			&i.ExtraPaise,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.CreatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const activeJobs = `-- name: ActiveJobs :many
+
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise, zone_id, extra_paise, extra_reason, stars FROM dispatch.jobs WHERE rider_id = $1 AND status = 'assigned' ORDER BY drop_seq, assigned_at
+`
+
+// ---------- Two orders on one trip (#49) ----------
+// What the rider has now, in the order they should drop it off.
+func (q *Queries) ActiveJobs(ctx context.Context, riderID uuid.NullUUID) ([]DispatchJob, error) {
+	rows, err := q.db.Query(ctx, activeJobs, riderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DispatchJob{}
+	for rows.Next() {
+		var i DispatchJob
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.OrderCode,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.PickupLat,
+			&i.PickupLng,
+			&i.DropLat,
+			&i.DropLng,
+			&i.TripM,
+			&i.PayoutPaise,
+			&i.Status,
+			&i.RiderID,
+			&i.Round,
+			&i.RoundAt,
+			&i.CreatedAt,
+			&i.AssignedAt,
+			&i.FinishedAt,
+			&i.CashPaise,
+			&i.TipPaise,
+			&i.PickedUpAt,
+			&i.PromisedAt,
+			&i.ReadyBy,
+			&i.TripID,
+			&i.PickupSeq,
+			&i.DropSeq,
+			&i.FullPayoutPaise,
+			&i.ZoneID,
+			&i.ExtraPaise,
+			&i.ExtraReason,
+			&i.Stars,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const addRiderCash = `-- name: AddRiderCash :exec
 INSERT INTO dispatch.riders (rider_id, cash_paise) VALUES ($1, $2)
 ON CONFLICT (rider_id) DO UPDATE SET cash_paise = dispatch.riders.cash_paise + EXCLUDED.cash_paise, updated_at = now()
@@ -30,7 +120,7 @@ func (q *Queries) AddRiderCash(ctx context.Context, arg AddRiderCashParams) erro
 }
 
 const adminListRiders = `-- name: AdminListRiders :many
-SELECT rider_id, full_name, zone_id, vehicle, vehicle_number, kyc_status, kyc_masked, kyc_checks, kyc_at, cash_paise, created_at
+SELECT rider_id, full_name, zone_id, vehicle, vehicle_number, kyc_status, kyc_masked, kyc_checks, kyc_at, cash_paise, created_at, level
 FROM dispatch.riders
 WHERE ($1::text IS NULL OR kyc_status = $1)
   AND ($2::text IS NULL OR full_name ILIKE '%' || $2 || '%' OR vehicle_number ILIKE '%' || $2 || '%')
@@ -55,6 +145,7 @@ type AdminListRidersRow struct {
 	KycAt         *time.Time    `json:"kyc_at"`
 	CashPaise     int64         `json:"cash_paise"`
 	CreatedAt     time.Time     `json:"created_at"`
+	Level         string        `json:"level"`
 }
 
 func (q *Queries) AdminListRiders(ctx context.Context, arg AdminListRidersParams) ([]AdminListRidersRow, error) {
@@ -78,6 +169,134 @@ func (q *Queries) AdminListRiders(ctx context.Context, arg AdminListRidersParams
 			&i.KycAt,
 			&i.CashPaise,
 			&i.CreatedAt,
+			&i.Level,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminShifts = `-- name: AdminShifts :many
+SELECT s.id, s.zone_id, s.starts_at, s.ends_at, s.seats, s.bonus_paise, s.cancelled_at, s.created_by, s.created_at, count(b.*) FILTER (WHERE b.status = 'booked')::int AS booked,
+       count(b.*) FILTER (WHERE b.status = 'attended')::int AS attended,
+       count(b.*) FILTER (WHERE b.status = 'missed')::int AS missed
+FROM dispatch.shifts s LEFT JOIN dispatch.shift_bookings b ON b.shift_id = s.id
+WHERE s.starts_at >= $1 AND s.starts_at < $2
+GROUP BY s.id ORDER BY s.starts_at LIMIT 300
+`
+
+type AdminShiftsParams struct {
+	Since time.Time `json:"since"`
+	Until time.Time `json:"until"`
+}
+
+type AdminShiftsRow struct {
+	ID          uuid.UUID     `json:"id"`
+	ZoneID      uuid.NullUUID `json:"zone_id"`
+	StartsAt    time.Time     `json:"starts_at"`
+	EndsAt      time.Time     `json:"ends_at"`
+	Seats       int32         `json:"seats"`
+	BonusPaise  int64         `json:"bonus_paise"`
+	CancelledAt *time.Time    `json:"cancelled_at"`
+	CreatedBy   uuid.NullUUID `json:"created_by"`
+	CreatedAt   time.Time     `json:"created_at"`
+	Booked      int32         `json:"booked"`
+	Attended    int32         `json:"attended"`
+	Missed      int32         `json:"missed"`
+}
+
+func (q *Queries) AdminShifts(ctx context.Context, arg AdminShiftsParams) ([]AdminShiftsRow, error) {
+	rows, err := q.db.Query(ctx, adminShifts, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminShiftsRow{}
+	for rows.Next() {
+		var i AdminShiftsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ZoneID,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.Seats,
+			&i.BonusPaise,
+			&i.CancelledAt,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.Booked,
+			&i.Attended,
+			&i.Missed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const allRiderStats = `-- name: AllRiderStats :many
+SELECT r.rider_id, r.level, r.level_reviewed, coalesce(t.trips, 0)::int AS trips, coalesce(t.rating, 0)::float8 AS rating,
+       coalesce(t.ratings, 0)::int AS ratings, coalesce(o.accepted, 0)::int AS accepted, coalesce(o.refused, 0)::int AS refused,
+       coalesce(o.taken_away, 0)::int AS taken_away
+FROM dispatch.riders r
+LEFT JOIN (
+    SELECT j.rider_id, count(*) AS trips, avg(j.stars) AS rating, count(j.stars) AS ratings
+    FROM dispatch.jobs j
+    WHERE j.rider_id IS NOT NULL AND j.status IN ('delivered', 'undeliverable') AND j.finished_at >= $1
+    GROUP BY j.rider_id
+) t ON t.rider_id = r.rider_id
+LEFT JOIN (
+    SELECT f.rider_id, count(*) FILTER (WHERE f.status = 'accepted') AS accepted,
+           count(*) FILTER (WHERE f.status IN ('declined', 'expired') AND k.status <> 'cancelled') AS refused,
+           count(*) FILTER (WHERE f.status = 'reassigned') AS taken_away
+    FROM dispatch.offers f JOIN dispatch.jobs k ON k.order_id = f.order_id
+    WHERE f.offered_at >= $1 AND f.batch_paise IS NULL
+    GROUP BY f.rider_id
+) o ON o.rider_id = r.rider_id
+WHERE t.trips > 0 OR r.level <> 'bronze'
+`
+
+type AllRiderStatsRow struct {
+	RiderID       uuid.UUID   `json:"rider_id"`
+	Level         string      `json:"level"`
+	LevelReviewed pgtype.Date `json:"level_reviewed"`
+	Trips         int32       `json:"trips"`
+	Rating        float64     `json:"rating"`
+	Ratings       int32       `json:"ratings"`
+	Accepted      int32       `json:"accepted"`
+	Refused       int32       `json:"refused"`
+	TakenAway     int32       `json:"taken_away"`
+}
+
+// The same for every rider who worked, plus those with a level to lose.
+func (q *Queries) AllRiderStats(ctx context.Context, since *time.Time) ([]AllRiderStatsRow, error) {
+	rows, err := q.db.Query(ctx, allRiderStats, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AllRiderStatsRow{}
+	for rows.Next() {
+		var i AllRiderStatsRow
+		if err := rows.Scan(
+			&i.RiderID,
+			&i.Level,
+			&i.LevelReviewed,
+			&i.Trips,
+			&i.Rating,
+			&i.Ratings,
+			&i.Accepted,
+			&i.Refused,
+			&i.TakenAway,
 		); err != nil {
 			return nil, err
 		}
@@ -159,10 +378,154 @@ func (q *Queries) AwardsOn(ctx context.Context, arg AwardsOnParams) ([]DispatchI
 	return items, nil
 }
 
+const bookShift = `-- name: BookShift :exec
+INSERT INTO dispatch.shift_bookings (shift_id, rider_id) VALUES ($1, $2)
+ON CONFLICT (shift_id, rider_id) DO UPDATE SET status = 'booked', booked_at = now(), reminded_at = NULL
+WHERE dispatch.shift_bookings.status = 'cancelled'
+`
+
+type BookShiftParams struct {
+	ShiftID uuid.UUID `json:"shift_id"`
+	RiderID uuid.UUID `json:"rider_id"`
+}
+
+func (q *Queries) BookShift(ctx context.Context, arg BookShiftParams) error {
+	_, err := q.db.Exec(ctx, bookShift, arg.ShiftID, arg.RiderID)
+	return err
+}
+
+const cancelBooking = `-- name: CancelBooking :execrows
+UPDATE dispatch.shift_bookings SET status = 'cancelled' WHERE shift_id = $1 AND rider_id = $2 AND status = 'booked'
+`
+
+type CancelBookingParams struct {
+	ShiftID uuid.UUID `json:"shift_id"`
+	RiderID uuid.UUID `json:"rider_id"`
+}
+
+func (q *Queries) CancelBooking(ctx context.Context, arg CancelBookingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, cancelBooking, arg.ShiftID, arg.RiderID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const cancelShift = `-- name: CancelShift :one
+UPDATE dispatch.shifts SET cancelled_at = $1::timestamptz WHERE id = $2 AND cancelled_at IS NULL AND starts_at > $1::timestamptz RETURNING starts_at, ends_at
+`
+
+type CancelShiftParams struct {
+	Now time.Time `json:"now"`
+	ID  uuid.UUID `json:"id"`
+}
+
+type CancelShiftRow struct {
+	StartsAt time.Time `json:"starts_at"`
+	EndsAt   time.Time `json:"ends_at"`
+}
+
+func (q *Queries) CancelShift(ctx context.Context, arg CancelShiftParams) (CancelShiftRow, error) {
+	row := q.db.QueryRow(ctx, cancelShift, arg.Now, arg.ID)
+	var i CancelShiftRow
+	err := row.Scan(&i.StartsAt, &i.EndsAt)
+	return i, err
+}
+
+const cancelShiftBookings = `-- name: CancelShiftBookings :many
+UPDATE dispatch.shift_bookings SET status = 'cancelled' WHERE shift_id = $1 AND status = 'booked' RETURNING id, rider_id
+`
+
+type CancelShiftBookingsRow struct {
+	ID      uuid.UUID `json:"id"`
+	RiderID uuid.UUID `json:"rider_id"`
+}
+
+func (q *Queries) CancelShiftBookings(ctx context.Context, shiftID uuid.UUID) ([]CancelShiftBookingsRow, error) {
+	rows, err := q.db.Query(ctx, cancelShiftBookings, shiftID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CancelShiftBookingsRow{}
+	for rows.Next() {
+		var i CancelShiftBookingsRow
+		if err := rows.Scan(&i.ID, &i.RiderID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const claimForTrip = `-- name: ClaimForTrip :one
+UPDATE dispatch.jobs SET status = 'assigned', rider_id = $1, assigned_at = now(), trip_id = $2,
+    pickup_seq = $3, drop_seq = $4, full_payout_paise = payout_paise, payout_paise = $5
+WHERE order_id = $6 AND status = 'searching'
+RETURNING order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise, zone_id, extra_paise, extra_reason, stars
+`
+
+type ClaimForTripParams struct {
+	RiderID     uuid.NullUUID `json:"rider_id"`
+	TripID      uuid.NullUUID `json:"trip_id"`
+	PickupSeq   int16         `json:"pickup_seq"`
+	DropSeq     int16         `json:"drop_seq"`
+	PayoutPaise int64         `json:"payout_paise"`
+	OrderID     uuid.UUID     `json:"order_id"`
+}
+
+func (q *Queries) ClaimForTrip(ctx context.Context, arg ClaimForTripParams) (DispatchJob, error) {
+	row := q.db.QueryRow(ctx, claimForTrip,
+		arg.RiderID,
+		arg.TripID,
+		arg.PickupSeq,
+		arg.DropSeq,
+		arg.PayoutPaise,
+		arg.OrderID,
+	)
+	var i DispatchJob
+	err := row.Scan(
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.PickupLat,
+		&i.PickupLng,
+		&i.DropLat,
+		&i.DropLng,
+		&i.TripM,
+		&i.PayoutPaise,
+		&i.Status,
+		&i.RiderID,
+		&i.Round,
+		&i.RoundAt,
+		&i.CreatedAt,
+		&i.AssignedAt,
+		&i.FinishedAt,
+		&i.CashPaise,
+		&i.TipPaise,
+		&i.PickedUpAt,
+		&i.PromisedAt,
+		&i.ReadyBy,
+		&i.TripID,
+		&i.PickupSeq,
+		&i.DropSeq,
+		&i.FullPayoutPaise,
+		&i.ZoneID,
+		&i.ExtraPaise,
+		&i.ExtraReason,
+		&i.Stars,
+	)
+	return i, err
+}
+
 const claimJob = `-- name: ClaimJob :one
 UPDATE dispatch.jobs SET status = 'assigned', rider_id = $1, assigned_at = now()
 WHERE order_id = $2 AND status = 'searching'
-RETURNING order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at
+RETURNING order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise, zone_id, extra_paise, extra_reason, stars
 `
 
 type ClaimJobParams struct {
@@ -195,6 +558,16 @@ func (q *Queries) ClaimJob(ctx context.Context, arg ClaimJobParams) (DispatchJob
 		&i.CashPaise,
 		&i.TipPaise,
 		&i.PickedUpAt,
+		&i.PromisedAt,
+		&i.ReadyBy,
+		&i.TripID,
+		&i.PickupSeq,
+		&i.DropSeq,
+		&i.FullPayoutPaise,
+		&i.ZoneID,
+		&i.ExtraPaise,
+		&i.ExtraReason,
+		&i.Stars,
 	)
 	return i, err
 }
@@ -253,6 +626,34 @@ func (q *Queries) CloseOffers(ctx context.Context, arg CloseOffersParams) error 
 	return err
 }
 
+const closeRiderOffers = `-- name: CloseRiderOffers :exec
+UPDATE dispatch.offers SET status = 'lost', responded_at = now() WHERE rider_id = $1 AND status = 'offered'
+`
+
+func (q *Queries) CloseRiderOffers(ctx context.Context, riderID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, closeRiderOffers, riderID)
+	return err
+}
+
+const closeRiderRisk = `-- name: CloseRiderRisk :execrows
+UPDATE dispatch.risk_cases SET status = 'closed', note = $1, decided_by = $2, decided_at = now()
+WHERE id = $3 AND status = 'open'
+`
+
+type CloseRiderRiskParams struct {
+	Note      string        `json:"note"`
+	DecidedBy uuid.NullUUID `json:"decided_by"`
+	ID        uuid.UUID     `json:"id"`
+}
+
+func (q *Queries) CloseRiderRisk(ctx context.Context, arg CloseRiderRiskParams) (int64, error) {
+	result, err := q.db.Exec(ctx, closeRiderRisk, arg.Note, arg.DecidedBy, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const closeUnreachable = `-- name: CloseUnreachable :one
 UPDATE dispatch.unreachable SET photo_key = $1, outcome = $2, closed_at = now()
 WHERE order_id = $3 AND rider_id = $4
@@ -287,6 +688,36 @@ func (q *Queries) CloseUnreachable(ctx context.Context, arg CloseUnreachablePara
 	return i, err
 }
 
+const countAttendance = `-- name: CountAttendance :exec
+UPDATE dispatch.shift_bookings b
+SET online_seconds = b.online_seconds + CASE WHEN b.last_seen_at > $1::timestamptz
+        THEN extract(epoch FROM (CAST($2 AS timestamptz) - b.last_seen_at))::int ELSE 0 END,
+    last_seen_at = $2::timestamptz
+FROM dispatch.shifts s
+WHERE s.id = b.shift_id AND b.rider_id = $3 AND b.status = 'booked'
+  AND s.starts_at <= $2::timestamptz AND s.ends_at > $2::timestamptz
+  AND (b.last_seen_at IS NULL OR b.last_seen_at <= $4::timestamptz)
+`
+
+type CountAttendanceParams struct {
+	HereAfter   time.Time `json:"here_after"`
+	Now         time.Time `json:"now"`
+	RiderID     uuid.UUID `json:"rider_id"`
+	CountBefore time.Time `json:"count_before"`
+}
+
+// One location ping during a booked shift. Gaps over 90 seconds are time away;
+// at most one write every 30 seconds.
+func (q *Queries) CountAttendance(ctx context.Context, arg CountAttendanceParams) error {
+	_, err := q.db.Exec(ctx, countAttendance,
+		arg.HereAfter,
+		arg.Now,
+		arg.RiderID,
+		arg.CountBefore,
+	)
+	return err
+}
+
 const countDeliveredSince = `-- name: CountDeliveredSince :one
 SELECT count(*)::int FROM dispatch.jobs
 WHERE rider_id = $1 AND status = 'delivered' AND finished_at >= $2
@@ -299,6 +730,17 @@ type CountDeliveredSinceParams struct {
 
 func (q *Queries) CountDeliveredSince(ctx context.Context, arg CountDeliveredSinceParams) (int32, error) {
 	row := q.db.QueryRow(ctx, countDeliveredSince, arg.RiderID, arg.Since)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countShiftBooked = `-- name: CountShiftBooked :one
+SELECT count(*)::int FROM dispatch.shift_bookings WHERE shift_id = $1 AND status = 'booked'
+`
+
+func (q *Queries) CountShiftBooked(ctx context.Context, shiftID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countShiftBooked, shiftID)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -376,25 +818,30 @@ func (q *Queries) CreateIncentive(ctx context.Context, arg CreateIncentiveParams
 }
 
 const createJob = `-- name: CreateJob :one
-INSERT INTO dispatch.jobs (order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, cash_paise, tip_paise)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+INSERT INTO dispatch.jobs (order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, cash_paise, tip_paise, promised_at, ready_by, zone_id, extra_paise, extra_reason)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 ON CONFLICT (order_id) DO NOTHING
-RETURNING order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at
+RETURNING order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise, zone_id, extra_paise, extra_reason, stars
 `
 
 type CreateJobParams struct {
-	OrderID      uuid.UUID `json:"order_id"`
-	OrderCode    string    `json:"order_code"`
-	CustomerID   uuid.UUID `json:"customer_id"`
-	RestaurantID uuid.UUID `json:"restaurant_id"`
-	PickupLat    float64   `json:"pickup_lat"`
-	PickupLng    float64   `json:"pickup_lng"`
-	DropLat      float64   `json:"drop_lat"`
-	DropLng      float64   `json:"drop_lng"`
-	TripM        int32     `json:"trip_m"`
-	PayoutPaise  int64     `json:"payout_paise"`
-	CashPaise    int64     `json:"cash_paise"`
-	TipPaise     int64     `json:"tip_paise"`
+	OrderID      uuid.UUID     `json:"order_id"`
+	OrderCode    string        `json:"order_code"`
+	CustomerID   uuid.UUID     `json:"customer_id"`
+	RestaurantID uuid.UUID     `json:"restaurant_id"`
+	PickupLat    float64       `json:"pickup_lat"`
+	PickupLng    float64       `json:"pickup_lng"`
+	DropLat      float64       `json:"drop_lat"`
+	DropLng      float64       `json:"drop_lng"`
+	TripM        int32         `json:"trip_m"`
+	PayoutPaise  int64         `json:"payout_paise"`
+	CashPaise    int64         `json:"cash_paise"`
+	TipPaise     int64         `json:"tip_paise"`
+	PromisedAt   *time.Time    `json:"promised_at"`
+	ReadyBy      *time.Time    `json:"ready_by"`
+	ZoneID       uuid.NullUUID `json:"zone_id"`
+	ExtraPaise   int64         `json:"extra_paise"`
+	ExtraReason  string        `json:"extra_reason"`
 }
 
 // Returns no row when the job already exists (event redelivered).
@@ -412,6 +859,11 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (DispatchJ
 		arg.PayoutPaise,
 		arg.CashPaise,
 		arg.TipPaise,
+		arg.PromisedAt,
+		arg.ReadyBy,
+		arg.ZoneID,
+		arg.ExtraPaise,
+		arg.ExtraReason,
 	)
 	var i DispatchJob
 	err := row.Scan(
@@ -435,12 +887,68 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (DispatchJ
 		&i.CashPaise,
 		&i.TipPaise,
 		&i.PickedUpAt,
+		&i.PromisedAt,
+		&i.ReadyBy,
+		&i.TripID,
+		&i.PickupSeq,
+		&i.DropSeq,
+		&i.FullPayoutPaise,
+		&i.ZoneID,
+		&i.ExtraPaise,
+		&i.ExtraReason,
+		&i.Stars,
 	)
 	return i, err
 }
 
+const createShifts = `-- name: CreateShifts :many
+
+INSERT INTO dispatch.shifts (zone_id, starts_at, ends_at, seats, bonus_paise, created_by)
+SELECT $1::uuid, d.starts_at, d.starts_at + make_interval(mins => $2::integer), $3::integer, $4::bigint, $5::uuid
+FROM unnest($6::timestamptz[]) AS d (starts_at)
+RETURNING id
+`
+
+type CreateShiftsParams struct {
+	ZoneID     uuid.NullUUID `json:"zone_id"`
+	Minutes    int32         `json:"minutes"`
+	Seats      int32         `json:"seats"`
+	BonusPaise int64         `json:"bonus_paise"`
+	CreatedBy  uuid.UUID     `json:"created_by"`
+	Starts     []time.Time   `json:"starts"`
+}
+
+// ---------- Shifts and extra pay (#50) ----------
+// The same shift on several days in a row.
+func (q *Queries) CreateShifts(ctx context.Context, arg CreateShiftsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, createShifts,
+		arg.ZoneID,
+		arg.Minutes,
+		arg.Seats,
+		arg.BonusPaise,
+		arg.CreatedBy,
+		arg.Starts,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const dueJobs = `-- name: DueJobs :many
-SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at FROM dispatch.jobs
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise, zone_id, extra_paise, extra_reason, stars FROM dispatch.jobs
 WHERE status = 'searching' AND (round_at IS NULL OR round_at < $1)
 ORDER BY round_at NULLS FIRST
 LIMIT $2
@@ -483,6 +991,16 @@ func (q *Queries) DueJobs(ctx context.Context, arg DueJobsParams) ([]DispatchJob
 			&i.CashPaise,
 			&i.TipPaise,
 			&i.PickedUpAt,
+			&i.PromisedAt,
+			&i.ReadyBy,
+			&i.TripID,
+			&i.PickupSeq,
+			&i.DropSeq,
+			&i.FullPayoutPaise,
+			&i.ZoneID,
+			&i.ExtraPaise,
+			&i.ExtraReason,
+			&i.Stars,
 		); err != nil {
 			return nil, err
 		}
@@ -492,6 +1010,36 @@ func (q *Queries) DueJobs(ctx context.Context, arg DueJobsParams) ([]DispatchJob
 		return nil, err
 	}
 	return items, nil
+}
+
+const endBatchOffers = `-- name: EndBatchOffers :exec
+UPDATE dispatch.offers SET batch_paise = NULL, extra_m = 0
+WHERE rider_id = $1 AND status = 'offered' AND batch_paise IS NOT NULL
+`
+
+// The trip these would have joined is over: they are ordinary offers again.
+func (q *Queries) EndBatchOffers(ctx context.Context, riderID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, endBatchOffers, riderID)
+	return err
+}
+
+const endBoosts = `-- name: EndBoosts :execrows
+UPDATE dispatch.boosts SET ends_at = $1::timestamptz
+WHERE ends_at > $1::timestamptz AND zone_id IS NOT DISTINCT FROM $2::uuid
+`
+
+type EndBoostsParams struct {
+	Now    time.Time     `json:"now"`
+	ZoneID uuid.NullUUID `json:"zone_id"`
+}
+
+// Ends what is on for this zone (NULL is everywhere).
+func (q *Queries) EndBoosts(ctx context.Context, arg EndBoostsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endBoosts, arg.Now, arg.ZoneID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const expediteJob = `-- name: ExpediteJob :exec
@@ -512,7 +1060,7 @@ func (q *Queries) ExpediteJob(ctx context.Context, orderID uuid.UUID) error {
 const finishJob = `-- name: FinishJob :one
 UPDATE dispatch.jobs SET status = $1, finished_at = now()
 WHERE order_id = $2 AND status IN ('searching', 'assigned')
-RETURNING order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at
+RETURNING order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise, zone_id, extra_paise, extra_reason, stars
 `
 
 type FinishJobParams struct {
@@ -544,12 +1092,50 @@ func (q *Queries) FinishJob(ctx context.Context, arg FinishJobParams) (DispatchJ
 		&i.CashPaise,
 		&i.TipPaise,
 		&i.PickedUpAt,
+		&i.PromisedAt,
+		&i.ReadyBy,
+		&i.TripID,
+		&i.PickupSeq,
+		&i.DropSeq,
+		&i.FullPayoutPaise,
+		&i.ZoneID,
+		&i.ExtraPaise,
+		&i.ExtraReason,
+		&i.Stars,
 	)
 	return i, err
 }
 
+const flagLocation = `-- name: FlagLocation :exec
+INSERT INTO dispatch.risk_cases (rider_id, mocked, jumps, worst_kmh, first_at, last_at)
+VALUES ($1, $2, $3, $4, $5, $5)
+ON CONFLICT (rider_id) WHERE status = 'open' DO UPDATE SET
+    mocked = dispatch.risk_cases.mocked + excluded.mocked, jumps = dispatch.risk_cases.jumps + excluded.jumps,
+    worst_kmh = greatest(dispatch.risk_cases.worst_kmh, excluded.worst_kmh), last_at = excluded.last_at
+`
+
+type FlagLocationParams struct {
+	RiderID  uuid.UUID `json:"rider_id"`
+	Mocked   int32     `json:"mocked"`
+	Jumps    int32     `json:"jumps"`
+	WorstKmh int32     `json:"worst_kmh"`
+	At       time.Time `json:"at"`
+}
+
+// Counts a false-looking position on the rider's open case (#53).
+func (q *Queries) FlagLocation(ctx context.Context, arg FlagLocationParams) error {
+	_, err := q.db.Exec(ctx, flagLocation,
+		arg.RiderID,
+		arg.Mocked,
+		arg.Jumps,
+		arg.WorstKmh,
+		arg.At,
+	)
+	return err
+}
+
 const getJob = `-- name: GetJob :one
-SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at FROM dispatch.jobs WHERE order_id = $1
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise, zone_id, extra_paise, extra_reason, stars FROM dispatch.jobs WHERE order_id = $1
 `
 
 func (q *Queries) GetJob(ctx context.Context, orderID uuid.UUID) (DispatchJob, error) {
@@ -576,12 +1162,22 @@ func (q *Queries) GetJob(ctx context.Context, orderID uuid.UUID) (DispatchJob, e
 		&i.CashPaise,
 		&i.TipPaise,
 		&i.PickedUpAt,
+		&i.PromisedAt,
+		&i.ReadyBy,
+		&i.TripID,
+		&i.PickupSeq,
+		&i.DropSeq,
+		&i.FullPayoutPaise,
+		&i.ZoneID,
+		&i.ExtraPaise,
+		&i.ExtraReason,
+		&i.Stars,
 	)
 	return i, err
 }
 
 const getJobForUpdate = `-- name: GetJobForUpdate :one
-SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at FROM dispatch.jobs WHERE order_id = $1 FOR UPDATE
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise, zone_id, extra_paise, extra_reason, stars FROM dispatch.jobs WHERE order_id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetJobForUpdate(ctx context.Context, orderID uuid.UUID) (DispatchJob, error) {
@@ -608,12 +1204,22 @@ func (q *Queries) GetJobForUpdate(ctx context.Context, orderID uuid.UUID) (Dispa
 		&i.CashPaise,
 		&i.TipPaise,
 		&i.PickedUpAt,
+		&i.PromisedAt,
+		&i.ReadyBy,
+		&i.TripID,
+		&i.PickupSeq,
+		&i.DropSeq,
+		&i.FullPayoutPaise,
+		&i.ZoneID,
+		&i.ExtraPaise,
+		&i.ExtraReason,
+		&i.Stars,
 	)
 	return i, err
 }
 
 const getOpenOffer = `-- name: GetOpenOffer :one
-SELECT order_id, rider_id, round, pickup_m, status, offered_at, expires_at, responded_at FROM dispatch.offers
+SELECT order_id, rider_id, round, pickup_m, status, offered_at, expires_at, responded_at, batch_paise, extra_m FROM dispatch.offers
 WHERE order_id = $1 AND rider_id = $2 AND status = 'offered' AND expires_at > now()
 `
 
@@ -634,13 +1240,15 @@ func (q *Queries) GetOpenOffer(ctx context.Context, arg GetOpenOfferParams) (Dis
 		&i.OfferedAt,
 		&i.ExpiresAt,
 		&i.RespondedAt,
+		&i.BatchPaise,
+		&i.ExtraM,
 	)
 	return i, err
 }
 
 const getRider = `-- name: GetRider :one
 
-SELECT rider_id, full_name, zone_id, vehicle, vehicle_number, kyc_status, kyc_sealed, kyc_masked, kyc_checks, kyc_at, cash_paise, created_at, updated_at FROM dispatch.riders WHERE rider_id = $1
+SELECT rider_id, full_name, zone_id, vehicle, vehicle_number, kyc_status, kyc_sealed, kyc_masked, kyc_checks, kyc_at, cash_paise, created_at, updated_at, level, level_reviewed FROM dispatch.riders WHERE rider_id = $1
 `
 
 // ---------- Riders (#24) ----------
@@ -661,6 +1269,8 @@ func (q *Queries) GetRider(ctx context.Context, riderID uuid.UUID) (DispatchRide
 		&i.CashPaise,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Level,
+		&i.LevelReviewed,
 	)
 	return i, err
 }
@@ -674,6 +1284,27 @@ func (q *Queries) GetSetting(ctx context.Context, key string) ([]byte, error) {
 	var value []byte
 	err := row.Scan(&value)
 	return value, err
+}
+
+const getShiftForUpdate = `-- name: GetShiftForUpdate :one
+SELECT id, zone_id, starts_at, ends_at, seats, bonus_paise, cancelled_at, created_by, created_at FROM dispatch.shifts WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) GetShiftForUpdate(ctx context.Context, id uuid.UUID) (DispatchShift, error) {
+	row := q.db.QueryRow(ctx, getShiftForUpdate, id)
+	var i DispatchShift
+	err := row.Scan(
+		&i.ID,
+		&i.ZoneID,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.Seats,
+		&i.BonusPaise,
+		&i.CancelledAt,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const getUnreachable = `-- name: GetUnreachable :one
@@ -782,6 +1413,161 @@ func (q *Queries) InsertSOS(ctx context.Context, arg InsertSOSParams) (DispatchS
 	return i, err
 }
 
+const isRider = `-- name: IsRider :one
+SELECT EXISTS (SELECT 1 FROM dispatch.riders WHERE rider_id = $1)::boolean
+`
+
+func (q *Queries) IsRider(ctx context.Context, riderID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, isRider, riderID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const jobsByIDs = `-- name: JobsByIDs :many
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise, zone_id, extra_paise, extra_reason, stars FROM dispatch.jobs WHERE order_id = ANY($1::uuid[])
+`
+
+func (q *Queries) JobsByIDs(ctx context.Context, orderIds []uuid.UUID) ([]DispatchJob, error) {
+	rows, err := q.db.Query(ctx, jobsByIDs, orderIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DispatchJob{}
+	for rows.Next() {
+		var i DispatchJob
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.OrderCode,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.PickupLat,
+			&i.PickupLng,
+			&i.DropLat,
+			&i.DropLng,
+			&i.TripM,
+			&i.PayoutPaise,
+			&i.Status,
+			&i.RiderID,
+			&i.Round,
+			&i.RoundAt,
+			&i.CreatedAt,
+			&i.AssignedAt,
+			&i.FinishedAt,
+			&i.CashPaise,
+			&i.TipPaise,
+			&i.PickedUpAt,
+			&i.PromisedAt,
+			&i.ReadyBy,
+			&i.TripID,
+			&i.PickupSeq,
+			&i.DropSeq,
+			&i.FullPayoutPaise,
+			&i.ZoneID,
+			&i.ExtraPaise,
+			&i.ExtraReason,
+			&i.Stars,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const joinableJobs = `-- name: JoinableJobs :many
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise, zone_id, extra_paise, extra_reason, stars FROM dispatch.jobs
+WHERE status = 'assigned' AND picked_up_at IS NULL AND trip_id IS NULL AND promised_at IS NOT NULL
+  AND pickup_lat BETWEEN $1 AND $2 AND pickup_lng BETWEEN $3 AND $4
+ORDER BY assigned_at DESC
+LIMIT 20
+`
+
+type JoinableJobsParams struct {
+	LatMin float64 `json:"lat_min"`
+	LatMax float64 `json:"lat_max"`
+	LngMin float64 `json:"lng_min"`
+	LngMax float64 `json:"lng_max"`
+}
+
+// Trips with one order, not picked up yet, at a kitchen in this box.
+func (q *Queries) JoinableJobs(ctx context.Context, arg JoinableJobsParams) ([]DispatchJob, error) {
+	rows, err := q.db.Query(ctx, joinableJobs,
+		arg.LatMin,
+		arg.LatMax,
+		arg.LngMin,
+		arg.LngMax,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DispatchJob{}
+	for rows.Next() {
+		var i DispatchJob
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.OrderCode,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.PickupLat,
+			&i.PickupLng,
+			&i.DropLat,
+			&i.DropLng,
+			&i.TripM,
+			&i.PayoutPaise,
+			&i.Status,
+			&i.RiderID,
+			&i.Round,
+			&i.RoundAt,
+			&i.CreatedAt,
+			&i.AssignedAt,
+			&i.FinishedAt,
+			&i.CashPaise,
+			&i.TipPaise,
+			&i.PickedUpAt,
+			&i.PromisedAt,
+			&i.ReadyBy,
+			&i.TripID,
+			&i.PickupSeq,
+			&i.DropSeq,
+			&i.FullPayoutPaise,
+			&i.ZoneID,
+			&i.ExtraPaise,
+			&i.ExtraReason,
+			&i.Stars,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const leaveTrip = `-- name: LeaveTrip :exec
+UPDATE dispatch.jobs SET trip_id = NULL, pickup_seq = 1, drop_seq = 1,
+    payout_paise = coalesce(full_payout_paise, payout_paise), full_payout_paise = NULL
+WHERE trip_id = $1 AND order_id <> $2 AND status = 'assigned'
+`
+
+type LeaveTripParams struct {
+	TripID  uuid.NullUUID `json:"trip_id"`
+	OrderID uuid.UUID     `json:"order_id"`
+}
+
+// The other order fell away: this one is an ordinary trip again, at full pay.
+func (q *Queries) LeaveTrip(ctx context.Context, arg LeaveTripParams) error {
+	_, err := q.db.Exec(ctx, leaveTrip, arg.TripID, arg.OrderID)
+	return err
+}
+
 const listDeposits = `-- name: ListDeposits :many
 SELECT id, rider_id, amount_paise, method, reference, recorded_by, created_at FROM dispatch.cash_deposits WHERE rider_id = $1 ORDER BY created_at DESC LIMIT $2
 `
@@ -858,7 +1644,9 @@ func (q *Queries) ListIncentives(ctx context.Context) ([]DispatchIncentive, erro
 
 const listRiderOffers = `-- name: ListRiderOffers :many
 SELECT o.order_id, o.pickup_m, o.offered_at, o.expires_at,
-       j.order_code, j.pickup_lat, j.pickup_lng, j.drop_lat, j.drop_lng, j.trip_m, j.payout_paise
+       j.order_code, j.pickup_lat, j.pickup_lng, j.drop_lat, j.drop_lng, j.trip_m, j.extra_paise, j.extra_reason,
+       coalesce(o.batch_paise, j.payout_paise)::bigint AS payout_paise,
+       (o.batch_paise IS NOT NULL)::boolean AS added, o.extra_m
 FROM dispatch.offers o
 JOIN dispatch.jobs j ON j.order_id = o.order_id
 WHERE o.rider_id = $1 AND o.status = 'offered' AND o.expires_at > now() AND j.status = 'searching'
@@ -876,7 +1664,11 @@ type ListRiderOffersRow struct {
 	DropLat     float64   `json:"drop_lat"`
 	DropLng     float64   `json:"drop_lng"`
 	TripM       int32     `json:"trip_m"`
+	ExtraPaise  int64     `json:"extra_paise"`
+	ExtraReason string    `json:"extra_reason"`
 	PayoutPaise int64     `json:"payout_paise"`
+	Added       bool      `json:"added"`
+	ExtraM      int32     `json:"extra_m"`
 }
 
 func (q *Queries) ListRiderOffers(ctx context.Context, riderID uuid.UUID) ([]ListRiderOffersRow, error) {
@@ -899,7 +1691,80 @@ func (q *Queries) ListRiderOffers(ctx context.Context, riderID uuid.UUID) ([]Lis
 			&i.DropLat,
 			&i.DropLng,
 			&i.TripM,
+			&i.ExtraPaise,
+			&i.ExtraReason,
 			&i.PayoutPaise,
+			&i.Added,
+			&i.ExtraM,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRiderRisk = `-- name: ListRiderRisk :many
+SELECT c.id, c.rider_id, c.mocked, c.jumps, c.worst_kmh, c.first_at, c.last_at, c.status, c.note, c.decided_at,
+       coalesce(r.full_name, '')::text AS full_name, coalesce(r.level, '')::text AS level
+FROM dispatch.risk_cases c LEFT JOIN dispatch.riders r ON r.rider_id = c.rider_id
+WHERE c.status = $1 AND c.mocked + c.jumps >= $2::int
+ORDER BY c.last_at DESC LIMIT $4 OFFSET $3
+`
+
+type ListRiderRiskParams struct {
+	Status string `json:"status"`
+	Signs  int32  `json:"signs"`
+	Off    int32  `json:"off"`
+	Lim    int32  `json:"lim"`
+}
+
+type ListRiderRiskRow struct {
+	ID        uuid.UUID  `json:"id"`
+	RiderID   uuid.UUID  `json:"rider_id"`
+	Mocked    int32      `json:"mocked"`
+	Jumps     int32      `json:"jumps"`
+	WorstKmh  int32      `json:"worst_kmh"`
+	FirstAt   time.Time  `json:"first_at"`
+	LastAt    time.Time  `json:"last_at"`
+	Status    string     `json:"status"`
+	Note      string     `json:"note"`
+	DecidedAt *time.Time `json:"decided_at"`
+	FullName  string     `json:"full_name"`
+	Level     string     `json:"level"`
+}
+
+// Open cases with enough signs to look at, or closed ones.
+func (q *Queries) ListRiderRisk(ctx context.Context, arg ListRiderRiskParams) ([]ListRiderRiskRow, error) {
+	rows, err := q.db.Query(ctx, listRiderRisk,
+		arg.Status,
+		arg.Signs,
+		arg.Off,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRiderRiskRow{}
+	for rows.Next() {
+		var i ListRiderRiskRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RiderID,
+			&i.Mocked,
+			&i.Jumps,
+			&i.WorstKmh,
+			&i.FirstAt,
+			&i.LastAt,
+			&i.Status,
+			&i.Note,
+			&i.DecidedAt,
+			&i.FullName,
+			&i.Level,
 		); err != nil {
 			return nil, err
 		}
@@ -912,7 +1777,7 @@ func (q *Queries) ListRiderOffers(ctx context.Context, riderID uuid.UUID) ([]Lis
 }
 
 const listRiderTrips = `-- name: ListRiderTrips :many
-SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at FROM dispatch.jobs
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise, zone_id, extra_paise, extra_reason, stars FROM dispatch.jobs
 WHERE rider_id = $1 AND status IN ('delivered', 'undeliverable')
 ORDER BY finished_at DESC
 LIMIT $2
@@ -953,6 +1818,16 @@ func (q *Queries) ListRiderTrips(ctx context.Context, arg ListRiderTripsParams) 
 			&i.CashPaise,
 			&i.TipPaise,
 			&i.PickedUpAt,
+			&i.PromisedAt,
+			&i.ReadyBy,
+			&i.TripID,
+			&i.PickupSeq,
+			&i.DropSeq,
+			&i.FullPayoutPaise,
+			&i.ZoneID,
+			&i.ExtraPaise,
+			&i.ExtraReason,
+			&i.Stars,
 		); err != nil {
 			return nil, err
 		}
@@ -1019,6 +1894,37 @@ func (q *Queries) ListSOS(ctx context.Context, openOnly bool) ([]ListSOSRow, err
 	return items, nil
 }
 
+const makeBatchOffer = `-- name: MakeBatchOffer :exec
+UPDATE dispatch.offers SET batch_paise = $1, extra_m = $2
+WHERE order_id = $3 AND rider_id = $4 AND status = 'offered'
+`
+
+type MakeBatchOfferParams struct {
+	BatchPaise pgtype.Int8 `json:"batch_paise"`
+	ExtraM     int32       `json:"extra_m"`
+	OrderID    uuid.UUID   `json:"order_id"`
+	RiderID    uuid.UUID   `json:"rider_id"`
+}
+
+func (q *Queries) MakeBatchOffer(ctx context.Context, arg MakeBatchOfferParams) error {
+	_, err := q.db.Exec(ctx, makeBatchOffer,
+		arg.BatchPaise,
+		arg.ExtraM,
+		arg.OrderID,
+		arg.RiderID,
+	)
+	return err
+}
+
+const markLevelsReviewed = `-- name: MarkLevelsReviewed :exec
+UPDATE dispatch.riders SET level_reviewed = $1 WHERE level_reviewed < $1
+`
+
+func (q *Queries) MarkLevelsReviewed(ctx context.Context, monday pgtype.Date) error {
+	_, err := q.db.Exec(ctx, markLevelsReviewed, monday)
+	return err
+}
+
 const markOutboxPublished = `-- name: MarkOutboxPublished :exec
 UPDATE dispatch.outbox SET published_at = now() WHERE id = ANY($1::bigint[])
 `
@@ -1026,6 +1932,42 @@ UPDATE dispatch.outbox SET published_at = now() WHERE id = ANY($1::bigint[])
 func (q *Queries) MarkOutboxPublished(ctx context.Context, ids []int64) error {
 	_, err := q.db.Exec(ctx, markOutboxPublished, ids)
 	return err
+}
+
+const nextShift = `-- name: NextShift :one
+SELECT s.id, s.zone_id, s.starts_at, s.ends_at, s.bonus_paise, b.online_seconds
+FROM dispatch.shift_bookings b JOIN dispatch.shifts s ON s.id = b.shift_id
+WHERE b.rider_id = $1 AND b.status = 'booked' AND s.ends_at > $2 AND s.starts_at < $3
+ORDER BY s.starts_at LIMIT 1
+`
+
+type NextShiftParams struct {
+	RiderID uuid.UUID `json:"rider_id"`
+	Now     time.Time `json:"now"`
+	Until   time.Time `json:"until"`
+}
+
+type NextShiftRow struct {
+	ID            uuid.UUID     `json:"id"`
+	ZoneID        uuid.NullUUID `json:"zone_id"`
+	StartsAt      time.Time     `json:"starts_at"`
+	EndsAt        time.Time     `json:"ends_at"`
+	BonusPaise    int64         `json:"bonus_paise"`
+	OnlineSeconds int32         `json:"online_seconds"`
+}
+
+func (q *Queries) NextShift(ctx context.Context, arg NextShiftParams) (NextShiftRow, error) {
+	row := q.db.QueryRow(ctx, nextShift, arg.RiderID, arg.Now, arg.Until)
+	var i NextShiftRow
+	err := row.Scan(
+		&i.ID,
+		&i.ZoneID,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.BonusPaise,
+		&i.OnlineSeconds,
+	)
+	return i, err
 }
 
 const offeredRiders = `-- name: OfferedRiders :many
@@ -1054,7 +1996,7 @@ func (q *Queries) OfferedRiders(ctx context.Context, orderID uuid.UUID) ([]uuid.
 
 const openJobs = `-- name: OpenJobs :many
 
-SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at FROM dispatch.jobs WHERE status IN ('searching', 'assigned') ORDER BY created_at LIMIT 500
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise, zone_id, extra_paise, extra_reason, stars FROM dispatch.jobs WHERE status IN ('searching', 'assigned') ORDER BY created_at LIMIT 500
 `
 
 // Admin operations (#30)
@@ -1089,6 +2031,159 @@ func (q *Queries) OpenJobs(ctx context.Context) ([]DispatchJob, error) {
 			&i.CashPaise,
 			&i.TipPaise,
 			&i.PickedUpAt,
+			&i.PromisedAt,
+			&i.ReadyBy,
+			&i.TripID,
+			&i.PickupSeq,
+			&i.DropSeq,
+			&i.FullPayoutPaise,
+			&i.ZoneID,
+			&i.ExtraPaise,
+			&i.ExtraReason,
+			&i.Stars,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openOffersOf = `-- name: OpenOffersOf :many
+SELECT order_id, rider_id, round, pickup_m, status, offered_at, expires_at, responded_at, batch_paise, extra_m FROM dispatch.offers WHERE rider_id = $1 AND status = 'offered' AND expires_at > now()
+`
+
+func (q *Queries) OpenOffersOf(ctx context.Context, riderID uuid.UUID) ([]DispatchOffer, error) {
+	rows, err := q.db.Query(ctx, openOffersOf, riderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DispatchOffer{}
+	for rows.Next() {
+		var i DispatchOffer
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.RiderID,
+			&i.Round,
+			&i.PickupM,
+			&i.Status,
+			&i.OfferedAt,
+			&i.ExpiresAt,
+			&i.RespondedAt,
+			&i.BatchPaise,
+			&i.ExtraM,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openTrip = `-- name: OpenTrip :one
+UPDATE dispatch.jobs SET trip_id = order_id, pickup_seq = $1, drop_seq = $2
+WHERE order_id = $3 AND rider_id = $4 AND status = 'assigned' AND picked_up_at IS NULL AND trip_id IS NULL
+RETURNING order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise, zone_id, extra_paise, extra_reason, stars
+`
+
+type OpenTripParams struct {
+	PickupSeq int16         `json:"pickup_seq"`
+	DropSeq   int16         `json:"drop_seq"`
+	OrderID   uuid.UUID     `json:"order_id"`
+	RiderID   uuid.NullUUID `json:"rider_id"`
+}
+
+// Makes a one-order trip a shared one, if it still can be.
+func (q *Queries) OpenTrip(ctx context.Context, arg OpenTripParams) (DispatchJob, error) {
+	row := q.db.QueryRow(ctx, openTrip,
+		arg.PickupSeq,
+		arg.DropSeq,
+		arg.OrderID,
+		arg.RiderID,
+	)
+	var i DispatchJob
+	err := row.Scan(
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.PickupLat,
+		&i.PickupLng,
+		&i.DropLat,
+		&i.DropLng,
+		&i.TripM,
+		&i.PayoutPaise,
+		&i.Status,
+		&i.RiderID,
+		&i.Round,
+		&i.RoundAt,
+		&i.CreatedAt,
+		&i.AssignedAt,
+		&i.FinishedAt,
+		&i.CashPaise,
+		&i.TipPaise,
+		&i.PickedUpAt,
+		&i.PromisedAt,
+		&i.ReadyBy,
+		&i.TripID,
+		&i.PickupSeq,
+		&i.DropSeq,
+		&i.FullPayoutPaise,
+		&i.ZoneID,
+		&i.ExtraPaise,
+		&i.ExtraReason,
+		&i.Stars,
+	)
+	return i, err
+}
+
+const pastShifts = `-- name: PastShifts :many
+SELECT s.id, s.zone_id, s.starts_at, s.ends_at, b.status, b.online_seconds, b.bonus_paise
+FROM dispatch.shift_bookings b JOIN dispatch.shifts s ON s.id = b.shift_id
+WHERE b.rider_id = $1 AND b.status IN ('attended', 'missed') AND s.ends_at > $2
+ORDER BY s.starts_at DESC
+LIMIT 30
+`
+
+type PastShiftsParams struct {
+	RiderID uuid.UUID `json:"rider_id"`
+	Since   time.Time `json:"since"`
+}
+
+type PastShiftsRow struct {
+	ID            uuid.UUID     `json:"id"`
+	ZoneID        uuid.NullUUID `json:"zone_id"`
+	StartsAt      time.Time     `json:"starts_at"`
+	EndsAt        time.Time     `json:"ends_at"`
+	Status        string        `json:"status"`
+	OnlineSeconds int32         `json:"online_seconds"`
+	BonusPaise    int64         `json:"bonus_paise"`
+}
+
+func (q *Queries) PastShifts(ctx context.Context, arg PastShiftsParams) ([]PastShiftsRow, error) {
+	rows, err := q.db.Query(ctx, pastShifts, arg.RiderID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PastShiftsRow{}
+	for rows.Next() {
+		var i PastShiftsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ZoneID,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.Status,
+			&i.OnlineSeconds,
+			&i.BonusPaise,
 		); err != nil {
 			return nil, err
 		}
@@ -1118,20 +2213,23 @@ func (q *Queries) PutSetting(ctx context.Context, arg PutSettingParams) error {
 }
 
 const reOffer = `-- name: ReOffer :exec
-INSERT INTO dispatch.offers (order_id, rider_id, round, pickup_m, expires_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO dispatch.offers (order_id, rider_id, round, pickup_m, expires_at, batch_paise, extra_m)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (order_id, rider_id) DO UPDATE
 SET status = 'offered', round = EXCLUDED.round, pickup_m = EXCLUDED.pickup_m,
-    offered_at = now(), expires_at = EXCLUDED.expires_at, responded_at = NULL
+    offered_at = now(), expires_at = EXCLUDED.expires_at, responded_at = NULL,
+    batch_paise = EXCLUDED.batch_paise, extra_m = EXCLUDED.extra_m
 WHERE dispatch.offers.status <> 'accepted'
 `
 
 type ReOfferParams struct {
-	OrderID   uuid.UUID `json:"order_id"`
-	RiderID   uuid.UUID `json:"rider_id"`
-	Round     int32     `json:"round"`
-	PickupM   int32     `json:"pickup_m"`
-	ExpiresAt time.Time `json:"expires_at"`
+	OrderID    uuid.UUID   `json:"order_id"`
+	RiderID    uuid.UUID   `json:"rider_id"`
+	Round      int32       `json:"round"`
+	PickupM    int32       `json:"pickup_m"`
+	ExpiresAt  time.Time   `json:"expires_at"`
+	BatchPaise pgtype.Int8 `json:"batch_paise"`
+	ExtraM     int32       `json:"extra_m"`
 }
 
 // Sends (or sends again, in a later round) the job to one rider.
@@ -1142,6 +2240,8 @@ func (q *Queries) ReOffer(ctx context.Context, arg ReOfferParams) error {
 		arg.Round,
 		arg.PickupM,
 		arg.ExpiresAt,
+		arg.BatchPaise,
+		arg.ExtraM,
 	)
 	return err
 }
@@ -1196,7 +2296,9 @@ func (q *Queries) RecentOpenSOS(ctx context.Context, riderID uuid.UUID) (Dispatc
 }
 
 const releaseJob = `-- name: ReleaseJob :exec
-UPDATE dispatch.jobs SET status = 'searching', rider_id = NULL, assigned_at = NULL, round_at = NULL
+UPDATE dispatch.jobs SET status = 'searching', rider_id = NULL, assigned_at = NULL, round_at = NULL,
+    trip_id = NULL, pickup_seq = 1, drop_seq = 1,
+    payout_paise = coalesce(full_payout_paise, payout_paise), full_payout_paise = NULL
 WHERE order_id = $1 AND status = 'assigned' AND rider_id = $2
 `
 
@@ -1205,9 +2307,55 @@ type ReleaseJobParams struct {
 	RiderID uuid.NullUUID `json:"rider_id"`
 }
 
+// Back to searching, at its full pay if it had joined another trip.
 func (q *Queries) ReleaseJob(ctx context.Context, arg ReleaseJobParams) error {
 	_, err := q.db.Exec(ctx, releaseJob, arg.OrderID, arg.RiderID)
 	return err
+}
+
+const remindShifts = `-- name: RemindShifts :many
+UPDATE dispatch.shift_bookings b SET reminded_at = $1::timestamptz
+FROM dispatch.shifts s
+WHERE s.id = b.shift_id AND b.status = 'booked' AND b.reminded_at IS NULL
+  AND s.starts_at > $1::timestamptz AND s.starts_at <= $2::timestamptz
+RETURNING b.id, b.rider_id, s.starts_at, s.ends_at
+`
+
+type RemindShiftsParams struct {
+	Now   time.Time `json:"now"`
+	Until time.Time `json:"until"`
+}
+
+type RemindShiftsRow struct {
+	ID       uuid.UUID `json:"id"`
+	RiderID  uuid.UUID `json:"rider_id"`
+	StartsAt time.Time `json:"starts_at"`
+	EndsAt   time.Time `json:"ends_at"`
+}
+
+func (q *Queries) RemindShifts(ctx context.Context, arg RemindShiftsParams) ([]RemindShiftsRow, error) {
+	rows, err := q.db.Query(ctx, remindShifts, arg.Now, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RemindShiftsRow{}
+	for rows.Next() {
+		var i RemindShiftsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RiderID,
+			&i.StartsAt,
+			&i.EndsAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const resolveSOS = `-- name: ResolveSOS :one
@@ -1237,6 +2385,37 @@ func (q *Queries) ResolveSOS(ctx context.Context, arg ResolveSOSParams) (Dispatc
 		&i.Note,
 	)
 	return i, err
+}
+
+const riderBanks = `-- name: RiderBanks :many
+SELECT rider_id, full_name, kyc_masked FROM dispatch.riders WHERE rider_id = ANY($1::uuid[]) AND kyc_status = 'verified'
+`
+
+type RiderBanksRow struct {
+	RiderID   uuid.UUID `json:"rider_id"`
+	FullName  string    `json:"full_name"`
+	KycMasked []byte    `json:"kyc_masked"`
+}
+
+// Where rider pay goes (#52): the masked bank details of verified riders.
+func (q *Queries) RiderBanks(ctx context.Context, riderIds []uuid.UUID) ([]RiderBanksRow, error) {
+	rows, err := q.db.Query(ctx, riderBanks, riderIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RiderBanksRow{}
+	for rows.Next() {
+		var i RiderBanksRow
+		if err := rows.Scan(&i.RiderID, &i.FullName, &i.KycMasked); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const riderEarnings = `-- name: RiderEarnings :one
@@ -1293,6 +2472,118 @@ func (q *Queries) RiderNames(ctx context.Context, riderIds []uuid.UUID) ([]Rider
 		return nil, err
 	}
 	return items, nil
+}
+
+const riderShifts = `-- name: RiderShifts :many
+SELECT s.id, s.zone_id, s.starts_at, s.ends_at, s.seats, s.bonus_paise,
+       (SELECT count(*) FROM dispatch.shift_bookings x WHERE x.shift_id = s.id AND x.status = 'booked')::int AS booked,
+       (b.rider_id IS NOT NULL)::boolean AS mine, coalesce(b.online_seconds, 0)::int AS online_seconds
+FROM dispatch.shifts s
+LEFT JOIN dispatch.shift_bookings b ON b.shift_id = s.id AND b.rider_id = $1 AND b.status = 'booked'
+WHERE s.ends_at > $2 AND s.starts_at < $3 AND s.cancelled_at IS NULL
+  AND (s.zone_id IS NULL OR s.zone_id = $4 OR b.rider_id IS NOT NULL)
+ORDER BY s.starts_at, s.ends_at
+LIMIT 100
+`
+
+type RiderShiftsParams struct {
+	RiderID uuid.UUID     `json:"rider_id"`
+	Now     time.Time     `json:"now"`
+	Until   time.Time     `json:"until"`
+	ZoneID  uuid.NullUUID `json:"zone_id"`
+}
+
+type RiderShiftsRow struct {
+	ID            uuid.UUID     `json:"id"`
+	ZoneID        uuid.NullUUID `json:"zone_id"`
+	StartsAt      time.Time     `json:"starts_at"`
+	EndsAt        time.Time     `json:"ends_at"`
+	Seats         int32         `json:"seats"`
+	BonusPaise    int64         `json:"bonus_paise"`
+	Booked        int32         `json:"booked"`
+	Mine          bool          `json:"mine"`
+	OnlineSeconds int32         `json:"online_seconds"`
+}
+
+// Shifts still to come for this zone (or the rider has booked), with seats left.
+func (q *Queries) RiderShifts(ctx context.Context, arg RiderShiftsParams) ([]RiderShiftsRow, error) {
+	rows, err := q.db.Query(ctx, riderShifts,
+		arg.RiderID,
+		arg.Now,
+		arg.Until,
+		arg.ZoneID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RiderShiftsRow{}
+	for rows.Next() {
+		var i RiderShiftsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ZoneID,
+			&i.StartsAt,
+			&i.EndsAt,
+			&i.Seats,
+			&i.BonusPaise,
+			&i.Booked,
+			&i.Mine,
+			&i.OnlineSeconds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const riderStats = `-- name: RiderStats :one
+SELECT t.trips, t.rating, t.ratings, o.accepted, o.refused, o.taken_away
+FROM (
+    SELECT count(*)::int AS trips, coalesce(avg(j.stars), 0)::float8 AS rating, count(j.stars)::int AS ratings
+    FROM dispatch.jobs j
+    WHERE j.rider_id = $1 AND j.status IN ('delivered', 'undeliverable') AND j.finished_at >= $2
+) t, (
+    SELECT count(*) FILTER (WHERE f.status = 'accepted')::int AS accepted,
+           count(*) FILTER (WHERE f.status IN ('declined', 'expired') AND k.status <> 'cancelled')::int AS refused,
+           count(*) FILTER (WHERE f.status = 'reassigned')::int AS taken_away
+    FROM dispatch.offers f JOIN dispatch.jobs k ON k.order_id = f.order_id
+    WHERE f.rider_id = $1::uuid AND f.offered_at >= $2 AND f.batch_paise IS NULL
+) o
+`
+
+type RiderStatsParams struct {
+	RiderID uuid.NullUUID `json:"rider_id"`
+	Since   *time.Time    `json:"since"`
+}
+
+type RiderStatsRow struct {
+	Trips     int32   `json:"trips"`
+	Rating    float64 `json:"rating"`
+	Ratings   int32   `json:"ratings"`
+	Accepted  int32   `json:"accepted"`
+	Refused   int32   `json:"refused"`
+	TakenAway int32   `json:"taken_away"`
+}
+
+// One rider since a time. Offers to add a second order never count, nor do
+// offers someone else took or orders that were cancelled.
+func (q *Queries) RiderStats(ctx context.Context, arg RiderStatsParams) (RiderStatsRow, error) {
+	row := q.db.QueryRow(ctx, riderStats, arg.RiderID, arg.Since)
+	var i RiderStatsRow
+	err := row.Scan(
+		&i.Trips,
+		&i.Rating,
+		&i.Ratings,
+		&i.Accepted,
+		&i.Refused,
+		&i.TakenAway,
+	)
+	return i, err
 }
 
 const ridersOverCash = `-- name: RidersOverCash :many
@@ -1377,7 +2668,7 @@ ON CONFLICT (rider_id) DO UPDATE SET
     full_name = EXCLUDED.full_name, vehicle = EXCLUDED.vehicle, vehicle_number = EXCLUDED.vehicle_number,
     kyc_status = EXCLUDED.kyc_status, kyc_sealed = EXCLUDED.kyc_sealed, kyc_masked = EXCLUDED.kyc_masked,
     kyc_checks = EXCLUDED.kyc_checks, kyc_at = now(), updated_at = now()
-RETURNING rider_id, full_name, zone_id, vehicle, vehicle_number, kyc_status, kyc_sealed, kyc_masked, kyc_checks, kyc_at, cash_paise, created_at, updated_at
+RETURNING rider_id, full_name, zone_id, vehicle, vehicle_number, kyc_status, kyc_sealed, kyc_masked, kyc_checks, kyc_at, cash_paise, created_at, updated_at, level, level_reviewed
 `
 
 type SaveRiderKYCParams struct {
@@ -1417,8 +2708,27 @@ func (q *Queries) SaveRiderKYC(ctx context.Context, arg SaveRiderKYCParams) (Dis
 		&i.CashPaise,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Level,
+		&i.LevelReviewed,
 	)
 	return i, err
+}
+
+const setJobStars = `-- name: SetJobStars :exec
+
+UPDATE dispatch.jobs SET stars = $1 WHERE order_id = $2 AND rider_id = $3
+`
+
+type SetJobStarsParams struct {
+	Stars   pgtype.Int2   `json:"stars"`
+	OrderID uuid.UUID     `json:"order_id"`
+	RiderID uuid.NullUUID `json:"rider_id"`
+}
+
+// ---------- Levels (#51) ----------
+func (q *Queries) SetJobStars(ctx context.Context, arg SetJobStarsParams) error {
+	_, err := q.db.Exec(ctx, setJobStars, arg.Stars, arg.OrderID, arg.RiderID)
+	return err
 }
 
 const setJobTip = `-- name: SetJobTip :exec
@@ -1477,10 +2787,38 @@ func (q *Queries) SetPickedUp(ctx context.Context, orderID uuid.UUID) error {
 	return err
 }
 
+const setReady = `-- name: SetReady :exec
+UPDATE dispatch.jobs SET ready_by = now() WHERE order_id = $1 AND status IN ('searching', 'assigned')
+`
+
+// The kitchen says the food is ready.
+func (q *Queries) SetReady(ctx context.Context, orderID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, setReady, orderID)
+	return err
+}
+
+const setRiderLevel = `-- name: SetRiderLevel :execrows
+UPDATE dispatch.riders SET level = $1, updated_at = now() WHERE rider_id = $2 AND level = $3
+`
+
+type SetRiderLevelParams struct {
+	Level    string    `json:"level"`
+	RiderID  uuid.UUID `json:"rider_id"`
+	OldLevel string    `json:"old_level"`
+}
+
+func (q *Queries) SetRiderLevel(ctx context.Context, arg SetRiderLevelParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRiderLevel, arg.Level, arg.RiderID, arg.OldLevel)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setRiderZone = `-- name: SetRiderZone :one
 INSERT INTO dispatch.riders (rider_id, zone_id) VALUES ($1, $2)
 ON CONFLICT (rider_id) DO UPDATE SET zone_id = EXCLUDED.zone_id, updated_at = now()
-RETURNING rider_id, full_name, zone_id, vehicle, vehicle_number, kyc_status, kyc_sealed, kyc_masked, kyc_checks, kyc_at, cash_paise, created_at, updated_at
+RETURNING rider_id, full_name, zone_id, vehicle, vehicle_number, kyc_status, kyc_sealed, kyc_masked, kyc_checks, kyc_at, cash_paise, created_at, updated_at, level, level_reviewed
 `
 
 type SetRiderZoneParams struct {
@@ -1505,6 +2843,183 @@ func (q *Queries) SetRiderZone(ctx context.Context, arg SetRiderZoneParams) (Dis
 		&i.CashPaise,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Level,
+		&i.LevelReviewed,
+	)
+	return i, err
+}
+
+const settleShifts = `-- name: SettleShifts :many
+UPDATE dispatch.shift_bookings b
+SET status = CASE WHEN b.online_seconds * 100.0 >= extract(epoch FROM s.ends_at - s.starts_at) * $1::int THEN 'attended' ELSE 'missed' END,
+    bonus_paise = CASE WHEN b.online_seconds * 100.0 >= extract(epoch FROM s.ends_at - s.starts_at) * $1::int THEN s.bonus_paise ELSE 0 END,
+    settled_at = $2::timestamptz
+FROM dispatch.shifts s
+WHERE s.id = b.shift_id AND b.status = 'booked' AND s.ends_at < $3::timestamptz
+RETURNING b.id, b.rider_id, b.status, b.bonus_paise, s.starts_at, s.ends_at
+`
+
+type SettleShiftsParams struct {
+	AttendPct   int32     `json:"attend_pct"`
+	Now         time.Time `json:"now"`
+	EndedBefore time.Time `json:"ended_before"`
+}
+
+type SettleShiftsRow struct {
+	ID         uuid.UUID `json:"id"`
+	RiderID    uuid.UUID `json:"rider_id"`
+	Status     string    `json:"status"`
+	BonusPaise int64     `json:"bonus_paise"`
+	StartsAt   time.Time `json:"starts_at"`
+	EndsAt     time.Time `json:"ends_at"`
+}
+
+// Shifts that are over: attended (and the bonus earned) or missed.
+func (q *Queries) SettleShifts(ctx context.Context, arg SettleShiftsParams) ([]SettleShiftsRow, error) {
+	rows, err := q.db.Query(ctx, settleShifts, arg.AttendPct, arg.Now, arg.EndedBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SettleShiftsRow{}
+	for rows.Next() {
+		var i SettleShiftsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RiderID,
+			&i.Status,
+			&i.BonusPaise,
+			&i.StartsAt,
+			&i.EndsAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const shiftBonusBetween = `-- name: ShiftBonusBetween :one
+SELECT coalesce(sum(bonus_paise), 0)::bigint FROM dispatch.shift_bookings
+WHERE rider_id = $1 AND status = 'attended' AND settled_at >= $2
+`
+
+type ShiftBonusBetweenParams struct {
+	RiderID uuid.UUID  `json:"rider_id"`
+	Since   *time.Time `json:"since"`
+}
+
+func (q *Queries) ShiftBonusBetween(ctx context.Context, arg ShiftBonusBetweenParams) (int64, error) {
+	row := q.db.QueryRow(ctx, shiftBonusBetween, arg.RiderID, arg.Since)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const shiftClash = `-- name: ShiftClash :one
+SELECT EXISTS (
+    SELECT 1 FROM dispatch.shift_bookings b JOIN dispatch.shifts s ON s.id = b.shift_id
+    WHERE b.rider_id = $1 AND b.status = 'booked' AND s.id <> $2 AND s.starts_at < $3 AND s.ends_at > $4
+)::boolean
+`
+
+type ShiftClashParams struct {
+	RiderID  uuid.UUID `json:"rider_id"`
+	ShiftID  uuid.UUID `json:"shift_id"`
+	EndsAt   time.Time `json:"ends_at"`
+	StartsAt time.Time `json:"starts_at"`
+}
+
+// Whether the rider has another booking that overlaps these hours.
+func (q *Queries) ShiftClash(ctx context.Context, arg ShiftClashParams) (bool, error) {
+	row := q.db.QueryRow(ctx, shiftClash,
+		arg.RiderID,
+		arg.ShiftID,
+		arg.EndsAt,
+		arg.StartsAt,
+	)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const shiftRiders = `-- name: ShiftRiders :many
+SELECT b.rider_id, coalesce(r.full_name, '')::text AS name, b.status, b.online_seconds, b.last_seen_at, b.bonus_paise
+FROM dispatch.shift_bookings b LEFT JOIN dispatch.riders r ON r.rider_id = b.rider_id
+WHERE b.shift_id = $1 ORDER BY b.booked_at
+`
+
+type ShiftRidersRow struct {
+	RiderID       uuid.UUID  `json:"rider_id"`
+	Name          string     `json:"name"`
+	Status        string     `json:"status"`
+	OnlineSeconds int32      `json:"online_seconds"`
+	LastSeenAt    *time.Time `json:"last_seen_at"`
+	BonusPaise    int64      `json:"bonus_paise"`
+}
+
+func (q *Queries) ShiftRiders(ctx context.Context, shiftID uuid.UUID) ([]ShiftRidersRow, error) {
+	rows, err := q.db.Query(ctx, shiftRiders, shiftID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ShiftRidersRow{}
+	for rows.Next() {
+		var i ShiftRidersRow
+		if err := rows.Scan(
+			&i.RiderID,
+			&i.Name,
+			&i.Status,
+			&i.OnlineSeconds,
+			&i.LastSeenAt,
+			&i.BonusPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const startBoost = `-- name: StartBoost :one
+INSERT INTO dispatch.boosts (zone_id, reason, extra_paise, starts_at, ends_at, created_by)
+VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, zone_id, reason, extra_paise, starts_at, ends_at, created_by
+`
+
+type StartBoostParams struct {
+	ZoneID     uuid.NullUUID `json:"zone_id"`
+	Reason     string        `json:"reason"`
+	ExtraPaise int64         `json:"extra_paise"`
+	StartsAt   time.Time     `json:"starts_at"`
+	EndsAt     time.Time     `json:"ends_at"`
+	CreatedBy  uuid.NullUUID `json:"created_by"`
+}
+
+func (q *Queries) StartBoost(ctx context.Context, arg StartBoostParams) (DispatchBoost, error) {
+	row := q.db.QueryRow(ctx, startBoost,
+		arg.ZoneID,
+		arg.Reason,
+		arg.ExtraPaise,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.CreatedBy,
+	)
+	var i DispatchBoost
+	err := row.Scan(
+		&i.ID,
+		&i.ZoneID,
+		&i.Reason,
+		&i.ExtraPaise,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.CreatedBy,
 	)
 	return i, err
 }
@@ -1594,9 +3109,13 @@ func (q *Queries) UpdateIncentive(ctx context.Context, arg UpdateIncentiveParams
 }
 
 const weeklyBonuses = `-- name: WeeklyBonuses :many
-SELECT date_trunc('week', day)::date AS week, coalesce(sum(bonus_paise), 0)::bigint AS bonus_paise
-FROM dispatch.incentive_awards
-WHERE rider_id = $1 AND created_at >= $2
+SELECT date_trunc('week', x.day)::date AS week, coalesce(sum(x.bonus_paise), 0)::bigint AS bonus_paise
+FROM (
+    SELECT a.day, a.bonus_paise FROM dispatch.incentive_awards a WHERE a.rider_id = $1 AND a.created_at >= $2
+    UNION ALL
+    SELECT (b.settled_at AT TIME ZONE 'Asia/Kolkata')::date, b.bonus_paise FROM dispatch.shift_bookings b
+    WHERE b.rider_id = $1 AND b.status = 'attended' AND b.settled_at >= $2
+) x
 GROUP BY 1
 `
 
@@ -1610,6 +3129,7 @@ type WeeklyBonusesRow struct {
 	BonusPaise int64       `json:"bonus_paise"`
 }
 
+// Daily targets and shift bonuses.
 func (q *Queries) WeeklyBonuses(ctx context.Context, arg WeeklyBonusesParams) ([]WeeklyBonusesRow, error) {
 	rows, err := q.db.Query(ctx, weeklyBonuses, arg.RiderID, arg.Since)
 	if err != nil {

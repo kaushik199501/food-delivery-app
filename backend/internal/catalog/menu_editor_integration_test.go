@@ -95,8 +95,8 @@ func TestMenuEditor(t *testing.T) {
 
 	in := ItemInput{
 		CategoryID: mains, Name: "  Mutton   Biryani ", Description: "Kolkata style, with potato", SpiceLevel: 2,
-		Allergens: []string{"dairy", "dairy"},
-		Variants:  []VariantInput{{Name: "Half", PricePaise: 22000}, {Name: "Full", PricePaise: 38000}},
+		Allergens: []string{"dairy", "dairy"}, Calories: ptr(640), ProteinG: ptr(31), DietTags: []string{"low_oil"},
+		Variants: []VariantInput{{Name: "Half", PricePaise: 22000}, {Name: "Full", PricePaise: 38000}},
 		AddonGroups: []AddonGroupInput{{Name: "Extras", Min: 0, Max: 2, Addons: []AddonInput{
 			{Name: "Egg", PricePaise: 2000, IsAvailable: true}, {Name: "Raita", PricePaise: 3000, IsVeg: true, IsAvailable: true},
 		}}},
@@ -120,6 +120,9 @@ func TestMenuEditor(t *testing.T) {
 	if got == nil {
 		t.Fatal("new dish not on the page (cache not dropped?)")
 	}
+	if *got.Calories != 640 || *got.ProteinG != 31 || len(got.DietTags) != 2 {
+		t.Fatalf("nutrition: %+v", got.Nutrition)
+	}
 	if got.Name != "Mutton Biryani" || got.PricePaise != 22000 || len(got.Variants) != 2 || len(got.AddonGroups) != 1 || len(got.Allergens) != 1 {
 		t.Fatalf("dish = %+v", got)
 	}
@@ -135,7 +138,7 @@ func TestMenuEditor(t *testing.T) {
 	if _, err := m.SaveItem(ctx, rid, &itemID, in); err != nil {
 		t.Fatal(err)
 	}
-	pc, err := svc.PriceLines(ctx, rid, []Choice{{ItemID: itemID, VariantID: &full, AddonIDs: []uuid.UUID{egg}}}, nil)
+	pc, err := svc.PriceLines(ctx, rid, []Choice{{ItemID: itemID, VariantID: &full, AddonIDs: []uuid.UUID{egg}}}, nil, PriceWhen{})
 	if err != nil {
 		t.Fatal(err)
 	}

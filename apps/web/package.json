@@ -1,0 +1,43 @@
+{
+  "name": "@fd/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Customer website: browse, order, pay and track",
+  "scripts": {
+    "dev": "next dev -p 3002",
+    "build": "next build",
+    "start": "next start -p 3002",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fd/api-client": "workspace:*",
+    "@fd/customer-core": "workspace:*",
+    "@fd/i18n": "workspace:*",
+    "@fd/web-auth": "workspace:*",
+    "@fontsource/baloo-2": "^6.0.1",
+    "@fontsource/baloo-da-2": "^6.0.1",
+    "@fontsource/hind": "^6.0.0",
+    "@fontsource/hind-siliguri": "^6.0.0",
+    "@sentry/nextjs": "^11.29.0",
+    "@tanstack/react-query": "^5.108.11",
+    "leaflet": "1.9.4",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "socket.io-client": "^4.8.4",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@fd/config": "workspace:*",
+    "@types/leaflet": "^1.9.23",
+    "@types/node": "^24",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "typescript": "5.9.3",
+    "vitest": "^4.1.2"
+  }
+}

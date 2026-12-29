@@ -135,7 +135,7 @@ func (s *Service) RunPayouts(ctx context.Context, weekStart time.Time, by *uuid.
 			if _, err := q.InsertPayout(ctx, ledgerdb.InsertPayoutParams{
 				ID: id, RestaurantID: o.RestaurantID, PeriodStart: pgDate(weekStart), PeriodEnd: pgDate(end.AddDate(0, 0, -1)),
 				Orders: t.Orders, FoodPaise: t.FoodPaise, FoodGstPaise: t.FoodGstPaise, CommissionPaise: t.CommissionPaise,
-				CommissionGstPaise: t.CommissionGstPaise, AdjustmentsPaise: t.AdjustmentsPaise, NetPaise: t.NetPaise,
+				CommissionGstPaise: t.CommissionGstPaise, AdsPaise: t.AdsPaise, AdsGstPaise: t.AdsGstPaise, AdjustmentsPaise: t.AdjustmentsPaise, NetPaise: t.NetPaise,
 				TdsPaise: tds, TcsPaise: tcs, PayPaise: pay,
 				InvoiceNo: fmt.Sprintf("%s/%s/%06d", fin.InvoicePrefix, fy, n), InvoiceDate: pgDate(invoiceDate), Billing: snap,
 			}); err != nil {

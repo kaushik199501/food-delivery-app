@@ -5,7 +5,7 @@ import { ActivityIndicator, FlatList, StyleSheet, View } from "react-native";
 import { starColor } from "@/components/Stars";
 import { Button, Screen, T } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
-import { tagKey } from "@/lib/rating";
+import { tagKey } from "@fd/customer-core/rating";
 import { api } from "@/lib/session";
 import { colors, fontFamily, radius, space } from "@/lib/theme";
 

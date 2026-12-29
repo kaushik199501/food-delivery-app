@@ -3,11 +3,11 @@ import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 
 import { Button, Screen, T } from "@/components/ui";
-import { errorKey } from "@/lib/errors";
+import { errorKey } from "@fd/customer-core/errors";
 import { useI18n } from "@/lib/i18n";
 import { api, useSession } from "@/lib/session";
 import { colors, fontFamily, radius, space, touch } from "@/lib/theme";
-import { formatPhone } from "@/lib/validation";
+import { formatPhone } from "@fd/customer-core/validation";
 
 const LENGTH = 6;
 const RESEND_SECONDS = 30;

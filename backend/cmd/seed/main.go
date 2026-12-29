@@ -52,6 +52,9 @@ func run(ctx context.Context) error {
 		if err := SeedCoupons(ctx, ordersdb.New(tx), thakurbari); err != nil {
 			return err
 		}
+		if err := SeedMemberPlans(ctx, ordersdb.New(tx)); err != nil {
+			return err
+		}
 		fmt.Printf("seeded %d restaurants\n", n)
 		return nil
 	})
@@ -162,21 +165,22 @@ func seedMenuDepth(ctx context.Context, q *catalogdb.Queries, rid uuid.UUID, slu
 		}
 	}
 	extras := seedExtras[slug]
-	if len(extras) == 0 {
-		return nil
-	}
 	items, err := q.ListMenuItems(ctx, rid)
 	if err != nil {
 		return err
 	}
 	for _, it := range items {
 		x, ok := extras[it.Name]
-		if !ok {
+		health, healthy := seedHealths[it.Name]
+		if !ok && !healthy {
 			continue
 		}
 		in := catalog.ItemInput{
 			CategoryID: it.CategoryID, Name: it.Name, Description: it.Description, PricePaise: it.PricePaise,
 			IsVeg: it.IsVeg, ContainsEgg: x.Egg, SpiceLevel: x.Spice, Allergens: x.Allergens,
+		}
+		if healthy {
+			in.Calories, in.ProteinG, in.DietTags = &health.Calories, &health.Protein, health.Tags
 		}
 		for _, sz := range x.Sizes {
 			p := sz.Rupees * 100
@@ -242,6 +246,25 @@ func SeedCoupons(ctx context.Context, q *ordersdb.Queries, thakurbari uuid.UUID)
 		}
 		if _, err := q.CreateCoupon(ctx, c); err != nil {
 			return fmt.Errorf("coupon %s: %w", c.Code, err)
+		}
+	}
+	return nil
+}
+
+// SeedMemberPlans adds two demo membership plans (#40), only when there are none.
+func SeedMemberPlans(ctx context.Context, q *ordersdb.Queries) error {
+	have, err := q.ListMemberPlans(ctx)
+	if err != nil || len(have) > 0 {
+		return err
+	}
+	for _, p := range []ordersdb.CreateMemberPlanParams{
+		{Name: "Plus monthly", PricePaise: 14900, Days: 30, RefundDays: 7},
+		{Name: "Plus 3 months", PricePaise: 34900, Days: 90, RefundDays: 7},
+	} {
+		p.FreeDelivery, p.FreeDeliveryMinPaise = true, 19900
+		p.DiscountBps, p.DiscountMaxPaise, p.DiscountMinPaise, p.IsActive = 1000, 7500, 29900, true
+		if _, err := q.CreateMemberPlan(ctx, p); err != nil {
+			return fmt.Errorf("plan %s: %w", p.Name, err)
 		}
 	}
 	return nil
