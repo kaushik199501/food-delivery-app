@@ -137,13 +137,15 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	catalog.NewMenuHandler(catalog.NewMenuEditor(pool, svc, media, mediaBase, log), verifier, log).Routes(r)
+	menu := catalog.NewMenuHandler(catalog.NewMenuEditor(pool, svc, media, mediaBase, log), verifier, log)
+	menu.Routes(r)
 	catalog.NewBannerHandler(catalog.NewBannerAdmin(pool, svc, media, mediaBase, log), verifier, log).Routes(r)
 	r.Group(func(r chi.Router) {
 		r.Use(auth.InternalOnly(internalKey))
 		h.InternalRoutes(r)
 		h.AdInternalRoutes(r, ads)
 		h.VisitInternalRoutes(r, visits)
+		menu.PosInternalRoutes(r) // tills (#48)
 	})
 
 	return httpx.Serve(ctx, log, config.Env("CATALOG_HTTP_ADDR", ":8081"), r)

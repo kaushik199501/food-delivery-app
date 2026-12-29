@@ -61,6 +61,7 @@ export const PAGE_ACCESS: Record<string, "owner" | "manager"> = {
   "/ads": "owner",
   "/payouts": "owner",
   "/team": "owner",
+  "/pos": "owner",
 };
 
 /** What the board looks like right after a button press, before the server answers. */

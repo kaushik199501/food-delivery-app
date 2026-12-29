@@ -35,7 +35,7 @@ docker-compose.yml  Postgres/PostGIS, Redis, Kafka for local dev
 
 `cp .env.example .env && make keys && make demo` starts the whole app in Docker (all services, the
 customer website, restaurant dashboard and admin panel, seed data and demo logins). `make e2e` then runs a full order
-end to end. Logins, phone setup and a 10-minute demo script are in [docs/demo.md](docs/demo.md).
+end to end. Logins, phone setup and a 10-minute demo script are in [docs/demo.md](docs/demo.md). Billing software connects as described in [docs/pos-api.md](docs/pos-api.md).
 
 ## Run it locally
 

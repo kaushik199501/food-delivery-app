@@ -78,6 +78,19 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   look at it and pay it at `/referrals` in the admin panel. Checks by device and phone come with #53.
 - Past the monthly limit the friend is still paid and the referrer isn't. Rules are the settings row `referral`, edited at `/referrals`.
 
+### Tills / POS integration (#48)
+
+- The partner API is `/v1/pos/*` in orders; the guide for billing companies is [`docs/pos-api.md`](pos-api.md). Code: `orders/pos*.go`, `catalog/pos_menu.go`.
+- A key (`orders.pos_keys`, only its SHA-256 is kept) works for one outlet and acts as one more member of its kitchen, so every order rule is the
+  dashboard's own. The order's history names the key. 120 requests a minute per key, counted in each instance.
+- Every order change passes through `outbox()`, which also writes `orders.pos_deliveries` in the same transaction when the outlet has a webhook.
+  `RunPosWebhooks` sends them with nine retries over about 22 hours. A till hears of an order only from `order.placed` on, and never who the customer is.
+- Messages are signed the Standard Webhooks way. The secret is worked out from `GIFT_CARD_SECRET`, the outlet and a version number, so changing that
+  setting changes every till's secret too.
+- Owners choose the address, so the sender refuses any that isn't on the public internet, checked on the address actually dialled, and follows no redirects.
+  In development (`APP_ENV` other than `production`) localhost and plain http are allowed.
+- Menu, stock and store status are passed to catalog's internal `/internal/v1/pos/{id}/*`. `menu_items.pos_code` links a dish to the till; the first sync links by name.
+
 ### Business insights (#47)
 
 - **Menu visits.** The website and app send `POST /v1/restaurants/{id}/visits` with `menu` when a menu opens and `cart` once it has a dish in the

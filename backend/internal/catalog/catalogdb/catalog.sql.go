@@ -1354,6 +1354,25 @@ func (q *Queries) GetSetting(ctx context.Context, key string) ([]byte, error) {
 	return value, err
 }
 
+const hidePosItems = `-- name: HidePosItems :execrows
+UPDATE catalog.menu_items SET is_available = false
+WHERE restaurant_id = $1 AND pos_code IS NOT NULL AND is_available AND NOT (id = ANY($2::uuid[]))
+`
+
+type HidePosItemsParams struct {
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
+	Keep         []uuid.UUID `json:"keep"`
+}
+
+// Dishes the till no longer has. Dishes made only in our editor have no code and stay.
+func (q *Queries) HidePosItems(ctx context.Context, arg HidePosItemsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, hidePosItems, arg.RestaurantID, arg.Keep)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertAdClick = `-- name: InsertAdClick :exec
 INSERT INTO catalog.ad_clicks (campaign_id, restaurant_id, placement, visitor, address, user_id, price_paise, day, created_at)
 SELECT c.id, c.restaurant_id, $1, $2, $3, $4, $5, $6, $7 FROM catalog.ad_campaigns c WHERE c.id = $8
@@ -2149,6 +2168,35 @@ func (q *Queries) ListNearbyRestaurants(ctx context.Context, arg ListNearbyResta
 	return items, nil
 }
 
+const listPosCodes = `-- name: ListPosCodes :many
+SELECT id, pos_code::text AS pos_code FROM catalog.menu_items WHERE restaurant_id = $1 AND pos_code IS NOT NULL
+`
+
+type ListPosCodesRow struct {
+	ID      uuid.UUID `json:"id"`
+	PosCode string    `json:"pos_code"`
+}
+
+func (q *Queries) ListPosCodes(ctx context.Context, restaurantID uuid.UUID) ([]ListPosCodesRow, error) {
+	rows, err := q.db.Query(ctx, listPosCodes, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPosCodesRow{}
+	for rows.Next() {
+		var i ListPosCodesRow
+		if err := rows.Scan(&i.ID, &i.PosCode); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRestaurantsByIDs = `-- name: ListRestaurantsByIDs :many
 SELECT
     r.id, r.slug, r.name, r.cuisines, r.area,
@@ -2421,6 +2469,18 @@ SELECT pg_advisory_xact_lock(hashtextextended(encode($1::bytea, 'hex'), 46))
 
 func (q *Queries) LockAdVisitor(ctx context.Context, visitor []byte) error {
 	_, err := q.db.Exec(ctx, lockAdVisitor, visitor)
+	return err
+}
+
+const lockMenu = `-- name: LockMenu :exec
+
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 48))
+`
+
+// ---------- POS menu sync (#48) ----------
+// One sync of a menu at a time.
+func (q *Queries) LockMenu(ctx context.Context, restaurantID string) error {
+	_, err := q.db.Exec(ctx, lockMenu, restaurantID)
 	return err
 }
 
@@ -3086,6 +3146,63 @@ func (q *Queries) SetMenuItemAvailable(ctx context.Context, arg SetMenuItemAvail
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setPosItem = `-- name: SetPosItem :exec
+UPDATE catalog.menu_items SET pos_code = $1::text, is_available = $2, sort_order = $3
+WHERE id = $4 AND restaurant_id = $5
+`
+
+type SetPosItemParams struct {
+	PosCode      string    `json:"pos_code"`
+	IsAvailable  bool      `json:"is_available"`
+	SortOrder    int32     `json:"sort_order"`
+	ID           uuid.UUID `json:"id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+func (q *Queries) SetPosItem(ctx context.Context, arg SetPosItemParams) error {
+	_, err := q.db.Exec(ctx, setPosItem,
+		arg.PosCode,
+		arg.IsAvailable,
+		arg.SortOrder,
+		arg.ID,
+		arg.RestaurantID,
+	)
+	return err
+}
+
+const setPosStock = `-- name: SetPosStock :many
+UPDATE catalog.menu_items i SET is_available = s.available
+FROM (SELECT unnest($2::text[]) AS code, unnest($3::boolean[]) AS available) s
+WHERE i.restaurant_id = $1 AND i.pos_code = s.code
+RETURNING s.code::text
+`
+
+type SetPosStockParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	Codes        []string  `json:"codes"`
+	Available    []bool    `json:"available"`
+}
+
+func (q *Queries) SetPosStock(ctx context.Context, arg SetPosStockParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, setPosStock, arg.RestaurantID, arg.Codes, arg.Available)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var s_code string
+		if err := rows.Scan(&s_code); err != nil {
+			return nil, err
+		}
+		items = append(items, s_code)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setRestaurantAccepting = `-- name: SetRestaurantAccepting :execrows

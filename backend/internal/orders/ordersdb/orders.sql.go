@@ -599,6 +599,57 @@ func (q *Queries) ClaimOutbox(ctx context.Context, maxRows int32) ([]ClaimOutbox
 	return items, nil
 }
 
+const claimPosDeliveries = `-- name: ClaimPosDeliveries :many
+UPDATE orders.pos_deliveries d SET attempts = d.attempts + 1, next_at = now() + interval '2 minutes'
+FROM orders.pos_webhooks w
+WHERE w.restaurant_id = d.restaurant_id AND d.id IN (
+    SELECT id FROM orders.pos_deliveries WHERE next_at <= now() ORDER BY next_at LIMIT $1 FOR UPDATE SKIP LOCKED)
+RETURNING d.id, d.restaurant_id, d.order_id, d.event, d.order_status, d.created_at, d.attempts, w.url, w.secret_version
+`
+
+type ClaimPosDeliveriesRow struct {
+	ID            uuid.UUID     `json:"id"`
+	RestaurantID  uuid.UUID     `json:"restaurant_id"`
+	OrderID       uuid.NullUUID `json:"order_id"`
+	Event         string        `json:"event"`
+	OrderStatus   string        `json:"order_status"`
+	CreatedAt     time.Time     `json:"created_at"`
+	Attempts      int32         `json:"attempts"`
+	Url           string        `json:"url"`
+	SecretVersion int32         `json:"secret_version"`
+}
+
+// Taken for two minutes; if this process dies, another picks them up.
+func (q *Queries) ClaimPosDeliveries(ctx context.Context, maxRows int32) ([]ClaimPosDeliveriesRow, error) {
+	rows, err := q.db.Query(ctx, claimPosDeliveries, maxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClaimPosDeliveriesRow{}
+	for rows.Next() {
+		var i ClaimPosDeliveriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.OrderID,
+			&i.Event,
+			&i.OrderStatus,
+			&i.CreatedAt,
+			&i.Attempts,
+			&i.Url,
+			&i.SecretVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const closeGiftCard = `-- name: CloseGiftCard :one
 UPDATE orders.gift_cards SET status = $1, redeemed_by = $2, closed_at = now()
 WHERE id = $3 AND status = 'active' RETURNING id, buyer_id, amount_paise, to_name, from_name, message, status, code_hash, idempotency_key, paid_at, expires_at, redeemed_by, closed_at, reminded_at, created_at
@@ -1498,6 +1549,27 @@ func (q *Queries) DeleteOldGroups(ctx context.Context, before time.Time) (int64,
 	return result.RowsAffected(), nil
 }
 
+const deleteOldPosDeliveries = `-- name: DeleteOldPosDeliveries :execrows
+DELETE FROM orders.pos_deliveries WHERE created_at < now() - interval '30 days'
+`
+
+func (q *Queries) DeleteOldPosDeliveries(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldPosDeliveries)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deletePosWebhook = `-- name: DeletePosWebhook :exec
+DELETE FROM orders.pos_webhooks WHERE restaurant_id = $1
+`
+
+func (q *Queries) DeletePosWebhook(ctx context.Context, restaurantID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deletePosWebhook, restaurantID)
+	return err
+}
+
 const disputedTickets = `-- name: DisputedTickets :many
 SELECT id, order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, status, auto, escalated_reason, refund_paise, refund_to, fault, restaurant_charge_paise, restaurant_status, restaurant_note, resolution_note, agent_id, created_at, resolved_at, updated_at FROM orders.tickets WHERE restaurant_status = 'disputed' ORDER BY updated_at LIMIT $2 OFFSET $1
 `
@@ -1552,6 +1624,15 @@ func (q *Queries) DisputedTickets(ctx context.Context, arg DisputedTicketsParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const dropPosDeliveries = `-- name: DropPosDeliveries :exec
+UPDATE orders.pos_deliveries SET next_at = NULL, error = 'removed' WHERE restaurant_id = $1 AND next_at IS NOT NULL
+`
+
+func (q *Queries) DropPosDeliveries(ctx context.Context, restaurantID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, dropPosDeliveries, restaurantID)
+	return err
 }
 
 const dueParties = `-- name: DueParties :many
@@ -1696,6 +1777,52 @@ func (q *Queries) ExpireParties(ctx context.Context) ([]OrdersParty, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const findPosKey = `-- name: FindPosKey :one
+SELECT id, restaurant_id, name, hint, hash, created_by, created_at, last_used_at, revoked_at FROM orders.pos_keys WHERE hash = $1 AND revoked_at IS NULL
+`
+
+func (q *Queries) FindPosKey(ctx context.Context, hash []byte) (OrdersPosKey, error) {
+	row := q.db.QueryRow(ctx, findPosKey, hash)
+	var i OrdersPosKey
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.Name,
+		&i.Hint,
+		&i.Hash,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.LastUsedAt,
+		&i.RevokedAt,
+	)
+	return i, err
+}
+
+const finishPosDelivery = `-- name: FinishPosDelivery :exec
+UPDATE orders.pos_deliveries SET delivered_at = CASE WHEN $1::boolean THEN now() END, next_at = $2,
+       response_code = $3, error = $4
+WHERE id = $5 AND delivered_at IS NULL
+`
+
+type FinishPosDeliveryParams struct {
+	Ok           bool        `json:"ok"`
+	NextAt       *time.Time  `json:"next_at"`
+	ResponseCode pgtype.Int4 `json:"response_code"`
+	Error        string      `json:"error"`
+	ID           uuid.UUID   `json:"id"`
+}
+
+func (q *Queries) FinishPosDelivery(ctx context.Context, arg FinishPosDeliveryParams) error {
+	_, err := q.db.Exec(ctx, finishPosDelivery,
+		arg.Ok,
+		arg.NextAt,
+		arg.ResponseCode,
+		arg.Error,
+		arg.ID,
+	)
+	return err
 }
 
 const getCouponByCode = `-- name: GetCouponByCode :one
@@ -2168,6 +2295,22 @@ func (q *Queries) GetPartySettings(ctx context.Context, restaurantID uuid.UUID) 
 		&i.MaxPerDay,
 		&i.MinOrderPaise,
 		&i.Delivers,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getPosWebhook = `-- name: GetPosWebhook :one
+SELECT restaurant_id, url, secret_version, updated_at FROM orders.pos_webhooks WHERE restaurant_id = $1
+`
+
+func (q *Queries) GetPosWebhook(ctx context.Context, restaurantID uuid.UUID) (OrdersPosWebhook, error) {
+	row := q.db.QueryRow(ctx, getPosWebhook, restaurantID)
+	var i OrdersPosWebhook
+	err := row.Scan(
+		&i.RestaurantID,
+		&i.Url,
+		&i.SecretVersion,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -2691,6 +2834,42 @@ type InsertOutboxParams struct {
 func (q *Queries) InsertOutbox(ctx context.Context, arg InsertOutboxParams) error {
 	_, err := q.db.Exec(ctx, insertOutbox, arg.Topic, arg.Key, arg.Payload)
 	return err
+}
+
+const insertPosKey = `-- name: InsertPosKey :one
+INSERT INTO orders.pos_keys (restaurant_id, name, hint, hash, created_by)
+VALUES ($1, $2, $3, $4, $5) RETURNING id, restaurant_id, name, hint, hash, created_by, created_at, last_used_at, revoked_at
+`
+
+type InsertPosKeyParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	Name         string    `json:"name"`
+	Hint         string    `json:"hint"`
+	Hash         []byte    `json:"hash"`
+	CreatedBy    uuid.UUID `json:"created_by"`
+}
+
+func (q *Queries) InsertPosKey(ctx context.Context, arg InsertPosKeyParams) (OrdersPosKey, error) {
+	row := q.db.QueryRow(ctx, insertPosKey,
+		arg.RestaurantID,
+		arg.Name,
+		arg.Hint,
+		arg.Hash,
+		arg.CreatedBy,
+	)
+	var i OrdersPosKey
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.Name,
+		&i.Hint,
+		&i.Hash,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.LastUsedAt,
+		&i.RevokedAt,
+	)
+	return i, err
 }
 
 const insertRedemption = `-- name: InsertRedemption :exec
@@ -3616,6 +3795,94 @@ func (q *Queries) ListPaymentExpired(ctx context.Context) ([]uuid.UUID, error) {
 	return items, nil
 }
 
+const listPosDeliveries = `-- name: ListPosDeliveries :many
+SELECT d.id, d.restaurant_id, d.order_id, d.event, d.order_status, d.created_at, d.attempts, d.next_at, d.delivered_at, d.response_code, d.error, coalesce(o.code, '')::text AS order_code
+FROM orders.pos_deliveries d LEFT JOIN orders.orders o ON o.id = d.order_id
+WHERE d.restaurant_id = $1 ORDER BY d.created_at DESC LIMIT 20
+`
+
+type ListPosDeliveriesRow struct {
+	ID           uuid.UUID     `json:"id"`
+	RestaurantID uuid.UUID     `json:"restaurant_id"`
+	OrderID      uuid.NullUUID `json:"order_id"`
+	Event        string        `json:"event"`
+	OrderStatus  string        `json:"order_status"`
+	CreatedAt    time.Time     `json:"created_at"`
+	Attempts     int32         `json:"attempts"`
+	NextAt       *time.Time    `json:"next_at"`
+	DeliveredAt  *time.Time    `json:"delivered_at"`
+	ResponseCode pgtype.Int4   `json:"response_code"`
+	Error        string        `json:"error"`
+	OrderCode    string        `json:"order_code"`
+}
+
+func (q *Queries) ListPosDeliveries(ctx context.Context, restaurantID uuid.UUID) ([]ListPosDeliveriesRow, error) {
+	rows, err := q.db.Query(ctx, listPosDeliveries, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPosDeliveriesRow{}
+	for rows.Next() {
+		var i ListPosDeliveriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.OrderID,
+			&i.Event,
+			&i.OrderStatus,
+			&i.CreatedAt,
+			&i.Attempts,
+			&i.NextAt,
+			&i.DeliveredAt,
+			&i.ResponseCode,
+			&i.Error,
+			&i.OrderCode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPosKeys = `-- name: ListPosKeys :many
+SELECT id, restaurant_id, name, hint, hash, created_by, created_at, last_used_at, revoked_at FROM orders.pos_keys WHERE restaurant_id = $1 AND revoked_at IS NULL ORDER BY created_at
+`
+
+func (q *Queries) ListPosKeys(ctx context.Context, restaurantID uuid.UUID) ([]OrdersPosKey, error) {
+	rows, err := q.db.Query(ctx, listPosKeys, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersPosKey{}
+	for rows.Next() {
+		var i OrdersPosKey
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.Name,
+			&i.Hint,
+			&i.Hash,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+			&i.RevokedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReferrals = `-- name: ListReferrals :many
 SELECT friend_id, referrer_id, id, bonus_id, friend_paise, referrer_paise, min_order_paise, status, refused_for, referrer_got_paise, order_id, expires_at, created_at, decided_at, decided_by FROM orders.referrals WHERE referrer_id = $1 ORDER BY created_at DESC LIMIT 50
 `
@@ -4337,6 +4604,17 @@ func (q *Queries) LockParty(ctx context.Context, id uuid.UUID) (OrdersParty, err
 	return i, err
 }
 
+const lockPos = `-- name: LockPos :exec
+
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 48))
+`
+
+// ---------- POS integration (#48) ----------
+func (q *Queries) LockPos(ctx context.Context, restaurantID string) error {
+	_, err := q.db.Exec(ctx, lockPos, restaurantID)
+	return err
+}
+
 const lockReferral = `-- name: LockReferral :one
 SELECT friend_id, referrer_id, id, bonus_id, friend_paise, referrer_paise, min_order_paise, status, refused_for, referrer_got_paise, order_id, expires_at, created_at, decided_at, decided_by FROM orders.referrals WHERE friend_id = $1 FOR UPDATE
 `
@@ -4662,6 +4940,18 @@ func (q *Queries) ModerateReview(ctx context.Context, arg ModerateReviewParams) 
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const newPosSecret = `-- name: NewPosSecret :execrows
+UPDATE orders.pos_webhooks SET secret_version = secret_version + 1, updated_at = now() WHERE restaurant_id = $1
+`
+
+func (q *Queries) NewPosSecret(ctx context.Context, restaurantID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, newPosSecret, restaurantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const openPartyRequests = `-- name: OpenPartyRequests :one
@@ -5266,6 +5556,46 @@ func (q *Queries) PutSetting(ctx context.Context, arg PutSettingParams) error {
 	return err
 }
 
+const queuePosEvent = `-- name: QueuePosEvent :exec
+INSERT INTO orders.pos_deliveries (restaurant_id, order_id, event, order_status)
+SELECT w.restaurant_id, $1::uuid, $2::text, $3::text
+FROM orders.pos_webhooks w
+WHERE w.restaurant_id = $4
+  AND ($2::text = 'order.placed' OR EXISTS (SELECT 1 FROM orders.pos_deliveries d WHERE d.order_id = $1::uuid))
+  AND NOT EXISTS (SELECT 1 FROM orders.pos_deliveries d WHERE d.order_id = $1::uuid AND d.order_status = $3::text)
+`
+
+type QueuePosEventParams struct {
+	OrderID      uuid.UUID `json:"order_id"`
+	Event        string    `json:"event"`
+	OrderStatus  string    `json:"order_status"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+// Does nothing for outlets without a till. An update goes out only for an order the till has heard of,
+// and only when the status changed (a new rider is no news to the kitchen).
+func (q *Queries) QueuePosEvent(ctx context.Context, arg QueuePosEventParams) error {
+	_, err := q.db.Exec(ctx, queuePosEvent,
+		arg.OrderID,
+		arg.Event,
+		arg.OrderStatus,
+		arg.RestaurantID,
+	)
+	return err
+}
+
+const queuePosTest = `-- name: QueuePosTest :execrows
+INSERT INTO orders.pos_deliveries (restaurant_id, event) SELECT w.restaurant_id, 'test' FROM orders.pos_webhooks w WHERE w.restaurant_id = $1
+`
+
+func (q *Queries) QueuePosTest(ctx context.Context, restaurantID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, queuePosTest, restaurantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const quoteParty = `-- name: QuoteParty :one
 UPDATE orders.parties SET status = 'quoted', quote_lines = $1, quote_note = $2, bill = $3, total_paise = $4,
     deposit_paise = $5, quoted_at = now(), quote_expires_at = $6, balance_due_at = $7,
@@ -5773,6 +6103,23 @@ func (q *Queries) RestaurantTickets(ctx context.Context, arg RestaurantTicketsPa
 	return items, nil
 }
 
+const revokePosKey = `-- name: RevokePosKey :execrows
+UPDATE orders.pos_keys SET revoked_at = now() WHERE id = $1 AND restaurant_id = $2 AND revoked_at IS NULL
+`
+
+type RevokePosKeyParams struct {
+	ID           uuid.UUID `json:"id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+func (q *Queries) RevokePosKey(ctx context.Context, arg RevokePosKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokePosKey, arg.ID, arg.RestaurantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const riderRatingSummary = `-- name: RiderRatingSummary :one
 SELECT coalesce(round(avg(delivery_stars), 1), 0)::float8 AS rating, count(*)::int AS rating_count
 FROM (SELECT delivery_stars FROM orders.ratings
@@ -6108,6 +6455,28 @@ func (q *Queries) SavePartySettings(ctx context.Context, arg SavePartySettingsPa
 	return i, err
 }
 
+const savePosWebhook = `-- name: SavePosWebhook :one
+INSERT INTO orders.pos_webhooks (restaurant_id, url) VALUES ($1, $2)
+ON CONFLICT (restaurant_id) DO UPDATE SET url = excluded.url, updated_at = now() RETURNING restaurant_id, url, secret_version, updated_at
+`
+
+type SavePosWebhookParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	Url          string    `json:"url"`
+}
+
+func (q *Queries) SavePosWebhook(ctx context.Context, arg SavePosWebhookParams) (OrdersPosWebhook, error) {
+	row := q.db.QueryRow(ctx, savePosWebhook, arg.RestaurantID, arg.Url)
+	var i OrdersPosWebhook
+	err := row.Scan(
+		&i.RestaurantID,
+		&i.Url,
+		&i.SecretVersion,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const setGroupDone = `-- name: SetGroupDone :exec
 UPDATE orders.group_members SET done = $1 WHERE group_id = $2 AND user_id = $3
 `
@@ -6282,6 +6651,15 @@ UPDATE orders.groups SET version = version + 1 WHERE id = $1
 
 func (q *Queries) TouchGroup(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, touchGroup, id)
+	return err
+}
+
+const touchPosKey = `-- name: TouchPosKey :exec
+UPDATE orders.pos_keys SET last_used_at = now() WHERE id = $1
+`
+
+func (q *Queries) TouchPosKey(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, touchPosKey, id)
 	return err
 }
 

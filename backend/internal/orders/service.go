@@ -89,7 +89,12 @@ type Service struct {
 	badges      badgeCache
 	plans       planCache
 	benchmarks  benchmarkCache // comparisons with nearby outlets (#47)
-	pay         *payments.Service
+	// Tills (#48).
+	pos          PosCatalog
+	posLocal     bool
+	posLimit     posLimiter
+	posCodeCache posCodeCache
+	pay          *payments.Service
 	// webURL is the customer website, for tracking links (#37).
 	webURL string
 	log    *slog.Logger
@@ -1186,6 +1191,9 @@ type Event struct {
 }
 
 func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.OrdersOrder) error {
+	if err := queuePos(ctx, q, o); err != nil {
+		return err
+	}
 	e := Event{
 		OrderID: o.ID, Code: o.Code, Status: o.Status, CustomerID: o.CustomerID, RestaurantID: o.RestaurantID,
 		RestaurantLat: o.RestaurantLat, RestaurantLng: o.RestaurantLng, DeliveryLat: o.DeliveryLat, DeliveryLng: o.DeliveryLng,

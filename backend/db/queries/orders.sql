@@ -913,3 +913,74 @@ SELECT o.restaurant_id,
 FROM orders.orders o
 WHERE o.restaurant_id = ANY(@restaurant_ids::uuid[]) AND o.placed_at >= @from_at AND o.placed_at < @to_at AND o.status IN ('delivered', 'rejected')
 GROUP BY 1 HAVING count(*) FILTER (WHERE o.status = 'delivered') >= @min_orders::int;
+
+-- ---------- POS integration (#48) ----------
+
+-- name: LockPos :exec
+SELECT pg_advisory_xact_lock(hashtextextended(@restaurant_id::text, 48));
+
+-- name: InsertPosKey :one
+INSERT INTO orders.pos_keys (restaurant_id, name, hint, hash, created_by)
+VALUES (@restaurant_id, @name, @hint, @hash, @created_by) RETURNING *;
+
+-- name: ListPosKeys :many
+SELECT * FROM orders.pos_keys WHERE restaurant_id = @restaurant_id AND revoked_at IS NULL ORDER BY created_at;
+
+-- name: RevokePosKey :execrows
+UPDATE orders.pos_keys SET revoked_at = now() WHERE id = @id AND restaurant_id = @restaurant_id AND revoked_at IS NULL;
+
+-- name: FindPosKey :one
+SELECT * FROM orders.pos_keys WHERE hash = @hash AND revoked_at IS NULL;
+
+-- name: TouchPosKey :exec
+UPDATE orders.pos_keys SET last_used_at = now() WHERE id = @id;
+
+-- name: GetPosWebhook :one
+SELECT * FROM orders.pos_webhooks WHERE restaurant_id = @restaurant_id;
+
+-- name: SavePosWebhook :one
+INSERT INTO orders.pos_webhooks (restaurant_id, url) VALUES (@restaurant_id, @url)
+ON CONFLICT (restaurant_id) DO UPDATE SET url = excluded.url, updated_at = now() RETURNING *;
+
+-- name: NewPosSecret :execrows
+UPDATE orders.pos_webhooks SET secret_version = secret_version + 1, updated_at = now() WHERE restaurant_id = @restaurant_id;
+
+-- name: DeletePosWebhook :exec
+DELETE FROM orders.pos_webhooks WHERE restaurant_id = @restaurant_id;
+
+-- name: DropPosDeliveries :exec
+UPDATE orders.pos_deliveries SET next_at = NULL, error = 'removed' WHERE restaurant_id = @restaurant_id AND next_at IS NOT NULL;
+
+-- name: QueuePosEvent :exec
+-- Does nothing for outlets without a till. An update goes out only for an order the till has heard of,
+-- and only when the status changed (a new rider is no news to the kitchen).
+INSERT INTO orders.pos_deliveries (restaurant_id, order_id, event, order_status)
+SELECT w.restaurant_id, @order_id::uuid, @event::text, @order_status::text
+FROM orders.pos_webhooks w
+WHERE w.restaurant_id = @restaurant_id
+  AND (@event::text = 'order.placed' OR EXISTS (SELECT 1 FROM orders.pos_deliveries d WHERE d.order_id = @order_id::uuid))
+  AND NOT EXISTS (SELECT 1 FROM orders.pos_deliveries d WHERE d.order_id = @order_id::uuid AND d.order_status = @order_status::text);
+
+-- name: QueuePosTest :execrows
+INSERT INTO orders.pos_deliveries (restaurant_id, event) SELECT w.restaurant_id, 'test' FROM orders.pos_webhooks w WHERE w.restaurant_id = @restaurant_id;
+
+-- name: ClaimPosDeliveries :many
+-- Taken for two minutes; if this process dies, another picks them up.
+UPDATE orders.pos_deliveries d SET attempts = d.attempts + 1, next_at = now() + interval '2 minutes'
+FROM orders.pos_webhooks w
+WHERE w.restaurant_id = d.restaurant_id AND d.id IN (
+    SELECT id FROM orders.pos_deliveries WHERE next_at <= now() ORDER BY next_at LIMIT @max_rows FOR UPDATE SKIP LOCKED)
+RETURNING d.id, d.restaurant_id, d.order_id, d.event, d.order_status, d.created_at, d.attempts, w.url, w.secret_version;
+
+-- name: FinishPosDelivery :exec
+UPDATE orders.pos_deliveries SET delivered_at = CASE WHEN @ok::boolean THEN now() END, next_at = sqlc.narg('next_at'),
+       response_code = sqlc.narg('response_code'), error = @error
+WHERE id = @id AND delivered_at IS NULL;
+
+-- name: ListPosDeliveries :many
+SELECT d.*, coalesce(o.code, '')::text AS order_code
+FROM orders.pos_deliveries d LEFT JOIN orders.orders o ON o.id = d.order_id
+WHERE d.restaurant_id = @restaurant_id ORDER BY d.created_at DESC LIMIT 20;
+
+-- name: DeleteOldPosDeliveries :execrows
+DELETE FROM orders.pos_deliveries WHERE created_at < now() - interval '30 days';

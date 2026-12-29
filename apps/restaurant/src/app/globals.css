@@ -292,3 +292,7 @@ label.btn:focus-within { outline: 3px solid #f0b39f; outline-offset: 1px; }
   .heat td span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .heat { border-spacing: 1px; }
 }
+
+/* Till (#48). */
+.pos-ok { color: var(--ok); font-weight: 600; white-space: nowrap; }
+.pos-bad { color: var(--danger); font-weight: 600; }

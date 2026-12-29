@@ -68,6 +68,8 @@ page reloads for 30 days through an httpOnly cookie.
   and dates; pause, change or end it; see views, paid taps, spend, orders and food sold for 30 days.
 - **Insights** (#47, owners and managers, `src/app/(dash)/insights/`): from menu visit to cart to order, new and returning customers, the week by hour,
   best and least sold dishes, and an anonymous comparison with restaurants nearby, over 30 or 90 days. The sums are in `src/lib/insights.ts`.
+- **Till (POS)** (#48, owners only, `src/app/(dash)/pos/`): make and remove keys for billing software, set where orders are sent, send a test and see the last 20
+  messages. For the billing company: [`docs/pos-api.md`](../../docs/pos-api.md).
 - **Team** (#44, owners only, `src/app/(dash)/team/`): invite people with a link, pick **Kitchen** or **Manager** for each outlet,
   remove them, and add another outlet. The invited person opens `/invite`. Who sees which page is `PAGE_ACCESS` in `src/lib/board.ts`.
 - **Several outlets** (#44): the menu at the top left switches between them.

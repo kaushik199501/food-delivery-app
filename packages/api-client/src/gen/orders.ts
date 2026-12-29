@@ -1602,6 +1602,194 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/restaurants/{restaurantID}/pos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The outlet's till keys, webhook and last 20 messages (owner) */
+        get: operations["getPosSetup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/pos/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a key for a till (owner). The secret is only in this answer. */
+        post: operations["createPosKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/pos/keys/{keyID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop a key at once (owner) */
+        delete: operations["revokePosKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/pos/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set where orders are sent, or stop with an empty url (owner) */
+        put: operations["savePosWebhook"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/pos/webhook/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a test message (owner) */
+        post: operations["testPosWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pos/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The outlet's open orders, oldest first (till) */
+        get: operations["posOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pos/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One order (till) */
+        get: operations["posOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pos/orders/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept, reject, or mark an order ready or picked up (till). Sending the same status again is fine. */
+        post: operations["posOrderStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pos/menu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The menu as customers see it, with the till's codes (till) */
+        get: operations["posMenu"];
+        /** Make our menu follow the till's (till). All of it is saved or nothing; 422 names each problem by its place. */
+        put: operations["posSyncMenu"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pos/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark dishes sold out or back by the till's code (till) */
+        post: operations["posStock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/pos/store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start or stop taking orders (till) */
+        post: operations["posStore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/restaurants/{restaurantID}/offers": {
         parameters: {
             query?: never;
@@ -2319,6 +2507,179 @@ export interface components {
             typical: number;
             /** @enum {string} */
             standing: "better" | "same" | "behind";
+        };
+        PosKey: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Its last 4 characters */
+            hint: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_used_at: string | null;
+        };
+        PosDelivery: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            event: "order.placed" | "order.updated" | "test";
+            order_code: string;
+            order_status: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            delivered_at: string | null;
+            /**
+             * Format: date-time
+             * @description Next try; null when delivered or given up
+             */
+            next_at: string | null;
+            attempts: number;
+            response_code: number | null;
+            /** @enum {string} */
+            error: "" | "address" | "timeout" | "connection" | "response" | "internal" | "removed";
+        };
+        PosSetup: {
+            keys: components["schemas"]["PosKey"][];
+            webhook: {
+                url: string;
+                secret: string;
+            } | null;
+            deliveries: components["schemas"]["PosDelivery"][];
+        };
+        PosItem: {
+            /** Format: uuid */
+            item_id: string;
+            /** @description The till's own code; null when the dish isn't linked */
+            code: string | null;
+            name: string;
+            options: string;
+            /** Format: uuid */
+            variant_id: string | null;
+            addon_ids: string[];
+            quantity: number;
+            unit_price_paise: number;
+            is_veg: boolean;
+            /** @description Whose dish it is in a group order */
+            for_name: string;
+        };
+        /** @description What the kitchen needs. It never says who the customer is or where they live. */
+        PosOrder: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            status: components["schemas"]["OrderStatus"];
+            /** @enum {string} */
+            fulfilment: "delivery" | "pickup" | "restaurant";
+            items: components["schemas"]["PosItem"][];
+            note: string;
+            /** @description A gift: leave the bill out of the bag */
+            hide_bill: boolean;
+            items_total_paise: number;
+            /** @description The part of the discount the restaurant pays */
+            restaurant_discount_paise: number;
+            food_tax_paise: number;
+            payment_method: string;
+            prep_time_minutes: number | null;
+            cancel_reason: string;
+            /** Format: date-time */
+            placed_at: string;
+            /** Format: date-time */
+            scheduled_for: string | null;
+            /** Format: date-time */
+            accepted_at: string | null;
+            /** Format: date-time */
+            ready_at: string | null;
+            /** Format: date-time */
+            picked_up_at: string | null;
+            /** Format: date-time */
+            delivered_at: string | null;
+        };
+        PosStatus: {
+            /** @enum {string} */
+            status: "accepted" | "rejected" | "ready" | "picked_up";
+            /** @description Needed to accept */
+            prep_minutes?: number;
+            /** @description Needed to reject */
+            reason?: string;
+            /** @description The rider's or customer's code, needed for picked_up */
+            pickup_code?: string;
+        };
+        PosMenu: {
+            /** Format: uuid */
+            restaurant_id: string;
+            name: string;
+            is_accepting_orders: boolean;
+            categories: {
+                name: string;
+                items: {
+                    /** Format: uuid */
+                    item_id: string;
+                    code: string | null;
+                    name: string;
+                    description: string;
+                    price_paise: number;
+                    is_veg: boolean;
+                    is_available: boolean;
+                    variants: {
+                        /** Format: uuid */
+                        id?: string;
+                        name?: string;
+                        price_paise?: number;
+                    }[];
+                    addon_groups: {
+                        /** Format: uuid */
+                        id?: string;
+                        name?: string;
+                        min?: number;
+                        max?: number;
+                        addons?: {
+                            /** Format: uuid */
+                            id?: string;
+                            name?: string;
+                            price_paise?: number;
+                            is_veg?: boolean;
+                            is_available?: boolean;
+                        }[];
+                    }[];
+                }[];
+            }[];
+        };
+        PosMenuInput: {
+            categories: {
+                name: string;
+                items: {
+                    /** @description The till's own code, the same every time */
+                    code: string;
+                    name: string;
+                    /** @description Left out keeps ours */
+                    description?: string;
+                    /** @description Ignored for dishes with variants */
+                    price_paise: number;
+                    is_veg: boolean;
+                    /** @default true */
+                    is_available: boolean;
+                    /** @description Sizes, two or more; left out keeps ours, [] removes them */
+                    variants?: {
+                        name: string;
+                        price_paise: number;
+                    }[];
+                    /** @description Left out keeps ours, [] removes them */
+                    addon_groups?: {
+                        name: string;
+                        min: number;
+                        max: number;
+                        addons: {
+                            name: string;
+                            price_paise: number;
+                            is_veg: boolean;
+                            /** @default true */
+                            is_available: boolean;
+                        }[];
+                    }[];
+                }[];
+            }[];
         };
         CombinedSales: {
             /** Format: date */
@@ -5740,6 +6101,339 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    getPosSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Setup */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosSetup"];
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    createPosKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Made */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        key: components["schemas"]["PosKey"];
+                        secret: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    revokePosKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+                keyID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stopped */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    savePosWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    url: string;
+                    /** @description Replace the signing secret */
+                    new_secret?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosSetup"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    testPosWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description On its way */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    posOrders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Orders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        orders: components["schemas"]["PosOrder"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+        };
+    };
+    posOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosOrder"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    posOrderStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PosStatus"];
+            };
+        };
+        responses: {
+            /** @description Order now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosOrder"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    posMenu: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Menu */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PosMenu"];
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    posSyncMenu: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PosMenuInput"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        created: number;
+                        updated: number;
+                        unchanged: number;
+                        /** @description Coded dishes left out and so taken off sale */
+                        hidden: number;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    posStock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    items: {
+                        code: string;
+                        is_available: boolean;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Codes that are on no dish */
+                        unknown: string[];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    posStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    is_accepting_orders: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        is_accepting_orders: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
     restaurantOffers: {

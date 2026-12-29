@@ -775,3 +775,27 @@ FROM catalog.restaurants me
 JOIN catalog.restaurants p ON p.id <> me.id AND ST_DWithin(p.location, me.location, 10000)
 WHERE me.id = @id
 ORDER BY ST_Distance(p.location, me.location) LIMIT 300;
+
+-- ---------- POS menu sync (#48) ----------
+
+-- name: LockMenu :exec
+-- One sync of a menu at a time.
+SELECT pg_advisory_xact_lock(hashtextextended(@restaurant_id::text, 48));
+
+-- name: ListPosCodes :many
+SELECT id, pos_code::text AS pos_code FROM catalog.menu_items WHERE restaurant_id = @restaurant_id AND pos_code IS NOT NULL;
+
+-- name: SetPosItem :exec
+UPDATE catalog.menu_items SET pos_code = @pos_code::text, is_available = @is_available, sort_order = @sort_order
+WHERE id = @id AND restaurant_id = @restaurant_id;
+
+-- name: HidePosItems :execrows
+-- Dishes the till no longer has. Dishes made only in our editor have no code and stay.
+UPDATE catalog.menu_items SET is_available = false
+WHERE restaurant_id = @restaurant_id AND pos_code IS NOT NULL AND is_available AND NOT (id = ANY(@keep::uuid[]));
+
+-- name: SetPosStock :many
+UPDATE catalog.menu_items i SET is_available = s.available
+FROM (SELECT unnest(@codes::text[]) AS code, unnest(@available::boolean[]) AS available) s
+WHERE i.restaurant_id = @restaurant_id AND i.pos_code = s.code
+RETURNING s.code::text;

@@ -129,6 +129,8 @@ func run(log *slog.Logger) error {
 	}
 	svc.SetGiftSecret(giftSecret)
 	svc.SetWebURL(config.Env("CUSTOMER_WEB_URL", "http://localhost:3002"))
+	svc.SetPosCatalog(catalog, config.Env("APP_ENV", "dev") != "production")
+	go svc.RunPosWebhooks(ctx) // orders to restaurants' tills (#48)
 	go pay.Run(ctx)
 	go svc.RunPaymentExpiry(ctx)
 	go svc.RunScheduled(ctx)                                                    // orders for a later slot reach their kitchens (#35)

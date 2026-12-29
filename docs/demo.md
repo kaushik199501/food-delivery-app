@@ -80,6 +80,13 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
 2. **Account, Gift cards**: buy one with a test payment and press **Send**. Open the link in the other window and add it to the wallet.
 3. In the admin panel, **Invites** changes the rewards and **Gift cards** shows what unused cards still owe.
 
+### Connect a till
+
+1. In the restaurant dashboard, as an owner, open **Till (POS)**, name the till and press **Make a key**. Copy the key.
+2. `curl -H "Authorization: Bearer <key>" http://localhost:8083/v1/pos/menu` shows the menu; [pos-api.md](pos-api.md) has the rest.
+3. Run any small web server on this computer, enter its address (plain http is fine in development) and press **Send a test**. New orders then arrive there too.
+   With `make demo` the services run inside Docker, so use `http://host.docker.internal:<port>` (Docker Desktop) instead of `localhost`.
+
 ### Business insights
 
 1. Open a restaurant's menu on the website and add a dish. Log in and order, and let the order be delivered.

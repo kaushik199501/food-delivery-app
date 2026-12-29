@@ -32,6 +32,7 @@ const TABS: [string, MessageKey][] = [
   ["/ads", "rest.tab.ads"],
   ["/payouts", "rest.tab.payouts"],
   ["/team", "rest.tab.team"],
+  ["/pos", "rest.tab.pos"],
 ];
 
 function allowed(o: Outlet, path: string): boolean {

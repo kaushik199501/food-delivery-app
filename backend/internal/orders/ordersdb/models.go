@@ -198,6 +198,7 @@ type CatalogMenuItem struct {
 	Calories       pgtype.Int4 `json:"calories"`
 	ProteinG       pgtype.Int2 `json:"protein_g"`
 	DietTags       []string    `json:"diet_tags"`
+	PosCode        pgtype.Text `json:"pos_code"`
 }
 
 type CatalogMenuVariant struct {
@@ -889,6 +890,39 @@ type OrdersPartySetting struct {
 	MinOrderPaise  int64     `json:"min_order_paise"`
 	Delivers       bool      `json:"delivers"`
 	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+type OrdersPosDelivery struct {
+	ID           uuid.UUID     `json:"id"`
+	RestaurantID uuid.UUID     `json:"restaurant_id"`
+	OrderID      uuid.NullUUID `json:"order_id"`
+	Event        string        `json:"event"`
+	OrderStatus  string        `json:"order_status"`
+	CreatedAt    time.Time     `json:"created_at"`
+	Attempts     int32         `json:"attempts"`
+	NextAt       *time.Time    `json:"next_at"`
+	DeliveredAt  *time.Time    `json:"delivered_at"`
+	ResponseCode pgtype.Int4   `json:"response_code"`
+	Error        string        `json:"error"`
+}
+
+type OrdersPosKey struct {
+	ID           uuid.UUID  `json:"id"`
+	RestaurantID uuid.UUID  `json:"restaurant_id"`
+	Name         string     `json:"name"`
+	Hint         string     `json:"hint"`
+	Hash         []byte     `json:"hash"`
+	CreatedBy    uuid.UUID  `json:"created_by"`
+	CreatedAt    time.Time  `json:"created_at"`
+	LastUsedAt   *time.Time `json:"last_used_at"`
+	RevokedAt    *time.Time `json:"revoked_at"`
+}
+
+type OrdersPosWebhook struct {
+	RestaurantID  uuid.UUID `json:"restaurant_id"`
+	Url           string    `json:"url"`
+	SecretVersion int32     `json:"secret_version"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 type OrdersRating struct {
