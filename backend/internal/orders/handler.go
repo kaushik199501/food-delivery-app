@@ -77,6 +77,7 @@ func (h *Handler) Routes(r chi.Router) {
 	h.supportRoutes(r)
 	h.ratingRoutes(r)
 	h.opsRoutes(r)
+	h.membershipRoutes(r)
 }
 
 // InternalRoutes mounts service-to-service endpoints (guarded by the caller).

@@ -124,6 +124,7 @@ func run(log *slog.Logger) error {
 	go pay.Run(ctx)
 	go svc.RunPaymentExpiry(ctx)
 	go svc.RunScheduled(ctx)                                                    // orders for a later slot reach their kitchens (#35)
+	go svc.RunMembershipReminders(ctx)                                          // periods about to end (#40)
 	go svc.RunGroupCleanup(ctx)                                                 // old shared carts (#38)
 	go svc.RunAcceptTimeout(ctx)                                                // orders the kitchen never answered (#29)
 	go privacy.RunErasures(ctx, pool, "orders", 15*time.Second, svc.Erase, log) // deleted accounts (#31)

@@ -531,6 +531,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/membership/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Membership plans on sale, cheapest first (public, cached a minute) */
+        get: operations["listMemberPlans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/membership": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The customer's running and next period, with what each saved (empty when they have none) */
+        get: operations["getMembership"];
+        put?: never;
+        /** Buy a period, or renew early (the next period starts when this one ends). Nothing renews by itself. Online purchases answer with a page to pay on. The same key never buys twice. */
+        post: operations["joinMembership"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/membership/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the gateway about an online purchase, when the customer comes back from the payment page */
+        post: operations["checkMembership"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/membership/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel an unused period for a full refund (409 not_refundable once used or too late) */
+        post: operations["cancelMembership"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/member-plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every plan with how many members it has (marketing; finance and support can look) */
+        get: operations["adminListMemberPlans"];
+        put?: never;
+        /** Add a plan (marketing). 400 carries field errors. */
+        post: operations["adminCreateMemberPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/member-plans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a plan; people who already bought keep their terms (marketing) */
+        put: operations["adminUpdateMemberPlan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/coupons": {
         parameters: {
             query?: never;
@@ -1318,6 +1422,10 @@ export interface components {
             discount_paise: number;
             /** @description Part of the discount the restaurant pays for */
             restaurant_discount_paise: number;
+            /** @description Part of the discount the customer's membership gave */
+            member_saving_paise: number;
+            /** @description Part of the discount that is off the delivery fee */
+            delivery_discount_paise: number;
             coupon_code?: string;
             total_paise: number;
             distance_m: number;
@@ -1641,7 +1749,7 @@ export interface components {
             /** @description + in, - out */
             amount_paise: number;
             /** @enum {string} */
-            kind: "refund" | "support_refund" | "order_payment" | "tip" | "adjustment" | "forfeit";
+            kind: "refund" | "support_refund" | "order_payment" | "tip" | "adjustment" | "forfeit" | "membership" | "membership_refund";
             /** Format: uuid */
             order_id?: string;
             note: string;
@@ -1714,7 +1822,7 @@ export interface components {
         /** @enum {string} */
         CouponKind: "percent" | "flat" | "free_delivery";
         /** @enum {string} */
-        CouponProblem: "not_found" | "expired" | "other_restaurant" | "min_order" | "used_up" | "sold_out" | "first_order" | "delivery_only";
+        CouponProblem: "not_found" | "expired" | "other_restaurant" | "min_order" | "used_up" | "sold_out" | "first_order" | "delivery_only" | "member_better";
         CouponResult: {
             code: string;
             applied: boolean;
@@ -1754,6 +1862,87 @@ export interface components {
             by_restaurant: {
                 [key: string]: components["schemas"]["OfferBadge"];
             };
+        };
+        MemberBenefits: {
+            free_delivery: boolean;
+            /** @description Food total free delivery starts from */
+            free_delivery_min_paise: number;
+            /** @description Off the food, 1000 = 10%; 0 = none */
+            discount_bps: number;
+            /** @description 0 = no cap */
+            discount_max_paise: number;
+            discount_min_paise: number;
+        };
+        MemberPlanInput: components["schemas"]["MemberBenefits"] & {
+            name: string;
+            /** @description GST included */
+            price_paise: number;
+            days: number;
+            /** @description Full refund this many days if unused */
+            refund_days: number;
+            is_active: boolean;
+        };
+        MemberPlan: components["schemas"]["MemberBenefits"] & {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description GST included */
+            price_paise: number;
+            days: number;
+            refund_days: number;
+        };
+        AdminMemberPlan: components["schemas"]["MemberPlan"] & {
+            is_active: boolean;
+            /** @description Customers in a running period */
+            members: number;
+        };
+        MemberPeriod: components["schemas"]["MemberBenefits"] & {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            price_paise: number;
+            /** @enum {string} */
+            method: "online" | "wallet";
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            /** @description Orders it saved on */
+            orders: number;
+            saved_paise: number;
+            /**
+             * Format: date-time
+             * @description Set while cancelling gives a full refund
+             */
+            refund_until?: string;
+        };
+        Membership: {
+            current?: components["schemas"]["MemberPeriod"];
+            next?: components["schemas"]["MemberPeriod"];
+        };
+        JoinedMembership: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "pending" | "active" | "cancelled";
+            checkout_url?: string;
+            membership: components["schemas"]["Membership"];
+        };
+        QuoteMember: {
+            name: string;
+            /** Format: date-time */
+            ends_at: string;
+            /** @description More food that makes delivery free (0 when it is, or doesn't apply) */
+            free_delivery_gap_paise: number;
+        };
+        MemberOffer: {
+            /** Format: uuid */
+            plan_id: string;
+            name: string;
+            price_paise: number;
+            days: number;
+            /** @description What joining would save on this cart */
+            saving_paise: number;
         };
         CouponInput: {
             /** @description 3-20 letters or digits; upper-cased. Ignored on update. */
@@ -1825,6 +2014,8 @@ export interface components {
             /** @description Offer 'pay from wallet' when it covers the total */
             wallet_balance_paise: number;
             delays?: components["schemas"]["Delays"];
+            member?: components["schemas"]["QuoteMember"];
+            member_offer?: components["schemas"]["MemberOffer"];
             offers: components["schemas"]["Offer"][];
         };
         StatusEvent: {
@@ -2005,6 +2196,11 @@ export interface components {
         GroupCode: string;
     };
     requestBodies: {
+        MemberPlan: {
+            content: {
+                "application/json": components["schemas"]["MemberPlanInput"];
+            };
+        };
         Coupon: {
             content: {
                 "application/json": components["schemas"]["CouponInput"];
@@ -2737,6 +2933,206 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+        };
+    };
+    listMemberPlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plans */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        plans: components["schemas"]["MemberPlan"][];
+                    };
+                };
+            };
+        };
+    };
+    getMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Membership */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Membership"];
+                };
+            };
+        };
+    };
+    joinMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    plan_id: string;
+                    /** @description The price the customer saw; 409 plan_changed when it differs */
+                    price_paise: number;
+                    /** @enum {string} */
+                    method: "online" | "wallet";
+                    idempotency_key: string;
+                    /** @description Where the payment page sends them back; joined=<id> is added to it */
+                    return_url?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Bought or waiting for payment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinedMembership"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    checkMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How the purchase stands */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinedMembership"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    cancelMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    refund_to?: "source" | "wallet";
+                };
+            };
+        };
+        responses: {
+            /** @description What is left */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Membership"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    adminListMemberPlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plans */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        plans: components["schemas"]["AdminMemberPlan"][];
+                    };
+                };
+            };
+        };
+    };
+    adminCreateMemberPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["MemberPlan"];
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMemberPlan"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    adminUpdateMemberPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["MemberPlan"];
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminMemberPlan"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     adminListCoupons: {

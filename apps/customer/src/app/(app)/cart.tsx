@@ -23,6 +23,7 @@ import { useI18n } from "@/lib/i18n";
 import { labelOf } from "@fd/customer-core/addresses";
 import { checkAddress, useDeliveryPlace } from "@/lib/addresses";
 import { delayTexts } from "@fd/customer-core/delays";
+import { couponSaving } from "@fd/customer-core/member";
 import { problemKey } from "@fd/customer-core/offers";
 import { directionsUrl, EMPTY_GIFT, type GiftForm, giftProblems, slotText, toReceiver } from "@fd/customer-core/orderKinds";
 import { type PayChoice, walletCovers } from "@fd/customer-core/payments";
@@ -167,7 +168,7 @@ function Checkout({ group }: { group?: Group }) {
         router.replace({ pathname: "/order/[id]", params: { id: data.id } });
       } else {
         setError(t(errorKey(e)));
-        if (e?.error.code === "coupon_invalid") void quote.refetch(); // show why on the bill
+        if (e?.error.code === "coupon_invalid" || e?.error.code === "membership_ended") void quote.refetch(); // show why on the bill
       }
     } catch {
       setError(t("common.offline"));
@@ -331,7 +332,7 @@ function Checkout({ group }: { group?: Group }) {
             <View style={styles.line}>
               <View style={styles.flex}>
                 <T style={styles.good}>✓ {t("offer.applied", { code: applied.code })}</T>
-                {bill?.discount_paise ? <T variant="muted">{t("offer.youSave", { amount: formatMoney(locale, bill.discount_paise) })}</T> : null}
+                {bill && couponSaving(bill) ? <T variant="muted">{t("offer.youSave", { amount: formatMoney(locale, couponSaving(bill)) })}</T> : null}
               </View>
               <Button kind="link" title={t("offer.remove")} onPress={() => setCoupon("")} />
             </View>
@@ -351,6 +352,20 @@ function Checkout({ group }: { group?: Group }) {
           ) : null}
           <Button kind="link" title={offerCount ? `${t("offer.seeAll")} (${offerCount})` : t("offer.haveCode")} onPress={() => setOffersOpen(true)} />
         </View>
+
+        {quote.data?.member?.free_delivery_gap_paise ? (
+          <T style={styles.warn}>
+            {t("member.gap", { amount: formatMoney(locale, quote.data.member.free_delivery_gap_paise), name: quote.data.member.name })}
+          </T>
+        ) : quote.data?.member_offer && !quoteErr ? (
+          <View style={styles.box}>
+            <T>{t("member.offer", { name: quote.data.member_offer.name, saving: formatMoney(locale, quote.data.member_offer.saving_paise) })}</T>
+            <T variant="muted">
+              {t("member.price", { amount: formatMoney(locale, quote.data.member_offer.price_paise), days: quote.data.member_offer.days })}
+            </T>
+            <Button kind="link" title={t("member.see")} onPress={() => router.push("/membership")} />
+          </View>
+        ) : null}
 
         <View style={styles.box}>
           <T style={semibold}>{t("order.bill")}</T>

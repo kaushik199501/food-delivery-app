@@ -72,6 +72,21 @@ var templates = map[string]map[string]text{
 		"bn": {"", "বিস্তারিত অ্যাপে দেখুন।"},
 		"hi": {"", "जानकारी ऐप में देखें।"},
 	},
+	"membership.paid": {
+		"en": {"Welcome to {name}", "Your membership runs until {date}. Your benefits apply by themselves in the cart."},
+		"bn": {"{name}-এ স্বাগতম", "আপনার মেম্বারশিপ {date} পর্যন্ত চলবে। সুবিধাগুলো কার্টে নিজে থেকেই যোগ হবে।"},
+		"hi": {"{name} में स्वागत है", "आपकी मेंबरशिप {date} तक चलेगी। फ़ायदे कार्ट में अपने-आप जुड़ जाएँगे।"},
+	},
+	"membership.refunded": {
+		"en": {"{name} cancelled", "{text}"},
+		"bn": {"{name} বাতিল হয়েছে", "{text}"},
+		"hi": {"{name} रद्द हो गई", "{text}"},
+	},
+	"membership.ending": {
+		"en": {"{name} ends on {date}", "It won't renew by itself. Renew in the app to keep your benefits."},
+		"bn": {"{name} {date} তারিখে শেষ হবে", "এটি নিজে থেকে রিনিউ হয় না। সুবিধা চালু রাখতে অ্যাপে রিনিউ করুন।"},
+		"hi": {"{name} {date} को खत्म होगी", "यह अपने-आप रिन्यू नहीं होती। फ़ायदे जारी रखने के लिए ऐप में रिन्यू करें।"},
+	},
 	"tip.received": {
 		"en": {"You got a {amount} tip", "The customer of order {code} added a tip. It's in your earnings."},
 		"bn": {"আপনি {amount} টিপ পেয়েছেন", "অর্ডার {code}-এর গ্রাহক টিপ দিয়েছেন। এটা আপনার আয়ে যোগ হয়েছে।"},

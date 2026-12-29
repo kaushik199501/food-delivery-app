@@ -4,6 +4,7 @@ import { StyleSheet, View } from "react-native";
 
 import { T } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
+import { couponSaving } from "@fd/customer-core/member";
 import { feesTax, surgeKey } from "@fd/customer-core/offers";
 import { colors, fontFamily, radius, space } from "@/lib/theme";
 
@@ -35,9 +36,8 @@ export function BillDetails({ bill, hints = false, pickup = false }: { bill: Bil
         hint={t("cart.taxDetail", { food: money(bill.food_tax_paise), fees: money(feesTax(bill)) })}
       />
       {bill.tip_paise ? <Row label={t("cart.tip")} value={money(bill.tip_paise)} /> : null}
-      {bill.discount_paise ? (
-        <Row label={t("cart.discount", { code: bill.coupon_code ?? "" })} value={`−${money(bill.discount_paise)}`} good />
-      ) : null}
+      {bill.member_saving_paise ? <Row label={t("member.billLine")} value={`−${money(bill.member_saving_paise)}`} good /> : null}
+      {couponSaving(bill) ? <Row label={t("cart.discount", { code: bill.coupon_code ?? "" })} value={`−${money(couponSaving(bill))}`} good /> : null}
       <View style={styles.divider} />
       <Row label={t("cart.toPay")} value={money(bill.total_paise)} strong />
       {bill.discount_paise ? (

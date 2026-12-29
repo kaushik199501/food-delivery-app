@@ -385,3 +385,25 @@ func TestTipNotification(t *testing.T) {
 		t.Fatalf("tip push: %+v", f.push.sent)
 	}
 }
+
+// #40: membership bought and about to end, each told once in the user's language.
+func TestMembershipNotifications(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if err := f.s.RegisterDevice(ctx, f.cust, Device{Token: "ExponentPushToken[membermember1]", App: "customer", Locale: "en"}); err != nil {
+		t.Fatal(err)
+	}
+	e := map[string]any{"event": "paid", "kind": "membership", "id": uuid.New(), "customer_id": f.cust, "amount_paise": 14900, "method": "online",
+		"name": "Plus", "ends_at": time.Date(2027, 1, 28, 20, 0, 0, 0, time.UTC), "at": time.Now()}
+	for _, event := range []string{"paid", "paid", "ending", "refunded", "something_new"} {
+		e["event"], e["refund_to"] = event, "wallet"
+		b, _ := json.Marshal(e)
+		if err := f.s.HandleMessage(ctx, TopicPurchase, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.push.count() != 3 || !strings.Contains(f.push.sent[0].Body, "29/01/2027") || f.push.sent[1].Title != "Plus ends on 29/01/2027" ||
+		!strings.Contains(f.push.sent[2].Body, "₹149 is in your wallet") {
+		t.Fatalf("pushes: %+v", f.push.sent)
+	}
+}

@@ -30,6 +30,7 @@ const (
 	CouponSoldOut      = "sold_out"
 	CouponFirstOrder   = "first_order"
 	CouponDeliveryOnly = "delivery_only" // free delivery on a pickup order
+	CouponMemberBetter = "member_better" // the membership already saves as much
 	maxOffersInCart    = 10
 	offersCacheFor     = time.Minute
 	couponCodePattern  = `^[A-Z0-9]{3,20}$`
@@ -94,6 +95,8 @@ func couponMessage(problem string, gap int64) string {
 	switch problem {
 	case CouponDeliveryOnly:
 		return "this coupon is for deliveries"
+	case CouponMemberBetter:
+		return "your membership already saves you more than this coupon"
 	case CouponNotFound:
 		return "we couldn't find this coupon"
 	case CouponExpired:
@@ -164,7 +167,7 @@ func (s *Service) applyCoupon(ctx context.Context, customerID uuid.UUID, code st
 
 // offers lists the public coupons this customer could use here, best first:
 // usable ones by savings, then the ones a little more food would unlock.
-func (s *Service) offers(ctx context.Context, customerID, restaurantID uuid.UUID, p Pricing, lines []Line, distanceM int, tip int64, itemsPaise int64, pickup bool) ([]Offer, error) {
+func (s *Service) offers(ctx context.Context, customerID, restaurantID uuid.UUID, p Pricing, lines []Line, distanceM int, tip int64, itemsPaise int64, pickup bool, member *Benefits) ([]Offer, error) {
 	cs, err := s.q.ListOfferableCoupons(ctx, uuid.NullUUID{UUID: restaurantID, Valid: true})
 	if err != nil || len(cs) == 0 {
 		return []Offer{}, err
@@ -185,6 +188,11 @@ func (s *Service) offers(ctx context.Context, customerID, restaurantID uuid.UUID
 			return nil, err
 		}
 	}
+	// Savings are on top of what a membership gives anyway.
+	without, err := p.Compute(lines, distanceM, tip, nil, member)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	out := make([]Offer, 0, len(cs))
 	for _, c := range cs {
@@ -199,8 +207,11 @@ func (s *Service) offers(ctx context.Context, customerID, restaurantID uuid.UUID
 			MaxDiscountPaise: c.MaxDiscountPaise, MinOrderPaise: c.MinOrderPaise, RestaurantOnly: c.RestaurantID.Valid,
 			EndsAt: c.EndsAt, Usable: problem == "", GapPaise: gap}
 		if o.Usable {
-			if b, err := p.Compute(lines, distanceM, tip, discountOf(c)); err == nil {
-				o.SavingsPaise = b.DiscountPaise
+			if b, err := p.Compute(lines, distanceM, tip, discountOf(c), member); err == nil {
+				if member != nil && b.CouponCode == "" {
+					continue // the membership already saves as much
+				}
+				o.SavingsPaise = b.DiscountPaise - without.DiscountPaise
 			}
 		}
 		out = append(out, o)

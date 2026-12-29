@@ -1,4 +1,4 @@
-import type { Order } from "@fd/api-client";
+import type { JoinedMembership, Order } from "@fd/api-client";
 import { absoluteUrl } from "@fd/customer-core/payments";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
@@ -14,13 +14,13 @@ type ApiErr = { error?: { code?: string } } | undefined;
  * Returns the order as the server now sees it.
  */
 export async function payOnline(orderId: string): Promise<{ order?: Order; code?: string }> {
-  const returnUrl = Linking.createURL("payment-done");
+  const back = returnUrl();
   const { data, error } = await api.orders.POST("/v1/orders/{id}/pay", {
     params: { path: { id: orderId } },
-    body: { return_url: returnUrl },
+    body: { return_url: back },
   });
   if (!data) return { code: (error as ApiErr)?.error?.code ?? "error" };
-  await WebBrowser.openAuthSessionAsync(absoluteUrl(data.checkout_url, config.ordersUrl), returnUrl);
+  await WebBrowser.openAuthSessionAsync(absoluteUrl(data.checkout_url, config.ordersUrl), back);
   const check = await api.orders.POST("/v1/orders/{id}/payment-check", { params: { path: { id: orderId } } });
   return check.data ? { order: check.data } : { code: "error" };
 }
@@ -31,15 +31,24 @@ export async function payOnline(orderId: string): Promise<{ order?: Order; code?
  * or when the customer closed the page (the screen shows what the server says).
  */
 export async function tipOnline(orderId: string, amountPaise: number): Promise<string | null> {
-  const returnUrl = Linking.createURL("payment-done");
+  const back = returnUrl();
   const { data, error } = await api.orders.POST("/v1/orders/{id}/tip", {
     params: { path: { id: orderId } },
-    body: { amount_paise: amountPaise, method: "online", return_url: returnUrl },
+    body: { amount_paise: amountPaise, method: "online", return_url: back },
   });
   if (!data) return (error as ApiErr)?.error?.code ?? "error";
   if (data.checkout_url) {
-    await WebBrowser.openAuthSessionAsync(absoluteUrl(data.checkout_url, config.ordersUrl), returnUrl);
+    await WebBrowser.openAuthSessionAsync(absoluteUrl(data.checkout_url, config.ordersUrl), back);
     await api.orders.POST("/v1/orders/{id}/tip-check", { params: { path: { id: orderId } } });
   }
   return null;
+}
+
+/** Where the payment page sends people back to. */
+export const returnUrl = () => Linking.createURL("payment-done");
+
+/** Opens the payment page of a membership, then asks the server whether it went through. */
+export async function joinOnline(id: string, checkoutUrl: string): Promise<JoinedMembership | undefined> {
+  await WebBrowser.openAuthSessionAsync(absoluteUrl(checkoutUrl, config.ordersUrl), returnUrl());
+  return (await api.orders.POST("/v1/membership/{id}/check", { params: { path: { id } } })).data;
 }

@@ -160,3 +160,8 @@ SELECT * FROM payments.payments WHERE id = @id;
 
 -- name: GetReconRun :one
 SELECT * FROM payments.recon_runs WHERE day = @day;
+
+-- name: CapturedPaymentFor :one
+-- The payment behind something other than an order (a membership, #40).
+SELECT * FROM payments.payments WHERE order_id = @order_id AND status = 'captured' AND purpose = @purpose
+ORDER BY captured_at LIMIT 1;

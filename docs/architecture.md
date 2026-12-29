@@ -68,6 +68,22 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   `PAYMENTS_RETURN_ORIGINS`, so a forged return address can't send a customer elsewhere.
 - `GET /v1/offers` is public: the restaurant page shows offers before login.
 
+### Membership (#40)
+
+- `orders.member_plans` (managed by marketing at `/membership` in the admin panel) and `orders.memberships`, one row per period
+  bought. A purchase copies the plan's terms, so editing a plan never changes what somebody paid for. Code: `orders/membership.go`.
+- A period never renews by itself. A renewal bought early starts when the current one ends (one ahead at most), and a reminder goes
+  out three days before the last day. Automatic renewal needs UPI Autopay or card mandates from the real payment gateway.
+- `Pricing.Compute` takes the member's `Benefits`: free delivery and a percentage off the food, each from its own food total. Surge
+  is still charged. A coupon and the member discount never add up on the food; the bigger one counts, and a coupon that saves
+  nothing on top answers `member_better`. The bill has `member_saving_paise` and `delivery_discount_paise`, both inside `discount_paise`.
+- Quotes carry `member` (with the food still needed for free delivery) or `member_offer` (what joining would save on this cart).
+  In a group order the host's membership counts.
+- Paid online (`payments.payments.purpose = membership`, the membership id in `order_id`) or from the wallet. Paying twice sends the
+  second payment back. An unused period can be cancelled within the plan's refund days for a full refund.
+- Buying and cancelling take a lock per customer; an order using the benefits holds the membership row, so it can't be refunded at the same moment.
+- `customer.purchase` (paid, refunded, ending) goes to the ledger and notify.
+
 ### Healthy and diet filters (#39)
 
 - `catalog.menu_items` has optional `calories` and `protein_g` (one serving) and `diet_tags` (vegan, jain, no_onion_garlic,
@@ -706,13 +722,13 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
 - Double-entry journal in integer paise (`ledger.accounts`, `entries`, `postings`; positive
   amount = debit). A deferred constraint trigger refuses any entry whose postings don't sum to
   zero, and another trigger makes postings append-only. Fixes are reversing entries.
-- Booked only from order events (consumer group `ledger`), never from a public endpoint. Each
+- Booked only from Kafka events (consumer group `ledger`), never from a public endpoint. Each
   entry kind is unique per order, so replayed events can't double-post:
 
   | Event | Entry | Postings |
   |---|---|---|
   | `placed`, online or wallet, paid | `payment_captured` | Dr gateway (online) or customer wallet (wallet), Cr customer prepaid (total) |
-  | `delivered` | `order_delivered` | Dr customer prepaid (online) or rider cash (COD) for the total, Dr discounts (the platform-funded part); Cr restaurant payable (food less the restaurant-funded discount, minus commission and its GST), commission, GST collected (order GST + GST on commission), delivery fees (+ surge), platform fees (+ small-cart fee), rider payable (tip) |
+  | `delivered` | `order_delivered` | Dr customer prepaid (online) or rider cash (COD) for the total, Dr discounts (the platform-funded part), Dr membership benefits (the membership's part, #40); Cr restaurant payable (food less the restaurant-funded discount, minus commission and its GST), commission, GST collected (order GST + GST on commission), delivery fees (+ surge), platform fees (+ small-cart fee), rider payable (tip) |
   | `delivered` | `rider_payout` | Dr rider payouts, Cr rider payable (trip pay from dispatch's internal `GET /internal/v1/trips/{id}`) |
   | `cancelled`/`rejected`, refunded | `refund` | Dr customer prepaid, Cr gateway (refund to source) or customer wallet (refund to wallet, or a wallet-paid order), for `refund_paise` |
   | `cancelled`, paid, not refunded (customer's fault after cooking) | `cancellation_kept` | Dr customer prepaid, Cr cancellation fees |
@@ -721,6 +737,8 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   | `cancelled` with `customer_unreachable` and a rider | `rider_payout` | as for `delivered`: the rider is paid the trip |
   | `dispatch.rider_money` `cash_deposit` | `rider_cash_deposit` | Dr rider cash deposits (hub/bank), Cr rider cash |
   | `dispatch.rider_money` `incentive` | `rider_incentive` | Dr rider incentives (expense), Cr rider payable |
+  | `customer.purchase` `paid`, membership (#40) | `membership_sold` (order_id = membership id) | Dr gateway or customer wallet, Cr membership fees, Cr GST collected (18% inside the price) |
+  | `customer.purchase` `refunded` | `membership_refund` | the same the other way round |
   | weekly payout paid | `restaurant_payout` (order_id = payout id) | Dr restaurant payable (net), Cr bank (pay), Cr TDS payable, Cr TCS payable |
 
 - Commission: 20% of items plus 18% GST on it (`ledger.Rules`), or the restaurant's contract rate from sign-up (#25).

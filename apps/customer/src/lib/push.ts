@@ -60,7 +60,8 @@ export async function forgetPush(): Promise<void> {
 export function openFromNotification(data: Record<string, unknown> | undefined): void {
   const order = typeof data?.order_id === "string" ? data.order_id : "";
   const thread = typeof data?.thread === "string" ? data.thread : "";
-  if (thread) router.push({ pathname: "/chat", params: { thread } });
+  if (data?.type === "membership") router.push("/membership");
+  else if (thread) router.push({ pathname: "/chat", params: { thread } });
   else if (order && data?.type === "ticket") router.push({ pathname: "/help/[id]", params: { id: order } });
   else if (order) router.push({ pathname: "/order/[id]", params: { id: order } });
 }

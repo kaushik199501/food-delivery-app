@@ -341,7 +341,7 @@ type TicketInput struct {
 }
 
 // claimValue is what the chosen lines cost the customer, after their share of
-// the order's discount.
+// the food discount (free delivery takes nothing off the food).
 func claimValue(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, claim []claimedLine) (int64, error) {
 	byLine := map[int32]ordersdb.OrdersOrderItem{}
 	for _, it := range items {
@@ -360,7 +360,7 @@ func claimValue(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, claim 
 	if o.ItemsTotalPaise <= 0 {
 		return 0, nil
 	}
-	paid := o.ItemsTotalPaise - o.DiscountPaise
+	paid := o.ItemsTotalPaise - (o.DiscountPaise - o.DeliveryDiscountPaise)
 	if paid < 0 {
 		paid = 0
 	}

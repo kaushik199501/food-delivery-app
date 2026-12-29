@@ -54,6 +54,16 @@ export function errorKey(body: unknown): MessageKey {
     case "group_not_locked":
     case "group_changed":
       return "group.changed";
+    case "plan_changed":
+      return "member.err.changed";
+    case "plan_not_found":
+      return "member.err.gone";
+    case "already_renewed":
+      return "member.err.renewed";
+    case "not_refundable":
+      return "member.err.refund";
+    case "membership_ended":
+      return "member.err.ended";
     case "payment_expired":
       return "order.paymentExpired";
     case "not_awaiting_payment":

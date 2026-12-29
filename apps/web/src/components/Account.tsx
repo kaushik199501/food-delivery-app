@@ -14,6 +14,7 @@ const LINKS = [
   ["/orders", "home.yourOrders"],
   ["/account/favourites", "fav.title"],
   ["/account/addresses", "address.title"],
+  ["/account/membership", "member.title"],
   ["/account/wallet", "wallet.title"],
   ["/account/notifications", "notify.title"],
   ["/account/privacy", "privacy.title"],

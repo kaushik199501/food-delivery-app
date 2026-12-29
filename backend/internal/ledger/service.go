@@ -11,6 +11,8 @@
 //	platform:gst_output     liability  GST collected, owed to the government
 //	platform:rider_payouts  expense    what trips cost us
 //	platform:discounts      expense    platform-funded discounts
+//	platform:member_fees    revenue    memberships sold (#40), without GST
+//	platform:member_benefits expense   free delivery and discounts members got
 //	customer:{id}:prepaid   liability  paid online, not yet delivered
 //	customer:{id}:wallet    liability  wallet balance (refunds in, wallet payments out)
 //	restaurant:{id}:payable liability  owed to the restaurant
@@ -56,6 +58,9 @@ const (
 	KindRiderIncentive = "rider_incentive"
 	// Added in #25: a weekly restaurant payout (order_id holds the payout id).
 	KindRestaurantPayout = "restaurant_payout"
+	// Added in #40: a membership sold, and one refunded (order_id holds its id).
+	KindMembershipSold   = "membership_sold"
+	KindMembershipRefund = "membership_refund"
 )
 
 // Rules hold the commission terms. Launch defaults; a restaurant's own
@@ -167,7 +172,10 @@ var (
 	// #25: restaurant payouts leave the bank with tax withheld.
 	accBank       = platform("bank", "asset", "Bank account")
 	accTDSPayable = platform("tds_payable", "liability", "TDS withheld (income tax)")
-	accTCSPayable = platform("tcs_payable", "liability", "TCS withheld (GST)")
+	// #40: what members pay us, and what their benefits cost us.
+	accMemberFees     = platform("member_fees", "revenue", "Membership fees")
+	accMemberBenefits = platform("member_benefits", "expense", "Membership benefits")
+	accTCSPayable     = platform("tcs_payable", "liability", "TCS withheld (GST)")
 )
 
 func accPrepaid(customer uuid.UUID) Account {

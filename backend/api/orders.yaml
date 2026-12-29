@@ -395,6 +395,104 @@ paths:
       responses:
         "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/PricingSettings" } } } }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/membership/plans:
+    get:
+      operationId: listMemberPlans
+      summary: Membership plans on sale, cheapest first (public, cached a minute)
+      security: []
+      responses:
+        "200":
+          description: Plans
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plans]
+                properties: { plans: { type: array, items: { $ref: "#/components/schemas/MemberPlan" } } }
+  /v1/membership:
+    get:
+      operationId: getMembership
+      summary: The customer's running and next period, with what each saved (empty when they have none)
+      responses:
+        "200": { description: Membership, content: { application/json: { schema: { $ref: "#/components/schemas/Membership" } } } }
+    post:
+      operationId: joinMembership
+      summary: >-
+        Buy a period, or renew early (the next period starts when this one ends). Nothing renews by itself.
+        Online purchases answer with a page to pay on. The same key never buys twice.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [plan_id, price_paise, method, idempotency_key]
+              properties:
+                plan_id: { type: string, format: uuid }
+                price_paise: { type: integer, description: "The price the customer saw; 409 plan_changed when it differs" }
+                method: { type: string, enum: [online, wallet] }
+                idempotency_key: { type: string, minLength: 8, maxLength: 64 }
+                return_url: { type: string, description: "Where the payment page sends them back; joined=<id> is added to it" }
+      responses:
+        "200": { description: Bought or waiting for payment, content: { application/json: { schema: { $ref: "#/components/schemas/JoinedMembership" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/membership/{id}/check:
+    post:
+      operationId: checkMembership
+      summary: Ask the gateway about an online purchase, when the customer comes back from the payment page
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: How the purchase stands, content: { application/json: { schema: { $ref: "#/components/schemas/JoinedMembership" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/membership/{id}/cancel:
+    post:
+      operationId: cancelMembership
+      summary: Cancel an unused period for a full refund (409 not_refundable once used or too late)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties: { refund_to: { type: string, enum: [source, wallet] } }
+      responses:
+        "200": { description: What is left, content: { application/json: { schema: { $ref: "#/components/schemas/Membership" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/admin/member-plans:
+    get:
+      operationId: adminListMemberPlans
+      summary: Every plan with how many members it has (marketing; finance and support can look)
+      responses:
+        "200":
+          description: Plans
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plans]
+                properties: { plans: { type: array, items: { $ref: "#/components/schemas/AdminMemberPlan" } } }
+    post:
+      operationId: adminCreateMemberPlan
+      summary: Add a plan (marketing). 400 carries field errors.
+      requestBody: { $ref: "#/components/requestBodies/MemberPlan" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/AdminMemberPlan" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/admin/member-plans/{id}:
+    put:
+      operationId: adminUpdateMemberPlan
+      summary: Change a plan; people who already bought keep their terms (marketing)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { $ref: "#/components/requestBodies/MemberPlan" }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/AdminMemberPlan" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/admin/coupons:
     get:
       operationId: adminListCoupons
@@ -844,6 +942,9 @@ components:
     OrderID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     GroupCode: { name: code, in: path, required: true, schema: { type: string } }
   requestBodies:
+    MemberPlan:
+      required: true
+      content: { application/json: { schema: { $ref: "#/components/schemas/MemberPlanInput" } } }
     Coupon:
       required: true
       content: { application/json: { schema: { $ref: "#/components/schemas/CouponInput" } } }
@@ -1031,7 +1132,7 @@ components:
         total = items + delivery + platform + small_cart + surge + tax + tip - discount.
         tax = food_tax (5% on food after a food discount) + 18% on fees.
       required: [items_total_paise, delivery_fee_paise, platform_fee_paise, small_cart_fee_paise, small_cart_gap_paise, surge_fee_paise,
-        tax_paise, food_tax_paise, tip_paise, discount_paise, restaurant_discount_paise, total_paise, distance_m]
+        tax_paise, food_tax_paise, tip_paise, discount_paise, restaurant_discount_paise, member_saving_paise, delivery_discount_paise, total_paise, distance_m]
       properties:
         items_total_paise: { type: integer }
         delivery_fee_paise: { type: integer }
@@ -1045,6 +1146,8 @@ components:
         tip_paise: { type: integer }
         discount_paise: { type: integer }
         restaurant_discount_paise: { type: integer, description: "Part of the discount the restaurant pays for" }
+        member_saving_paise: { type: integer, description: "Part of the discount the customer's membership gave" }
+        delivery_discount_paise: { type: integer, description: "Part of the discount that is off the delivery fee" }
         coupon_code: { type: string }
         total_paise: { type: integer }
         distance_m: { type: integer }
@@ -1331,7 +1434,7 @@ components:
       properties:
         id: { type: integer }
         amount_paise: { type: integer, description: "+ in, - out" }
-        kind: { type: string, enum: [refund, support_refund, order_payment, tip, adjustment, forfeit] }
+        kind: { type: string, enum: [refund, support_refund, order_payment, tip, adjustment, forfeit, membership, membership_refund] }
         order_id: { type: string, format: uuid }
         note: { type: string }
         balance_after_paise: { type: integer }
@@ -1393,7 +1496,7 @@ components:
         mismatches: { type: integer }
         items: { type: array, items: { $ref: "#/components/schemas/ReconItem" } }
     CouponKind: { type: string, enum: [percent, flat, free_delivery] }
-    CouponProblem: { type: string, enum: [not_found, expired, other_restaurant, min_order, used_up, sold_out, first_order, delivery_only] }
+    CouponProblem: { type: string, enum: [not_found, expired, other_restaurant, min_order, used_up, sold_out, first_order, delivery_only, member_better] }
     CouponResult:
       type: object
       required: [code, applied]
@@ -1435,6 +1538,89 @@ components:
       properties:
         everywhere: { type: array, items: { $ref: "#/components/schemas/OfferBadge" } }
         by_restaurant: { type: object, additionalProperties: { $ref: "#/components/schemas/OfferBadge" }, description: "Best offer per restaurant id" }
+    MemberBenefits:
+      type: object
+      required: [free_delivery, free_delivery_min_paise, discount_bps, discount_max_paise, discount_min_paise]
+      properties:
+        free_delivery: { type: boolean }
+        free_delivery_min_paise: { type: integer, description: "Food total free delivery starts from" }
+        discount_bps: { type: integer, description: "Off the food, 1000 = 10%; 0 = none" }
+        discount_max_paise: { type: integer, description: "0 = no cap" }
+        discount_min_paise: { type: integer }
+    MemberPlanInput:
+      allOf:
+        - $ref: "#/components/schemas/MemberBenefits"
+        - type: object
+          required: [name, price_paise, days, refund_days, is_active]
+          properties:
+            name: { type: string, minLength: 1, maxLength: 40 }
+            price_paise: { type: integer, description: "GST included" }
+            days: { type: integer, minimum: 1, maximum: 366 }
+            refund_days: { type: integer, minimum: 0, maximum: 30, description: "Full refund this many days if unused" }
+            is_active: { type: boolean }
+    MemberPlan:
+      allOf:
+        - $ref: "#/components/schemas/MemberBenefits"
+        - type: object
+          required: [id, name, price_paise, days, refund_days]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            price_paise: { type: integer, description: "GST included" }
+            days: { type: integer }
+            refund_days: { type: integer }
+    AdminMemberPlan:
+      allOf:
+        - $ref: "#/components/schemas/MemberPlan"
+        - type: object
+          required: [is_active, members]
+          properties:
+            is_active: { type: boolean }
+            members: { type: integer, description: Customers in a running period }
+    MemberPeriod:
+      allOf:
+        - $ref: "#/components/schemas/MemberBenefits"
+        - type: object
+          required: [id, name, price_paise, method, starts_at, ends_at, orders, saved_paise]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            price_paise: { type: integer }
+            method: { type: string, enum: [online, wallet] }
+            starts_at: { type: string, format: date-time }
+            ends_at: { type: string, format: date-time }
+            orders: { type: integer, description: Orders it saved on }
+            saved_paise: { type: integer }
+            refund_until: { type: string, format: date-time, description: "Set while cancelling gives a full refund" }
+    Membership:
+      type: object
+      properties:
+        current: { $ref: "#/components/schemas/MemberPeriod" }
+        next: { $ref: "#/components/schemas/MemberPeriod" }
+    JoinedMembership:
+      type: object
+      required: [id, status, membership]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [pending, active, cancelled] }
+        checkout_url: { type: string }
+        membership: { $ref: "#/components/schemas/Membership" }
+    QuoteMember:
+      type: object
+      required: [name, ends_at, free_delivery_gap_paise]
+      properties:
+        name: { type: string }
+        ends_at: { type: string, format: date-time }
+        free_delivery_gap_paise: { type: integer, description: "More food that makes delivery free (0 when it is, or doesn't apply)" }
+    MemberOffer:
+      type: object
+      required: [plan_id, name, price_paise, days, saving_paise]
+      properties:
+        plan_id: { type: string, format: uuid }
+        name: { type: string }
+        price_paise: { type: integer }
+        days: { type: integer }
+        saving_paise: { type: integer, description: What joining would save on this cart }
     CouponInput:
       type: object
       required: [code, title, kind, funded_by]
@@ -1493,6 +1679,8 @@ components:
         split: { type: array, items: { $ref: "#/components/schemas/Share" }, description: "Group order: each person's part" }
         wallet_balance_paise: { type: integer, description: "Offer 'pay from wallet' when it covers the total" }
         delays: { $ref: "#/components/schemas/Delays" }
+        member: { $ref: "#/components/schemas/QuoteMember" }
+        member_offer: { $ref: "#/components/schemas/MemberOffer" }
         offers: { type: array, items: { $ref: "#/components/schemas/Offer" } }
     StatusEvent:
       type: object

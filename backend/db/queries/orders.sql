@@ -5,14 +5,16 @@ INSERT INTO orders.orders (
     small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code,
     payment_method, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m,
     delivery_otp, pickup_otp, idempotency_key, eta_minutes, travel_minutes,
-    fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token
+    fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token,
+    membership_id, member_saving_paise, delivery_discount_paise
 ) VALUES (
     @code, @customer_id, @restaurant_id, @restaurant_name, @restaurant_lat, @restaurant_lng, @status, @payment_expires_at,
     @items_total_paise, @delivery_fee_paise, @platform_fee_paise, @tax_paise, @tip_paise, @discount_paise, @total_paise,
     @small_cart_fee_paise, @surge_fee_paise, @surge_reason, @food_tax_paise, @restaurant_discount_paise, @coupon_code,
     @payment_method, @delivery_address, @delivery_lat, @delivery_lng, @delivery_note, @distance_m,
     @delivery_otp, @pickup_otp, @idempotency_key, @eta_minutes, @travel_minutes,
-    @fulfilment, @scheduled_for, @release_at, @receiver_name, @receiver_phone, @gift_message, @hide_bill, @track_token
+    @fulfilment, @scheduled_for, @release_at, @receiver_name, @receiver_phone, @gift_message, @hide_bill, @track_token,
+    @membership_id, @member_saving_paise, @delivery_discount_paise
 )
 ON CONFLICT (customer_id, idempotency_key) DO NOTHING
 RETURNING id;
@@ -498,3 +500,83 @@ WHERE id = @id AND host_id = @host_id AND status = 'locked' AND version = @versi
 
 -- name: DeleteOldGroups :execrows
 DELETE FROM orders.groups WHERE created_at < @before;
+
+-- Membership (#40) -----------------------------------------------------------
+
+-- name: ListMemberPlans :many
+SELECT p.*,
+       (SELECT count(DISTINCT m.customer_id) FROM orders.memberships m
+        WHERE m.plan_id = p.id AND m.status = 'active' AND m.starts_at <= now() AND m.ends_at > now())::int AS members
+FROM orders.member_plans p
+ORDER BY p.is_active DESC, p.price_paise, p.created_at;
+
+-- name: ListLivePlans :many
+SELECT * FROM orders.member_plans WHERE is_active ORDER BY price_paise, created_at;
+
+-- name: GetMemberPlan :one
+SELECT * FROM orders.member_plans WHERE id = @id;
+
+-- name: CreateMemberPlan :one
+INSERT INTO orders.member_plans (name, price_paise, days, free_delivery, free_delivery_min_paise, discount_bps, discount_max_paise, discount_min_paise, refund_days, is_active, created_by)
+VALUES (@name, @price_paise, @days, @free_delivery, @free_delivery_min_paise, @discount_bps, @discount_max_paise, @discount_min_paise, @refund_days, @is_active, @created_by)
+RETURNING *;
+
+-- name: UpdateMemberPlan :one
+UPDATE orders.member_plans SET name = @name, price_paise = @price_paise, days = @days, free_delivery = @free_delivery,
+    free_delivery_min_paise = @free_delivery_min_paise, discount_bps = @discount_bps, discount_max_paise = @discount_max_paise,
+    discount_min_paise = @discount_min_paise, refund_days = @refund_days, is_active = @is_active, updated_at = now()
+WHERE id = @id RETURNING *;
+
+-- name: LockCustomer :exec
+-- One purchase or cancellation at a time per customer (until the transaction ends).
+SELECT pg_advisory_xact_lock(hashtextextended(CAST(@customer_id::uuid AS text), 40));
+
+-- name: LivePeriods :many
+-- The period running now and the one bought to follow it.
+SELECT * FROM orders.memberships WHERE customer_id = @customer_id AND status = 'active' AND ends_at > now() ORDER BY starts_at;
+
+-- name: CreateMembership :one
+INSERT INTO orders.memberships (customer_id, plan_id, plan_name, price_paise, days, free_delivery, free_delivery_min_paise,
+    discount_bps, discount_max_paise, discount_min_paise, refund_days, method, idempotency_key)
+SELECT @customer_id, p.id, p.name, p.price_paise, p.days, p.free_delivery, p.free_delivery_min_paise,
+    p.discount_bps, p.discount_max_paise, p.discount_min_paise, p.refund_days, @method, @idempotency_key
+FROM orders.member_plans p WHERE p.id = @plan_id AND p.is_active
+ON CONFLICT (customer_id, idempotency_key) DO NOTHING
+RETURNING *;
+
+-- name: MembershipByKey :one
+SELECT * FROM orders.memberships WHERE customer_id = @customer_id AND idempotency_key = @idempotency_key;
+
+-- name: GetMembership :one
+SELECT * FROM orders.memberships WHERE id = @id;
+
+-- name: LockMembership :one
+SELECT * FROM orders.memberships WHERE id = @id FOR UPDATE;
+
+-- name: MembershipStillLive :one
+-- Holds off a cancellation while an order using the membership is placed.
+SELECT id FROM orders.memberships WHERE id = @id AND status = 'active' AND ends_at > now() FOR SHARE;
+
+-- name: ActivateMembership :one
+UPDATE orders.memberships SET status = 'active', starts_at = @starts_at, ends_at = @ends_at, paid_at = now()
+WHERE id = @id AND status = 'pending' RETURNING *;
+
+-- name: CancelMembership :one
+UPDATE orders.memberships SET status = 'cancelled', cancelled_at = now(), refund_to = @refund_to WHERE id = @id RETURNING *;
+
+-- name: MembershipUse :many
+-- What each period has saved, leaving out cancelled orders.
+SELECT membership_id::uuid AS membership_id, count(*)::int AS orders, sum(member_saving_paise)::bigint AS saved_paise
+FROM orders.orders
+WHERE membership_id = ANY(@ids::uuid[]) AND status NOT IN ('cancelled', 'rejected')
+GROUP BY membership_id;
+
+-- name: ClaimEndingMemberships :many
+-- Periods ending soon that nothing follows; each is reminded once.
+UPDATE orders.memberships m SET reminded_at = now()
+WHERE m.id IN (
+    SELECT x.id FROM orders.memberships x
+    WHERE x.status = 'active' AND x.reminded_at IS NULL AND x.ends_at > now() AND x.ends_at < now() + interval '3 days'
+      AND NOT EXISTS (SELECT 1 FROM orders.memberships n WHERE n.customer_id = x.customer_id AND n.status = 'active' AND n.ends_at > x.ends_at)
+    ORDER BY x.ends_at LIMIT 200 FOR UPDATE SKIP LOCKED)
+RETURNING *;

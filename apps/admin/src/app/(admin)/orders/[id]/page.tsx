@@ -29,7 +29,8 @@ export default function OrderShow() {
   lines.push([`Taxes (food ${rupees(b.food_tax_paise)}, fees ${rupees(b.tax_paise - b.food_tax_paise)})`, b.tax_paise], ["Tip", b.tip_paise]);
   if (b.discount_paise) {
     const who = b.restaurant_discount_paise ? ` · restaurant pays ${rupees(b.restaurant_discount_paise)}` : "";
-    lines.push([`Discount ${b.coupon_code ?? ""}${who}`, -b.discount_paise]);
+    if (b.member_saving_paise) lines.push(["Membership savings", -b.member_saving_paise]);
+    if (b.discount_paise > b.member_saving_paise) lines.push([`Discount ${b.coupon_code ?? ""}${who}`, b.member_saving_paise - b.discount_paise]);
   }
 
   return (

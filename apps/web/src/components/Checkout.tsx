@@ -5,6 +5,7 @@ import { labelOf } from "@fd/customer-core/addresses";
 import { cartRules } from "@fd/customer-core/cart";
 import { delayTexts } from "@fd/customer-core/delays";
 import { errorKey } from "@fd/customer-core/errors";
+import { couponSaving } from "@fd/customer-core/member";
 import { offerText, problemKey } from "@fd/customer-core/offers";
 import { directionsUrl, EMPTY_GIFT, type GiftForm, giftProblems, slotText, toReceiver } from "@fd/customer-core/orderKinds";
 import { type PayChoice, walletCovers } from "@fd/customer-core/payments";
@@ -18,7 +19,7 @@ import { useEffect, useState } from "react";
 import { useCart, useCartReady, useCartView } from "@/lib/cart";
 import { useGroup } from "@/lib/group";
 import { useI18n } from "@/lib/i18n";
-import { goPay } from "@/lib/payments";
+import { goPay, newKey } from "@/lib/payments";
 import { type ApiFailure, fail, useAddresses, usePlace } from "@/lib/place";
 import { mine, useSession } from "@/lib/session";
 import { loginPath } from "@/lib/urls";
@@ -188,7 +189,7 @@ function Form({ group }: { group?: Group }) {
       });
       if (!data) {
         setError(t(errorKey(e)));
-        if (e?.error.code === "coupon_invalid") void quote.refetch(); // show why on the bill
+        if (e?.error.code === "coupon_invalid" || e?.error.code === "membership_ended") void quote.refetch(); // show why on the bill
         setPlacing(false);
         return;
       }
@@ -379,7 +380,7 @@ function Form({ group }: { group?: Group }) {
                   <div className="between">
                     <p className="good strong">
                       {t("offer.applied", { code: applied.code })}
-                      {bill?.discount_paise ? `. ${t("offer.youSave", { amount: money(bill.discount_paise) })}` : ""}
+                      {bill && couponSaving(bill) ? `. ${t("offer.youSave", { amount: money(couponSaving(bill)) })}` : ""}
                     </p>
                     <Button kind="link" onClick={() => setCoupon("")}>
                       {t("offer.remove")}
@@ -408,6 +409,17 @@ function Form({ group }: { group?: Group }) {
                   </Button>
                 </div>
               </div>
+              {q?.member?.free_delivery_gap_paise ? (
+                <p className="notice">{t("member.gap", { amount: money(q.member.free_delivery_gap_paise), name: q.member.name })}</p>
+              ) : q?.member_offer && !quote.isError ? (
+                <div className="panel">
+                  <p>{t("member.offer", { name: q.member_offer.name, saving: money(q.member_offer.saving_paise) })}</p>
+                  <p className="muted">{t("member.price", { amount: money(q.member_offer.price_paise), days: q.member_offer.days })}</p>
+                  <div>
+                    <Link href="/account/membership">{t("member.see")}</Link>
+                  </div>
+                </div>
+              ) : null}
               <div className="panel" aria-busy={quote.isPlaceholderData}>
                 <h2>{t("order.bill")}</h2>
                 {quote.isError ? (
@@ -524,11 +536,6 @@ function Placing() {
       <p>{t("web.placing")}</p>
     </div>
   );
-}
-
-/** Random id. randomUUID needs https; getRandomValues works on a plain-http LAN address too. */
-function newKey(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 function Offers({

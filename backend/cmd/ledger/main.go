@@ -75,7 +75,7 @@ func run(log *slog.Logger) error {
 	go svc.RunScheduler(ctx)
 	go privacy.RunErasures(ctx, pool, "ledger", 15*time.Second, svc.Erase, log) // wallet balances given up (#31)
 
-	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "ledger", "order.placed", "order.status_changed", ledger.TopicRiderMoney, ledger.TopicTicket, ledger.TopicTip)
+	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "ledger", "order.placed", "order.status_changed", ledger.TopicRiderMoney, ledger.TopicTicket, ledger.TopicTip, ledger.TopicPurchase)
 	if err != nil {
 		return err
 	}

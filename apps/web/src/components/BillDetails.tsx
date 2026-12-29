@@ -1,6 +1,7 @@
 "use client";
 
 import type { Bill } from "@fd/api-client";
+import { couponSaving } from "@fd/customer-core/member";
 import { feesTax, surgeKey } from "@fd/customer-core/offers";
 
 import { useI18n } from "@/lib/i18n";
@@ -23,7 +24,8 @@ export function BillDetails({ bill, hints, pickup }: { bill: Bill; hints?: boole
       ) : null}
       <Row label={t("cart.taxes")} value={money(bill.tax_paise)} hint={t("web.taxDetail", { food: money(bill.food_tax_paise), fees: money(feesTax(bill)) })} />
       {bill.tip_paise ? <Row label={t("cart.tip")} value={money(bill.tip_paise)} /> : null}
-      {bill.discount_paise ? <Row label={t("cart.discount", { code: bill.coupon_code ?? "" })} value={`−${money(bill.discount_paise)}`} good /> : null}
+      {bill.member_saving_paise ? <Row label={t("member.billLine")} value={`−${money(bill.member_saving_paise)}`} good /> : null}
+      {couponSaving(bill) ? <Row label={t("cart.discount", { code: bill.coupon_code ?? "" })} value={`−${money(couponSaving(bill))}`} good /> : null}
       <div className="between total">
         <span>{t("cart.toPay")}</span>
         <span>{money(bill.total_paise)}</span>

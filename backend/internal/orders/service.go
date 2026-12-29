@@ -83,6 +83,7 @@ type Service struct {
 	opsRules    *settings.Store[OpsRules]
 	blobs       blob.Store // private files: complaint photos
 	badges      badgeCache
+	plans       planCache
 	pay         *payments.Service
 	// webURL is the customer website, for tracking links (#37).
 	webURL string
@@ -199,7 +200,12 @@ type Quote struct {
 	// PickupAvailable: this restaurant lets customers collect.
 	PickupAvailable bool `json:"pickup_available"`
 	// Split is each person's part of a group order's bill.
-	Split         []Share `json:"split,omitempty"`
+	Split []Share `json:"split,omitempty"`
+	// Member is the customer's membership, when it is running.
+	Member *QuoteMember `json:"member,omitempty"`
+	// MemberOffer is what joining would save on this cart, for customers who aren't members.
+	MemberOffer   *MemberOffer `json:"member_offer,omitempty"`
+	member        *ordersdb.OrdersMembership
 	restaurant    CatalogRestaurant
 	coupon        *ordersdb.OrdersCoupon
 	travelMinutes int
@@ -352,16 +358,29 @@ func (s *Service) quote(ctx context.Context, customerID uuid.UUID, c Cart, withO
 			q.coupon = coupon
 		}
 	}
-	bill, err := pricing.Compute(lines, dist, c.TipPaise, discount)
+	benefits, err := s.quoteMember(ctx, customerID, q, items, pickup)
 	if err != nil {
 		return nil, err
+	}
+	bill, err := pricing.Compute(lines, dist, c.TipPaise, discount, benefits)
+	if err != nil {
+		return nil, err
+	}
+	if discount != nil && bill.CouponCode == "" {
+		q.Coupon = &CouponResult{Code: discount.Code, Problem: CouponMemberBetter, Message: couponMessage(CouponMemberBetter, 0)}
+		q.coupon = nil
 	}
 	q.Bill = bill
 	q.Split = splitBill(q.Lines, bill.TotalPaise)
 	q.Offers = []Offer{}
 	if withOffers {
-		if q.Offers, err = s.offers(ctx, customerID, c.RestaurantID, pricing, lines, dist, c.TipPaise, items, pickup); err != nil {
+		if q.Offers, err = s.offers(ctx, customerID, c.RestaurantID, pricing, lines, dist, c.TipPaise, items, pickup, benefits); err != nil {
 			return nil, err
+		}
+		if benefits == nil {
+			if q.MemberOffer, err = s.memberOffer(ctx, pricing, lines, dist, c.TipPaise, discount, bill); err != nil {
+				return nil, err
+			}
 		}
 		if q.WalletBalancePaise, err = s.pay.Balance(ctx, customerID); err != nil {
 			return nil, err
@@ -491,6 +510,15 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 				return err
 			}
 		}
+		membership := uuid.NullUUID{}
+		if q.member != nil && q.Bill.MemberSavingPaise > 0 {
+			membership = uuid.NullUUID{UUID: q.member.ID, Valid: true}
+			if _, err := qtx.MembershipStillLive(ctx, q.member.ID); errors.Is(err, pgx.ErrNoRows) {
+				return errMembershipOver
+			} else if err != nil {
+				return err
+			}
+		}
 		status, expires := firstStatus(release), (*time.Time)(nil)
 		if r.PaymentMethod == "online" {
 			// Waits for the payment; the restaurant sees it once paid.
@@ -513,6 +541,7 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 			EtaMinutes: int32(q.EtaMinutes), TravelMinutes: int32(q.travelMinutes),
 			Fulfilment: r.Fulfilment, ScheduledFor: r.ScheduledFor, ReleaseAt: release,
 			ReceiverName: to.Name, ReceiverPhone: to.Phone, GiftMessage: to.Message, HideBill: to.HideBill, TrackToken: track,
+			MembershipID: membership, MemberSavingPaise: q.Bill.MemberSavingPaise, DeliveryDiscountPaise: q.Bill.DeliveryDiscountPaise,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Lost a race with a retry of the same request.
@@ -553,7 +582,7 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 		}
 		if q.coupon != nil {
 			if err := qtx.InsertRedemption(ctx, ordersdb.InsertRedemptionParams{
-				OrderID: id, CouponID: q.coupon.ID, CustomerID: customerID, DiscountPaise: q.Bill.DiscountPaise,
+				OrderID: id, CouponID: q.coupon.ID, CustomerID: customerID, DiscountPaise: q.Bill.DiscountPaise - q.Bill.MemberSavingPaise,
 			}); err != nil {
 				return err
 			}
@@ -686,6 +715,7 @@ func toView(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, actor stri
 			TaxPaise: o.TaxPaise, TipPaise: o.TipPaise, DiscountPaise: o.DiscountPaise, TotalPaise: o.TotalPaise, DistanceM: int(o.DistanceM),
 			SmallCartFeePaise: o.SmallCartFeePaise, SurgeFeePaise: o.SurgeFeePaise, SurgeReason: o.SurgeReason,
 			FoodTaxPaise: o.FoodTaxPaise, RestaurantDiscountPaise: o.RestaurantDiscountPaise, CouponCode: o.CouponCode,
+			MemberSavingPaise: o.MemberSavingPaise, DeliveryDiscountPaise: o.DeliveryDiscountPaise,
 		},
 		PaymentMethod: o.PaymentMethod, PaymentStatus: o.PaymentStatus, CancelReason: o.CancelReason,
 		PaymentExpiresAt: o.PaymentExpiresAt, RefundTo: o.RefundTo,
@@ -1126,7 +1156,9 @@ type Event struct {
 	// Added in #35-#37. Pickup orders have no rider; older events have "".
 	Fulfilment   string     `json:"fulfilment,omitempty"`
 	ScheduledFor *time.Time `json:"scheduled_for,omitempty"`
-	At           time.Time  `json:"at"`
+	// Added in #40: the part of the discount a membership gave.
+	MemberSavingPaise int64     `json:"member_saving_paise,omitempty"`
+	At                time.Time `json:"at"`
 }
 
 func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.OrdersOrder) error {
@@ -1139,7 +1171,7 @@ func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.O
 		RefundTo: o.RefundTo, Fault: o.Fault, RefundPaise: o.RefundPaise, CancelReason: o.CancelReason,
 		RestaurantCompensated: o.RestaurantCompensated, RestaurantPenaltyPaise: o.RestaurantPenaltyPaise,
 		TotalPaise: o.TotalPaise, PaymentMethod: o.PaymentMethod, PaymentStatus: o.PaymentStatus, At: o.UpdatedAt,
-		Fulfilment: o.Fulfilment, ScheduledFor: o.ScheduledFor,
+		Fulfilment: o.Fulfilment, ScheduledFor: o.ScheduledFor, MemberSavingPaise: o.MemberSavingPaise,
 	}
 	if o.RiderID.Valid {
 		r := o.RiderID.UUID

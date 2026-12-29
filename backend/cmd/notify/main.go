@@ -97,7 +97,7 @@ func run(log *slog.Logger) error {
 
 	go privacy.RunErasures(ctx, pool, "notify", 15*time.Second, svc.Erase, log) // deleted accounts (#31)
 
-	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "notify", notify.TopicOrderPlaced, notify.TopicOrderStatusChanged, notify.TopicOffersChanged, notify.TopicTicket, notify.TopicTip)
+	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "notify", notify.TopicOrderPlaced, notify.TopicOrderStatusChanged, notify.TopicOffersChanged, notify.TopicTicket, notify.TopicTip, notify.TopicPurchase)
 	if err != nil {
 		return err
 	}

@@ -193,6 +193,12 @@ textarea.input { min-height: 88px; resize: vertical; }
 .sticky { position: sticky; top: 92px; }
 .section { display: grid; gap: 10px; padding-block: 20px; border-bottom: 1px solid var(--line); }
 .section:first-child { padding-top: 0; }
+.plans { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.plan { cursor: pointer; align-content: start; border: 2px solid transparent; }
+.plan:has(input:checked) { border-color: var(--ink); }
+.plan .between { flex-wrap: wrap; }
+.plan input { width: 20px; height: 20px; accent-color: var(--ink); }
+.benefits { list-style: disc; padding-inline-start: 20px; display: grid; gap: 4px; }
 .panel { background: var(--tint); border-radius: 14px; padding: 20px; display: grid; gap: 10px; }
 .bill { display: grid; gap: 7px; }
 .bill .total { border-top: 1px solid #cfc2cd; padding-top: 10px; font-weight: 600; font-size: 1.1rem; }

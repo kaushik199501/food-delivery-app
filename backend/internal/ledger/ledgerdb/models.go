@@ -616,6 +616,48 @@ type OrdersGroupMember struct {
 	JoinedAt time.Time `json:"joined_at"`
 }
 
+type OrdersMemberPlan struct {
+	ID                   uuid.UUID     `json:"id"`
+	Name                 string        `json:"name"`
+	PricePaise           int64         `json:"price_paise"`
+	Days                 int32         `json:"days"`
+	FreeDelivery         bool          `json:"free_delivery"`
+	FreeDeliveryMinPaise int64         `json:"free_delivery_min_paise"`
+	DiscountBps          int32         `json:"discount_bps"`
+	DiscountMaxPaise     int64         `json:"discount_max_paise"`
+	DiscountMinPaise     int64         `json:"discount_min_paise"`
+	RefundDays           int32         `json:"refund_days"`
+	IsActive             bool          `json:"is_active"`
+	CreatedBy            uuid.NullUUID `json:"created_by"`
+	CreatedAt            time.Time     `json:"created_at"`
+	UpdatedAt            time.Time     `json:"updated_at"`
+}
+
+type OrdersMembership struct {
+	ID                   uuid.UUID  `json:"id"`
+	CustomerID           uuid.UUID  `json:"customer_id"`
+	PlanID               uuid.UUID  `json:"plan_id"`
+	PlanName             string     `json:"plan_name"`
+	PricePaise           int64      `json:"price_paise"`
+	Days                 int32      `json:"days"`
+	FreeDelivery         bool       `json:"free_delivery"`
+	FreeDeliveryMinPaise int64      `json:"free_delivery_min_paise"`
+	DiscountBps          int32      `json:"discount_bps"`
+	DiscountMaxPaise     int64      `json:"discount_max_paise"`
+	DiscountMinPaise     int64      `json:"discount_min_paise"`
+	RefundDays           int32      `json:"refund_days"`
+	Status               string     `json:"status"`
+	Method               string     `json:"method"`
+	IdempotencyKey       string     `json:"idempotency_key"`
+	StartsAt             *time.Time `json:"starts_at"`
+	EndsAt               *time.Time `json:"ends_at"`
+	PaidAt               *time.Time `json:"paid_at"`
+	CancelledAt          *time.Time `json:"cancelled_at"`
+	RefundTo             string     `json:"refund_to"`
+	RemindedAt           *time.Time `json:"reminded_at"`
+	CreatedAt            time.Time  `json:"created_at"`
+}
+
 type OrdersOrder struct {
 	ID                      uuid.UUID     `json:"id"`
 	Code                    string        `json:"code"`
@@ -674,6 +716,9 @@ type OrdersOrder struct {
 	GiftMessage             string        `json:"gift_message"`
 	HideBill                bool          `json:"hide_bill"`
 	TrackToken              pgtype.Text   `json:"track_token"`
+	MembershipID            uuid.NullUUID `json:"membership_id"`
+	MemberSavingPaise       int64         `json:"member_saving_paise"`
+	DeliveryDiscountPaise   int64         `json:"delivery_discount_paise"`
 }
 
 type OrdersOrderItem struct {

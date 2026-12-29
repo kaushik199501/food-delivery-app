@@ -27,12 +27,17 @@ type Orders interface {
 	// TipPaid records an after-delivery tip as paid, inside tx. It returns
 	// ErrNotWaiting when the tip was already paid.
 	TipPaid(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, amountPaise int64, method string) error
+	// PurchasePaid hands over something bought that isn't an order (#40), inside
+	// tx. ErrNotWaiting sends the money straight back.
+	PurchasePaid(ctx context.Context, tx pgx.Tx, purpose string, id uuid.UUID, amountPaise int64) error
 }
 
 // What an online payment is for.
 const (
 	ForOrder = "order"
 	ForTip   = "tip"
+	// ForMembership: the payment's order_id holds the membership's id.
+	ForMembership = "membership"
 )
 
 // ErrNotWaiting: the order isn't waiting for a payment any more.
@@ -175,19 +180,20 @@ func (s *Service) apply(ctx context.Context, ev GatewayPayment) error {
 		}); err != nil {
 			return err
 		}
-		kind := "order"
-		if p.Purpose == ForTip {
-			kind = "tip"
-			err = s.orders.TipPaid(ctx, tx, p.OrderID, p.AmountPaise, "online")
-		} else {
+		switch p.Purpose {
+		case ForOrder:
 			err = s.orders.MarkPaid(ctx, tx, p.OrderID, p.AmountPaise)
+		case ForTip:
+			err = s.orders.TipPaid(ctx, tx, p.OrderID, p.AmountPaise, "online")
+		default:
+			err = s.orders.PurchasePaid(ctx, tx, p.Purpose, p.OrderID, p.AmountPaise)
 		}
 		if !errors.Is(err, ErrNotWaiting) {
 			return err
 		}
 		s.log.Warn("payments: money arrived for something no longer waiting; refunding", "order", p.OrderID, "for", p.Purpose, "payment", ev.ProviderPaymentID)
 		_, err = q.CreateRefund(ctx, paymentsdb.CreateRefundParams{
-			OrderID: p.OrderID, Kind: kind, PaymentID: uuid.NullUUID{UUID: p.ID, Valid: true}, CustomerID: p.CustomerID,
+			OrderID: p.OrderID, Kind: p.Purpose, PaymentID: uuid.NullUUID{UUID: p.ID, Valid: true}, CustomerID: p.CustomerID,
 			AmountPaise: p.AmountPaise, Destination: ToSource, Status: "pending", Reason: "paid after the order was closed",
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -261,6 +267,37 @@ func (s *Service) PayFromWallet(ctx context.Context, tx pgx.Tx, customerID, orde
 func (s *Service) TipFromWallet(ctx context.Context, tx pgx.Tx, customerID, orderID uuid.UUID, amountPaise int64, code string) error {
 	_, err := moveWallet(ctx, s.q.WithTx(tx), customerID, -amountPaise, "tip", orderID, "Tip for order "+code)
 	return err
+}
+
+// BuyFromWallet pays for something that isn't an order from the wallet, inside
+// tx. The purpose is also the kind of the wallet line, and id makes it once only.
+func (s *Service) BuyFromWallet(ctx context.Context, tx pgx.Tx, customerID uuid.UUID, purpose string, id uuid.UUID, amountPaise int64, note string) error {
+	_, err := moveWallet(ctx, s.q.WithTx(tx), customerID, -amountPaise, purpose, id, note)
+	return err
+}
+
+// RefundPurchase gives back what was paid for something that isn't an order,
+// inside tx: to the wallet at once, or to the source through the gateway.
+// It returns where the money goes; call Kick after the transaction.
+func (s *Service) RefundPurchase(ctx context.Context, tx pgx.Tx, purpose string, id, customerID uuid.UUID, amountPaise int64, method, destination, note string) (string, error) {
+	q := s.q.WithTx(tx)
+	r := paymentsdb.CreateRefundParams{OrderID: id, Kind: purpose, CustomerID: customerID, AmountPaise: amountPaise,
+		Destination: ToWallet, Status: "processed", Reason: note}
+	if method == "online" && destination != ToWallet {
+		p, err := q.CapturedPaymentFor(ctx, paymentsdb.CapturedPaymentForParams{OrderID: id, Purpose: purpose})
+		if err != nil {
+			return "", err
+		}
+		r.PaymentID, r.Destination, r.Status = uuid.NullUUID{UUID: p.ID, Valid: true}, ToSource, "pending"
+	} else {
+		now := time.Now()
+		r.ProcessedAt = &now
+		if _, err := moveWallet(ctx, q, customerID, amountPaise, purpose+"_refund", id, note); err != nil {
+			return "", err
+		}
+	}
+	_, err := q.CreateRefund(ctx, r)
+	return r.Destination, err
 }
 
 // Forfeit writes off the wallet of a customer who deleted their account and

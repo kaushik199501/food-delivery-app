@@ -67,6 +67,12 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
 7. In search, tap **Vegan** or **Under 500 kcal** without typing: every dish nearby that fits is listed. Menus have the same filters.
 8. Accept the order on the restaurant dashboard. The order page changes on its own.
 
+### Membership
+
+1. With a cart of ₹299 or more, tap **See membership** under the offers and join with a test payment or the wallet.
+2. Back in the cart the delivery fee is gone and 10% comes off the food. **Account, Membership** shows what you saved.
+3. Cancel before using it on an order to get the full price back. In the admin panel, **Membership** changes the plans.
+
 ## 3. Put the apps on Android phones
 
 Both phones must be on the same Wi-Fi as the computer. Find the computer's address

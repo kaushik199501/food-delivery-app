@@ -32,7 +32,12 @@ export async function goTip(api: Api, orderId: string, amountPaise: number, meth
 }
 
 /** Opens the payment page. If the visitor comes Back, the browser may show this page frozen as it was: reload the order instead. */
-function leave(checkoutUrl: string, back: string) {
+export function leave(checkoutUrl: string, back: string) {
   window.addEventListener("pageshow", (e) => e.persisted && window.location.replace(back), { once: true });
   window.location.assign(absoluteUrl(checkoutUrl, config.ordersUrl));
+}
+
+/** Random id. randomUUID needs https; getRandomValues works on a plain-http LAN address too. */
+export function newKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 }

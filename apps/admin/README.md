@@ -54,6 +54,8 @@ in **Staff**; `idctl create-staff -role staff_support` works too.
 - **Home banners**: what customers see at the top of the app. Add one with a title, subtitle and what
   a tap opens (a restaurant, a collection, a cuisine or a search), optional start and end dates, then a
   picture. Switch on/off and reorder with one click (instant, undone if the server refuses).
+- **Membership** (#40): the plans on sale, their benefits, price and refund days, and how many members each has. Changes
+  apply to new purchases only.
 - **Coupons**: every coupon with what it gives, where, who pays (platform or the restaurant), limits,
   uses and total given. Add or edit with field-level errors; switch on/off with one click (instant,
   undone if refused). Codes can't change once made; private coupons work only when typed.

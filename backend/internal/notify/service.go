@@ -35,6 +35,8 @@ const (
 	TopicTicket = "order.ticket"
 	// TopicTip carries tips added after delivery (#28).
 	TopicTip = "order.tip"
+	// TopicPurchase carries memberships bought, refunded and about to end (#40).
+	TopicPurchase = "customer.purchase"
 	// TopicChat tells the realtime gateway a chat message is waiting.
 	TopicChat = "notify.chat"
 )
@@ -138,6 +140,46 @@ type ticketEvent struct {
 	At          time.Time `json:"at"`
 }
 
+var kolkata = time.FixedZone("IST", 5*3600+1800)
+
+type purchaseEvent struct {
+	Event       string     `json:"event"`
+	Kind        string     `json:"kind"`
+	ID          uuid.UUID  `json:"id"`
+	CustomerID  uuid.UUID  `json:"customer_id"`
+	AmountPaise int64      `json:"amount_paise"`
+	RefundTo    string     `json:"refund_to"`
+	Name        string     `json:"name"`
+	EndsAt      *time.Time `json:"ends_at"`
+	At          time.Time  `json:"at"`
+}
+
+// onPurchase tells the customer about their membership: bought, refunded, or
+// ending in a few days (it never renews by itself).
+func (s *Service) onPurchase(ctx context.Context, e purchaseEvent) error {
+	tmpl := e.Kind + "." + e.Event
+	if _, ok := templates[tmpl]; !ok || (!e.At.IsZero() && s.now().Sub(e.At) > staleOrderNews) || !s.prefs(ctx, e.CustomerID).OrderPush {
+		return nil
+	}
+	vars := func(locale string) map[string]string {
+		v := map[string]string{"name": e.Name, "amount": rupees(e.AmountPaise)}
+		if e.EndsAt != nil {
+			v["date"] = e.EndsAt.In(kolkata).Format("02/01/2006")
+		}
+		if e.Event == "refunded" {
+			key := "refund.source"
+			if e.RefundTo == "wallet" {
+				key = "refund.wallet"
+			}
+			v["text"] = render(key, locale, map[string]string{"amount": rupees(e.AmountPaise)}).Body
+		}
+		return v
+	}
+	_, err := s.send(ctx, outgoing{user: e.CustomerID, app: "customer", channel: "push", kind: "order", template: tmpl, vars: vars,
+		data: map[string]string{"type": e.Kind, "id": e.ID.String()}, dedupe: tmpl + ":" + e.ID.String()})
+	return err
+}
+
 // onTicket tells the customer how their complaint was decided.
 func (s *Service) onTicket(ctx context.Context, e ticketEvent) error {
 	if e.Action != "resolved" || (!e.At.IsZero() && s.now().Sub(e.At) > staleOrderNews) {
@@ -189,6 +231,13 @@ func (s *Service) HandleMessage(ctx context.Context, topic string, value []byte)
 			return nil
 		}
 		return s.onTicket(ctx, e)
+	case TopicPurchase:
+		var e purchaseEvent
+		if err := json.Unmarshal(value, &e); err != nil || e.ID == uuid.Nil || e.CustomerID == uuid.Nil {
+			s.log.Warn("notify: bad purchase event", "err", err)
+			return nil
+		}
+		return s.onPurchase(ctx, e)
 	case TopicTip:
 		var e tipEvent
 		if err := json.Unmarshal(value, &e); err != nil || e.OrderID == uuid.Nil || e.RiderID == uuid.Nil {
