@@ -208,6 +208,13 @@ type CatalogMenuVariant struct {
 	SortOrder  int32     `json:"sort_order"`
 }
 
+type CatalogMenuVisit struct {
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
+	Day          pgtype.Date `json:"day"`
+	Menu         int64       `json:"menu"`
+	Cart         int64       `json:"cart"`
+}
+
 type CatalogRestaurant struct {
 	ID                 uuid.UUID      `json:"id"`
 	Slug               string         `json:"slug"`

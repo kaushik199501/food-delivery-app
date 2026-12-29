@@ -22,6 +22,8 @@ type Cache interface {
 	Get(ctx context.Context, key string) ([]byte, error)
 	Set(ctx context.Context, key string, val []byte, ttl time.Duration) error
 	Delete(ctx context.Context, keys ...string) error
+	// First marks key for ttl and reports whether it wasn't marked yet.
+	First(ctx context.Context, key string, ttl time.Duration) (bool, error)
 }
 
 // GetJSON loads key into dst. It returns ErrMiss when the key is absent.
@@ -71,6 +73,14 @@ func (r *Redis) Set(ctx context.Context, key string, val []byte, ttl time.Durati
 	return r.Client.Set(ctx, key, val, ttl).Err()
 }
 
+func (r *Redis) First(ctx context.Context, key string, ttl time.Duration) (bool, error) {
+	err := r.Client.SetArgs(ctx, key, 1, redis.SetArgs{Mode: "NX", TTL: ttl}).Err()
+	if errors.Is(err, redis.Nil) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (r *Redis) Delete(ctx context.Context, keys ...string) error {
 	if len(keys) == 0 {
 		return nil
@@ -111,6 +121,16 @@ func (m *Memory) Set(_ context.Context, key string, val []byte, ttl time.Duratio
 	defer m.mu.Unlock()
 	m.items[key] = memItem{val: append([]byte(nil), val...), expires: m.now().Add(ttl)}
 	return nil
+}
+
+func (m *Memory) First(_ context.Context, key string, ttl time.Duration) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if it, ok := m.items[key]; ok && !m.now().After(it.expires) {
+		return false, nil
+	}
+	m.items[key] = memItem{val: []byte("1"), expires: m.now().Add(ttl)}
+	return true, nil
 }
 
 func (m *Memory) Delete(_ context.Context, keys ...string) error {

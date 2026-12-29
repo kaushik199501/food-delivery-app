@@ -748,3 +748,30 @@ WHERE d.campaign_id = x.campaign_id AND d.day = x.day AND d.billed_at IS NULL;
 
 -- name: DeleteOldAdClicks :execrows
 DELETE FROM catalog.ad_clicks WHERE created_at < @before;
+
+-- ---------- Business insights (#47) ----------
+
+-- name: AddMenuVisits :exec
+-- Restaurants that do not exist are skipped, so a made-up id can't stop the batch.
+INSERT INTO catalog.menu_visits (restaurant_id, day, menu, cart)
+SELECT v.restaurant_id, v.day, v.menu, v.cart
+FROM (SELECT unnest(@restaurant_ids::uuid[]) AS restaurant_id, unnest(@days::date[]) AS day,
+             unnest(@menus::bigint[]) AS menu, unnest(@carts::bigint[]) AS cart) v
+JOIN catalog.restaurants r ON r.id = v.restaurant_id
+ON CONFLICT (restaurant_id, day) DO UPDATE
+SET menu = catalog.menu_visits.menu + EXCLUDED.menu, cart = catalog.menu_visits.cart + EXCLUDED.cart;
+
+-- name: ListMenuVisits :many
+SELECT day, menu, cart FROM catalog.menu_visits WHERE restaurant_id = @restaurant_id AND day >= @from_day ORDER BY day;
+
+-- name: SimilarOutlets :many
+-- Restaurants within 10 km, nearest first, and whether each is like this one:
+-- a shared cuisine and a price for two between half and double.
+SELECT p.id, p.rating::float8 AS rating, p.rating_count,
+       ST_Distance(p.location, me.location)::float8 AS distance_m,
+       (p.cuisines && me.cuisines
+        AND p.avg_cost_for_two_paise BETWEEN me.avg_cost_for_two_paise / 2 AND me.avg_cost_for_two_paise * 2)::boolean AS alike
+FROM catalog.restaurants me
+JOIN catalog.restaurants p ON p.id <> me.id AND ST_DWithin(p.location, me.location, 10000)
+WHERE me.id = @id
+ORDER BY ST_Distance(p.location, me.location) LIMIT 300;

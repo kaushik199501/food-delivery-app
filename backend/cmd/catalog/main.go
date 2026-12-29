@@ -116,6 +116,11 @@ func run(ctx context.Context, log *slog.Logger) error {
 	h := catalog.NewHandler(svc, verifier, log)
 	h.Routes(r)
 	h.FavouriteRoutes(r, catalog.NewFavourites(pool, svc))
+	visits := catalog.NewVisits(pool, c, internalKey, log) // menu visits for owners' insights (#47)
+	visitsDone := make(chan struct{})
+	go func() { defer close(visitsDone); visits.Run(ctx) }()
+	defer func() { stop(); <-visitsDone }()
+	h.VisitRoutes(r, visits)
 	adsDone := make(chan struct{})
 	go func() { defer close(adsDone); ads.Run(ctx) }()
 	defer func() { stop(); <-adsDone }()                                                     // save the last views before the pool closes
@@ -138,6 +143,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 		r.Use(auth.InternalOnly(internalKey))
 		h.InternalRoutes(r)
 		h.AdInternalRoutes(r, ads)
+		h.VisitInternalRoutes(r, visits)
 	})
 
 	return httpx.Serve(ctx, log, config.Env("CATALOG_HTTP_ADDR", ":8081"), r)

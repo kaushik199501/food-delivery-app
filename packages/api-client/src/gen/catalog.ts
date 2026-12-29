@@ -428,6 +428,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/restaurants/{id}/visits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** People who opened the menu and started a cart, by Kolkata day (owner or manager). Days with nobody are left out. */
+        get: operations["getMenuVisits"];
+        put?: never;
+        /** Say that somebody opened the menu or put a dish in the cart (anyone; counted once a day per person) */
+        post: operations["reportMenuVisit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/restaurants/{id}/ads": {
         parameters: {
             query?: never;
@@ -1468,6 +1488,20 @@ export interface components {
             /** @description Send it to /v1/ads/click when the ad is tapped; good for an hour */
             token: string;
         };
+        MenuVisitDay: {
+            /** Format: date */
+            day: string;
+            /**
+             * Format: int64
+             * @description People who opened the menu
+             */
+            menu: number;
+            /**
+             * Format: int64
+             * @description People with a dish in the cart
+             */
+            cart: number;
+        };
         /** @enum {string} */
         AdStatus: "review" | "running" | "paused" | "rejected" | "stopped" | "ended";
         AdRules: {
@@ -2443,6 +2477,61 @@ export interface operations {
             content: {
                 "application/json": {
                     token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Noted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    getMenuVisits: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Visits, oldest day first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        days: components["schemas"]["MenuVisitDay"][];
+                    };
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    reportMenuVisit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    step: "menu" | "cart";
                 };
             };
         };

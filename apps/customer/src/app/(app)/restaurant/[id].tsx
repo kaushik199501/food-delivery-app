@@ -57,6 +57,12 @@ export default function RestaurantScreen() {
     return () => clearTimeout(timer);
   }, [dish, page.isSuccess]); // not when a filter changes the list
 
+  // Counted once a day per person for the owner's insights (#47).
+  const step = !page.isSuccess ? null : cart.restaurant?.id === id && cart.items.length ? "cart" : "menu";
+  useEffect(() => {
+    if (step) api.catalog.POST("/v1/restaurants/{id}/visits", { params: { path: { id } }, body: { step } }).catch(() => undefined);
+  }, [id, step]);
+
   if (page.isPending) {
     return (
       <Screen>

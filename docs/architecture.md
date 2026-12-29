@@ -78,6 +78,17 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   look at it and pay it at `/referrals` in the admin panel. Checks by device and phone come with #53.
 - Past the monthly limit the friend is still paid and the referrer isn't. Rules are the settings row `referral`, edited at `/referrals`.
 
+### Business insights (#47)
+
+- **Menu visits.** The website and app send `POST /v1/restaurants/{id}/visits` with `menu` when a menu opens and `cart` once it has a dish in the
+  cart. A person counts once a day per step: a keyed hash of the account (or address and browser for guests) sits in Redis for 25 hours, and
+  `catalog.menu_visits` holds only daily totals, saved every 15 seconds. Guests behind one address with the same browser count as one. Code: `catalog/visits.go`.
+- **Everything else** is `GET /v1/restaurants/{id}/insights` in orders (`orders/insights.go`): people ordering by day, orders by weekday and hour,
+  dishes sold, new and returning customers. The dashboard joins the two halves, using only days that have visits, so older orders can't inflate the funnel.
+- **Comparison.** Catalog lists restaurants within 10 km and says which are alike (a shared cuisine, price for two between half and double). Orders takes the
+  closest group with at least 5 that delivered 10 or more orders: alike within 5 km, alike within 10 km, anyone within 5 km, anyone within 10 km. Owners get rounded
+  medians, never names, and their own other outlets are left out of the group. Kept in memory for an hour.
+
 ### Sponsored listings (#46)
 
 - An owner asks for an ad (`catalog.ad_campaigns`, one open per outlet): the most for a tap, a budget a day, home and/or search. Our team

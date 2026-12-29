@@ -88,6 +88,7 @@ type Service struct {
 	blobs       blob.Store // private files: complaint photos
 	badges      badgeCache
 	plans       planCache
+	benchmarks  benchmarkCache // comparisons with nearby outlets (#47)
 	pay         *payments.Service
 	// webURL is the customer website, for tracking links (#37).
 	webURL string

@@ -2775,6 +2775,238 @@ func (q *Queries) InsertStatusEvent(ctx context.Context, arg InsertStatusEventPa
 	return err
 }
 
+const insightBuyers = `-- name: InsightBuyers :many
+
+SELECT (date_trunc('day', placed_at AT TIME ZONE 'Asia/Kolkata'))::date AS day, count(DISTINCT customer_id)::int AS people
+FROM orders.orders
+WHERE restaurant_id = $1 AND placed_at >= $2 AND placed_at < $3 AND status NOT IN ('awaiting_payment', 'scheduled')
+GROUP BY 1 ORDER BY 1
+`
+
+type InsightBuyersParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	FromAt       time.Time `json:"from_at"`
+	ToAt         time.Time `json:"to_at"`
+}
+
+type InsightBuyersRow struct {
+	Day    pgtype.Date `json:"day"`
+	People int32       `json:"people"`
+}
+
+// ---------- Business insights (#47) ----------
+// People who ordered on each Kolkata day: one person counts once a day, like menu visits.
+func (q *Queries) InsightBuyers(ctx context.Context, arg InsightBuyersParams) ([]InsightBuyersRow, error) {
+	rows, err := q.db.Query(ctx, insightBuyers, arg.RestaurantID, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InsightBuyersRow{}
+	for rows.Next() {
+		var i InsightBuyersRow
+		if err := rows.Scan(&i.Day, &i.People); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insightCustomers = `-- name: InsightCustomers :one
+SELECT count(*)::int AS total,
+       count(*) FILTER (WHERE NOT EXISTS (
+           SELECT 1 FROM orders.orders b
+           WHERE b.restaurant_id = $1 AND b.customer_id = c.customer_id AND b.status = 'delivered' AND b.placed_at < $2))::int AS new_here,
+       count(*) FILTER (WHERE c.n > 1)::int AS ordered_again,
+       coalesce(sum(c.n), 0)::int AS orders,
+       coalesce(sum(c.paise), 0)::bigint AS sales_paise
+FROM (SELECT customer_id, count(*) AS n, sum(items_total_paise - restaurant_discount_paise) AS paise
+      FROM orders.orders o
+      WHERE o.restaurant_id = $1 AND o.placed_at >= $2 AND o.placed_at < $3 AND o.status = 'delivered'
+      GROUP BY customer_id) c
+`
+
+type InsightCustomersParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	FromAt       time.Time `json:"from_at"`
+	ToAt         time.Time `json:"to_at"`
+}
+
+type InsightCustomersRow struct {
+	Total        int32 `json:"total"`
+	NewHere      int32 `json:"new_here"`
+	OrderedAgain int32 `json:"ordered_again"`
+	Orders       int32 `json:"orders"`
+	SalesPaise   int64 `json:"sales_paise"`
+}
+
+// New: the first delivered order ever at this outlet falls in the period.
+func (q *Queries) InsightCustomers(ctx context.Context, arg InsightCustomersParams) (InsightCustomersRow, error) {
+	row := q.db.QueryRow(ctx, insightCustomers, arg.RestaurantID, arg.FromAt, arg.ToAt)
+	var i InsightCustomersRow
+	err := row.Scan(
+		&i.Total,
+		&i.NewHere,
+		&i.OrderedAgain,
+		&i.Orders,
+		&i.SalesPaise,
+	)
+	return i, err
+}
+
+const insightDishes = `-- name: InsightDishes :many
+SELECT i.name, sum(i.quantity)::int AS quantity, count(DISTINCT o.id)::int AS orders,
+       sum(i.unit_price_paise * i.quantity)::bigint AS sales_paise
+FROM orders.orders o JOIN orders.order_items i ON i.order_id = o.id
+WHERE o.restaurant_id = $1 AND o.placed_at >= $2 AND o.placed_at < $3 AND o.status = 'delivered'
+GROUP BY i.name ORDER BY 2 DESC, 4 DESC LIMIT 500
+`
+
+type InsightDishesParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	FromAt       time.Time `json:"from_at"`
+	ToAt         time.Time `json:"to_at"`
+}
+
+type InsightDishesRow struct {
+	Name       string `json:"name"`
+	Quantity   int32  `json:"quantity"`
+	Orders     int32  `json:"orders"`
+	SalesPaise int64  `json:"sales_paise"`
+}
+
+// Every dish sold, best first; by name, like the sales page.
+func (q *Queries) InsightDishes(ctx context.Context, arg InsightDishesParams) ([]InsightDishesRow, error) {
+	rows, err := q.db.Query(ctx, insightDishes, arg.RestaurantID, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InsightDishesRow{}
+	for rows.Next() {
+		var i InsightDishesRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.Quantity,
+			&i.Orders,
+			&i.SalesPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insightHours = `-- name: InsightHours :many
+SELECT extract(isodow FROM placed_at AT TIME ZONE 'Asia/Kolkata')::int AS weekday,
+       extract(hour FROM placed_at AT TIME ZONE 'Asia/Kolkata')::int AS hour, count(*)::int AS orders
+FROM orders.orders
+WHERE restaurant_id = $1 AND placed_at >= $2 AND placed_at < $3 AND status = 'delivered'
+GROUP BY 1, 2
+`
+
+type InsightHoursParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	FromAt       time.Time `json:"from_at"`
+	ToAt         time.Time `json:"to_at"`
+}
+
+type InsightHoursRow struct {
+	Weekday int32 `json:"weekday"`
+	Hour    int32 `json:"hour"`
+	Orders  int32 `json:"orders"`
+}
+
+// Delivered orders by weekday (1 Monday to 7 Sunday) and hour, Kolkata.
+func (q *Queries) InsightHours(ctx context.Context, arg InsightHoursParams) ([]InsightHoursRow, error) {
+	rows, err := q.db.Query(ctx, insightHours, arg.RestaurantID, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InsightHoursRow{}
+	for rows.Next() {
+		var i InsightHoursRow
+		if err := rows.Scan(&i.Weekday, &i.Hour, &i.Orders); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insightOutlets = `-- name: InsightOutlets :many
+SELECT o.restaurant_id,
+       count(*) FILTER (WHERE o.status = 'delivered')::int AS delivered,
+       coalesce(sum(o.items_total_paise - o.restaurant_discount_paise) FILTER (WHERE o.status = 'delivered'), 0)::bigint AS sales_paise,
+       count(*) FILTER (WHERE o.status = 'rejected')::int AS rejected,
+       coalesce(avg(extract(epoch FROM o.ready_at - o.accepted_at)) FILTER (WHERE o.status = 'delivered' AND o.ready_at IS NOT NULL) / 60, 0)::float8 AS prep_minutes,
+       count(DISTINCT o.customer_id) FILTER (WHERE o.status = 'delivered')::int AS customers
+FROM orders.orders o
+WHERE o.restaurant_id = ANY($1::uuid[]) AND o.placed_at >= $2 AND o.placed_at < $3 AND o.status IN ('delivered', 'rejected')
+GROUP BY 1 HAVING count(*) FILTER (WHERE o.status = 'delivered') >= $4::int
+`
+
+type InsightOutletsParams struct {
+	RestaurantIds []uuid.UUID `json:"restaurant_ids"`
+	FromAt        time.Time   `json:"from_at"`
+	ToAt          time.Time   `json:"to_at"`
+	MinOrders     int32       `json:"min_orders"`
+}
+
+type InsightOutletsRow struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	Delivered    int32     `json:"delivered"`
+	SalesPaise   int64     `json:"sales_paise"`
+	Rejected     int32     `json:"rejected"`
+	PrepMinutes  float64   `json:"prep_minutes"`
+	Customers    int32     `json:"customers"`
+}
+
+// The figures compared between outlets, for those with enough orders to mean something.
+func (q *Queries) InsightOutlets(ctx context.Context, arg InsightOutletsParams) ([]InsightOutletsRow, error) {
+	rows, err := q.db.Query(ctx, insightOutlets,
+		arg.RestaurantIds,
+		arg.FromAt,
+		arg.ToAt,
+		arg.MinOrders,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InsightOutletsRow{}
+	for rows.Next() {
+		var i InsightOutletsRow
+		if err := rows.Scan(
+			&i.RestaurantID,
+			&i.Delivered,
+			&i.SalesPaise,
+			&i.Rejected,
+			&i.PrepMinutes,
+			&i.Customers,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const latestRestaurantAlert = `-- name: LatestRestaurantAlert :one
 SELECT id, restaurant_id, restaurant_name, kind, misses, created_at, resolved_at, resolved_by FROM orders.restaurant_alerts
 WHERE restaurant_id = $1 ORDER BY created_at DESC LIMIT 1

@@ -80,6 +80,12 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
 2. **Account, Gift cards**: buy one with a test payment and press **Send**. Open the link in the other window and add it to the wallet.
 3. In the admin panel, **Invites** changes the rewards and **Gift cards** shows what unused cards still owe.
 
+### Business insights
+
+1. Open a restaurant's menu on the website and add a dish. Log in and order, and let the order be delivered.
+2. In the restaurant dashboard, as an owner or manager, open **Insights**. Within 15 seconds it shows the visit and the cart, and the order after it's placed.
+3. The hour-by-hour week, new and returning customers and dishes fill up with delivered orders. The comparison needs 10 delivered orders here and at 5 other restaurants nearby.
+
 ### Sponsored listings
 
 1. In the restaurant dashboard, as an owner, open **Ads** and press **Make an ad**. Set the most for a tap and a budget a day, then **Send for review**.

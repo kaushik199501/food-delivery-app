@@ -127,6 +127,36 @@ func (q *Queries) AddFavouriteRestaurant(ctx context.Context, arg AddFavouriteRe
 	return result.RowsAffected(), nil
 }
 
+const addMenuVisits = `-- name: AddMenuVisits :exec
+
+INSERT INTO catalog.menu_visits (restaurant_id, day, menu, cart)
+SELECT v.restaurant_id, v.day, v.menu, v.cart
+FROM (SELECT unnest($1::uuid[]) AS restaurant_id, unnest($2::date[]) AS day,
+             unnest($3::bigint[]) AS menu, unnest($4::bigint[]) AS cart) v
+JOIN catalog.restaurants r ON r.id = v.restaurant_id
+ON CONFLICT (restaurant_id, day) DO UPDATE
+SET menu = catalog.menu_visits.menu + EXCLUDED.menu, cart = catalog.menu_visits.cart + EXCLUDED.cart
+`
+
+type AddMenuVisitsParams struct {
+	RestaurantIds []uuid.UUID   `json:"restaurant_ids"`
+	Days          []pgtype.Date `json:"days"`
+	Menus         []int64       `json:"menus"`
+	Carts         []int64       `json:"carts"`
+}
+
+// ---------- Business insights (#47) ----------
+// Restaurants that do not exist are skipped, so a made-up id can't stop the batch.
+func (q *Queries) AddMenuVisits(ctx context.Context, arg AddMenuVisitsParams) error {
+	_, err := q.db.Exec(ctx, addMenuVisits,
+		arg.RestaurantIds,
+		arg.Days,
+		arg.Menus,
+		arg.Carts,
+	)
+	return err
+}
+
 const addToFavouriteList = `-- name: AddToFavouriteList :execrows
 INSERT INTO catalog.favourite_list_entries (list_id, favourite_id)
 SELECT l.id, f.id FROM catalog.favourite_lists l JOIN catalog.favourites f ON f.user_id = l.user_id
@@ -1990,6 +2020,41 @@ func (q *Queries) ListMenuItemsByIDs(ctx context.Context, arg ListMenuItemsByIDs
 	return items, nil
 }
 
+const listMenuVisits = `-- name: ListMenuVisits :many
+SELECT day, menu, cart FROM catalog.menu_visits WHERE restaurant_id = $1 AND day >= $2 ORDER BY day
+`
+
+type ListMenuVisitsParams struct {
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
+	FromDay      pgtype.Date `json:"from_day"`
+}
+
+type ListMenuVisitsRow struct {
+	Day  pgtype.Date `json:"day"`
+	Menu int64       `json:"menu"`
+	Cart int64       `json:"cart"`
+}
+
+func (q *Queries) ListMenuVisits(ctx context.Context, arg ListMenuVisitsParams) ([]ListMenuVisitsRow, error) {
+	rows, err := q.db.Query(ctx, listMenuVisits, arg.RestaurantID, arg.FromDay)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMenuVisitsRow{}
+	for rows.Next() {
+		var i ListMenuVisitsRow
+		if err := rows.Scan(&i.Day, &i.Menu, &i.Cart); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNearbyRestaurants = `-- name: ListNearbyRestaurants :many
 SELECT
     r.id, r.slug, r.name, r.cuisines, r.area,
@@ -3146,6 +3211,53 @@ func (q *Queries) SetZoneIncident(ctx context.Context, arg SetZoneIncidentParams
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const similarOutlets = `-- name: SimilarOutlets :many
+SELECT p.id, p.rating::float8 AS rating, p.rating_count,
+       ST_Distance(p.location, me.location)::float8 AS distance_m,
+       (p.cuisines && me.cuisines
+        AND p.avg_cost_for_two_paise BETWEEN me.avg_cost_for_two_paise / 2 AND me.avg_cost_for_two_paise * 2)::boolean AS alike
+FROM catalog.restaurants me
+JOIN catalog.restaurants p ON p.id <> me.id AND ST_DWithin(p.location, me.location, 10000)
+WHERE me.id = $1
+ORDER BY ST_Distance(p.location, me.location) LIMIT 300
+`
+
+type SimilarOutletsRow struct {
+	ID          uuid.UUID `json:"id"`
+	Rating      float64   `json:"rating"`
+	RatingCount int32     `json:"rating_count"`
+	DistanceM   float64   `json:"distance_m"`
+	Alike       bool      `json:"alike"`
+}
+
+// Restaurants within 10 km, nearest first, and whether each is like this one:
+// a shared cuisine and a price for two between half and double.
+func (q *Queries) SimilarOutlets(ctx context.Context, id uuid.UUID) ([]SimilarOutletsRow, error) {
+	rows, err := q.db.Query(ctx, similarOutlets, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SimilarOutletsRow{}
+	for rows.Next() {
+		var i SimilarOutletsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Rating,
+			&i.RatingCount,
+			&i.DistanceM,
+			&i.Alike,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const slugTaken = `-- name: SlugTaken :one

@@ -16,6 +16,7 @@ func (h *Handler) opsRoutes(r chi.Router) {
 		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantManager, auth.RoleRestaurantStaff, auth.RoleAdmin, auth.RoleStaffOps, auth.RoleStaffCatalog))
 		r.Get("/v1/restaurants/{restaurantID}/ops", h.restaurantOps)
 		r.Get("/v1/restaurants/{restaurantID}/sales", h.sales)
+		r.Get("/v1/restaurants/{restaurantID}/insights", h.insights)
 	})
 	r.With(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantManager)).Get("/v1/sales", h.salesAcross)
 	r.Group(func(r chi.Router) {
@@ -48,6 +49,20 @@ func (h *Handler) sales(w http.ResponseWriter, r *http.Request) {
 	}
 	c, _ := auth.FromContext(r.Context())
 	out, err := h.svc.SalesFor(r.Context(), c, id, days, time.Now())
+	h.reply(w, http.StatusOK, out, err)
+}
+
+func (h *Handler) insights(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "restaurantID")
+	if !ok {
+		return
+	}
+	days, ok := daysParam(w, r)
+	if !ok {
+		return
+	}
+	c, _ := auth.FromContext(r.Context())
+	out, err := h.svc.InsightsFor(r.Context(), c, id, days, time.Now())
 	h.reply(w, http.StatusOK, out, err)
 }
 

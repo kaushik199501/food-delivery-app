@@ -27,7 +27,11 @@ type fakeItem struct {
 type fakeCatalog struct {
 	pc   *PriceCheck
 	menu map[uuid.UUID]fakeItem
+	// peers are the restaurants nearby (#47).
+	peers []Peer
 }
+
+func (f *fakeCatalog) Peers(context.Context, uuid.UUID) ([]Peer, error) { return f.peers, nil }
 
 func (f *fakeCatalog) PriceCheck(_ context.Context, rid uuid.UUID, lines []CartLine, _ Destination) (*PriceCheck, error) {
 	if rid != f.pc.Restaurant.ID {

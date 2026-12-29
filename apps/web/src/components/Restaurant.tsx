@@ -30,7 +30,7 @@ import { DishMarks, Field, QtyStepper, VegMark } from "./ui";
 /** One restaurant: its facts, then the menu with the cart alongside. */
 export function Restaurant({ initial, offers, dish }: { initial: RestaurantPage; offers: OfferBadges | null; dish?: string }) {
   const { t, locale, money, opensAt } = useI18n();
-  const { api } = useSession();
+  const { api, ready } = useSession();
   const id = initial.restaurant.id;
   const page = useQuery({
     queryKey: ["restaurant", id],
@@ -68,6 +68,12 @@ export function Restaurant({ initial, offers, dish }: { initial: RestaurantPage;
   // Outside opening hours people can still order for a later time.
   const closed = !r.is_accepting_orders;
   const inThisCart = cart.restaurant?.id === id;
+
+  // Counted once a day per person for the owner's insights (#47), so wait to know who is signed in.
+  const step = !ready ? null : inThisCart && cart.items.length ? "cart" : "menu";
+  useEffect(() => {
+    if (step) api.catalog.POST("/v1/restaurants/{id}/visits", { params: { path: { id } }, body: { step }, keepalive: true }).catch(() => undefined);
+  }, [api, id, step]);
 
   return (
     <>

@@ -267,3 +267,28 @@ label.btn:focus-within { outline: 3px solid #f0b39f; outline-offset: 1px; }
   .tabs a { padding: 12px 14px; }
   .code { font-size: 22px; }
 }
+
+/* Insights (#47). One hue, light to dark, for "how busy". */
+.funnel { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 12px; }
+.funnel li { display: grid; gap: 4px; }
+.funnel-bar { display: block; height: 14px; background: var(--brand); border-radius: 0 4px 4px 0; }
+.ins-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 0 16px; align-items: start; }
+.heat { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 2px; }
+.heat th { font-size: 12px; font-weight: 600; color: var(--muted); text-align: left; padding: 0; position: relative; height: 18px; }
+.heat tr > th:first-child { width: 44px; }
+.heat-hour { position: absolute; left: 0; top: 0; white-space: nowrap; }
+.heat td { height: 30px; padding: 0; border-radius: 4px; text-align: center; font-size: 12px; font-weight: 600; }
+.heat td:hover { outline: 2px solid var(--ink); }
+.heat-0 { background: #f1eee8; }
+.heat-1 { background: #fadfd6; }
+.heat-2 { background: #f2ae9b; }
+.heat-3 { background: #e27a5e; }
+.heat-4 { background: #a92f12; color: #fff; }
+.standing { white-space: nowrap; font-size: 14px; padding-left: 12px !important; }
+.standing-better { color: var(--ok); }
+.standing-same { color: var(--muted); }
+.standing-behind { color: var(--warn); }
+@media (max-width: 640px) {
+  .heat td span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .heat { border-spacing: 1px; }
+}

@@ -1585,6 +1585,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/restaurants/{restaurantID}/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who orders and when, what sells, and an anonymous comparison with nearby outlets (owner or manager) */
+        get: operations["restaurantInsights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/restaurants/{restaurantID}/offers": {
         parameters: {
             query?: never;
@@ -2251,6 +2268,57 @@ export interface components {
             prep_minutes: number;
             rating: number;
             rating_count: number;
+        };
+        Insights: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** @description People who ordered, by Kolkata day; days without orders are left out */
+            buyers: {
+                /** Format: date */
+                day: string;
+                people: number;
+            }[];
+            /** @description Delivered orders by weekday (Monday first) and hour (0 to 23) */
+            week: number[][];
+            /** @description Best seller first */
+            dishes: components["schemas"]["DishSales"][];
+            customers: {
+                total: number;
+                /** @description First delivered order at this outlet ever */
+                new: number;
+                /** @description Had one before this period */
+                returning: number;
+                /** @description More than one in this period */
+                ordered_again: number;
+                orders: number;
+                sales_paise: number;
+            };
+            benchmark: components["schemas"]["Benchmark"] | null;
+        };
+        DishSales: {
+            name: string;
+            quantity: number;
+            orders: number;
+            sales_paise: number;
+        };
+        /** @description The outlet beside the middle one of at least 5 busy outlets nearby. Never says who they are. */
+        Benchmark: {
+            outlets: number;
+            km: number;
+            /** @description They share a cuisine and cost about the same; otherwise any restaurant nearby */
+            alike: boolean;
+            rows: components["schemas"]["BenchmarkMetric"][];
+        };
+        BenchmarkMetric: {
+            /** @enum {string} */
+            key: "orders_a_day" | "average_order" | "orders_a_customer" | "prep_minutes" | "rejected" | "rating";
+            /** @description average_order in paise; rejected is a share, 0 to 1 */
+            yours: number;
+            typical: number;
+            /** @enum {string} */
+            standing: "better" | "same" | "behind";
         };
         CombinedSales: {
             /** Format: date */
@@ -5642,6 +5710,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Sales"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    restaurantInsights: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Insights */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Insights"];
                 };
             };
             400: components["responses"]["Error"];

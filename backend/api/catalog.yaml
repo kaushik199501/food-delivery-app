@@ -416,6 +416,29 @@ paths:
       responses:
         "204": { description: Noted }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}/visits:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      operationId: reportMenuVisit
+      summary: Say that somebody opened the menu or put a dish in the cart (anyone; counted once a day per person)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [step], additionalProperties: false, properties: { step: { type: string, enum: [menu, cart] } } } } }
+      responses:
+        "204": { description: Noted }
+        "400": { $ref: "#/components/responses/Error" }
+    get:
+      operationId: getMenuVisits
+      summary: People who opened the menu and started a cart, by Kolkata day (owner or manager). Days with nobody are left out.
+      security: [{ bearer: [] }]
+      parameters: [{ name: days, in: query, schema: { type: integer, minimum: 1, maximum: 90, default: 30 } }]
+      responses:
+        "200":
+          description: Visits, oldest day first
+          content:
+            application/json:
+              schema: { type: object, required: [days], properties: { days: { type: array, items: { $ref: "#/components/schemas/MenuVisitDay" } } } }
+        "403": { $ref: "#/components/responses/Error" }
   /v1/restaurants/{id}/ads:
     parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
     get:
@@ -1473,6 +1496,13 @@ components:
       properties:
         restaurant: { $ref: "#/components/schemas/RestaurantSummary" }
         token: { type: string, description: "Send it to /v1/ads/click when the ad is tapped; good for an hour" }
+    MenuVisitDay:
+      type: object
+      required: [day, menu, cart]
+      properties:
+        day: { type: string, format: date }
+        menu: { type: integer, format: int64, description: People who opened the menu }
+        cart: { type: integer, format: int64, description: People with a dish in the cart }
     AdStatus: { type: string, enum: [review, running, paused, rejected, stopped, ended] }
     AdRules:
       type: object

@@ -862,3 +862,54 @@ RETURNING *;
 SELECT id, status FROM orders.parties
 WHERE (status = 'confirmed' AND balance_due_at <= now()) OR (status = 'paid' AND event_at <= @start_before)
 ORDER BY event_at LIMIT 200;
+
+-- ---------- Business insights (#47) ----------
+
+-- name: InsightBuyers :many
+-- People who ordered on each Kolkata day: one person counts once a day, like menu visits.
+SELECT (date_trunc('day', placed_at AT TIME ZONE 'Asia/Kolkata'))::date AS day, count(DISTINCT customer_id)::int AS people
+FROM orders.orders
+WHERE restaurant_id = @restaurant_id AND placed_at >= @from_at AND placed_at < @to_at AND status NOT IN ('awaiting_payment', 'scheduled')
+GROUP BY 1 ORDER BY 1;
+
+-- name: InsightHours :many
+-- Delivered orders by weekday (1 Monday to 7 Sunday) and hour, Kolkata.
+SELECT extract(isodow FROM placed_at AT TIME ZONE 'Asia/Kolkata')::int AS weekday,
+       extract(hour FROM placed_at AT TIME ZONE 'Asia/Kolkata')::int AS hour, count(*)::int AS orders
+FROM orders.orders
+WHERE restaurant_id = @restaurant_id AND placed_at >= @from_at AND placed_at < @to_at AND status = 'delivered'
+GROUP BY 1, 2;
+
+-- name: InsightDishes :many
+-- Every dish sold, best first; by name, like the sales page.
+SELECT i.name, sum(i.quantity)::int AS quantity, count(DISTINCT o.id)::int AS orders,
+       sum(i.unit_price_paise * i.quantity)::bigint AS sales_paise
+FROM orders.orders o JOIN orders.order_items i ON i.order_id = o.id
+WHERE o.restaurant_id = @restaurant_id AND o.placed_at >= @from_at AND o.placed_at < @to_at AND o.status = 'delivered'
+GROUP BY i.name ORDER BY 2 DESC, 4 DESC LIMIT 500;
+
+-- name: InsightCustomers :one
+-- New: the first delivered order ever at this outlet falls in the period.
+SELECT count(*)::int AS total,
+       count(*) FILTER (WHERE NOT EXISTS (
+           SELECT 1 FROM orders.orders b
+           WHERE b.restaurant_id = @restaurant_id AND b.customer_id = c.customer_id AND b.status = 'delivered' AND b.placed_at < @from_at))::int AS new_here,
+       count(*) FILTER (WHERE c.n > 1)::int AS ordered_again,
+       coalesce(sum(c.n), 0)::int AS orders,
+       coalesce(sum(c.paise), 0)::bigint AS sales_paise
+FROM (SELECT customer_id, count(*) AS n, sum(items_total_paise - restaurant_discount_paise) AS paise
+      FROM orders.orders o
+      WHERE o.restaurant_id = @restaurant_id AND o.placed_at >= @from_at AND o.placed_at < @to_at AND o.status = 'delivered'
+      GROUP BY customer_id) c;
+
+-- name: InsightOutlets :many
+-- The figures compared between outlets, for those with enough orders to mean something.
+SELECT o.restaurant_id,
+       count(*) FILTER (WHERE o.status = 'delivered')::int AS delivered,
+       coalesce(sum(o.items_total_paise - o.restaurant_discount_paise) FILTER (WHERE o.status = 'delivered'), 0)::bigint AS sales_paise,
+       count(*) FILTER (WHERE o.status = 'rejected')::int AS rejected,
+       coalesce(avg(extract(epoch FROM o.ready_at - o.accepted_at)) FILTER (WHERE o.status = 'delivered' AND o.ready_at IS NOT NULL) / 60, 0)::float8 AS prep_minutes,
+       count(DISTINCT o.customer_id) FILTER (WHERE o.status = 'delivered')::int AS customers
+FROM orders.orders o
+WHERE o.restaurant_id = ANY(@restaurant_ids::uuid[]) AND o.placed_at >= @from_at AND o.placed_at < @to_at AND o.status IN ('delivered', 'rejected')
+GROUP BY 1 HAVING count(*) FILTER (WHERE o.status = 'delivered') >= @min_orders::int;

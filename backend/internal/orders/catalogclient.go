@@ -77,6 +77,17 @@ type Destination struct {
 // Catalog prices carts. Orders never trust prices sent by the app.
 type Catalog interface {
 	PriceCheck(ctx context.Context, restaurantID uuid.UUID, lines []CartLine, to Destination) (*PriceCheck, error)
+	// Peers are the restaurants around one, for the anonymous comparison (#47).
+	Peers(ctx context.Context, restaurantID uuid.UUID) ([]Peer, error)
+}
+
+// Peer is a restaurant near another one.
+type Peer struct {
+	ID          uuid.UUID `json:"id"`
+	DistanceM   float64   `json:"distance_m"`
+	Alike       bool      `json:"alike"` // shares a cuisine and costs about the same
+	Rating      float64   `json:"rating"`
+	RatingCount int       `json:"rating_count"`
 }
 
 // ErrRestaurantNotFound means the catalog has no such restaurant.
@@ -136,4 +147,28 @@ func (c *HTTPCatalog) PriceCheck(ctx context.Context, restaurantID uuid.UUID, li
 		return nil, err
 	}
 	return &pc, nil
+}
+
+func (c *HTTPCatalog) Peers(ctx context.Context, restaurantID uuid.UUID) ([]Peer, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/internal/v1/restaurants/"+restaurantID.String()+"/peers", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set(auth.InternalKeyHeader, c.InternalKey)
+	hc := c.Client
+	if hc == nil {
+		hc = &http.Client{Timeout: 5 * time.Second}
+	}
+	res, err := hc.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("catalog peers: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("catalog peers: status %d", res.StatusCode)
+	}
+	var out struct {
+		Peers []Peer `json:"peers"`
+	}
+	return out.Peers, json.NewDecoder(res.Body).Decode(&out)
 }

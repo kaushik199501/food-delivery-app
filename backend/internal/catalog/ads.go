@@ -327,6 +327,13 @@ type Visitor struct {
 	Agent   string
 }
 
+func (v Visitor) name() string {
+	if v.UserID != uuid.Nil {
+		return "user " + v.UserID.String()
+	}
+	return "guest " + v.Address + " " + v.Agent
+}
+
 // Click records a tap and charges for it when it is a first, honest one the
 // budget still covers. Old or made-up tokens are ignored without a word.
 func (a *Ads) Click(ctx context.Context, token string, v Visitor) error {
@@ -334,11 +341,7 @@ func (a *Ads) Click(ctx context.Context, token string, v Visitor) error {
 	if !ok {
 		return nil
 	}
-	who := "guest " + v.Address + " " + v.Agent
-	if v.UserID != uuid.Nil {
-		who = "user " + v.UserID.String()
-	}
-	visitor, address := a.sign([]byte(who)), a.sign([]byte("address "+v.Address))
+	visitor, address := a.sign([]byte(v.name())), a.sign([]byte("address "+v.Address))
 	now := a.now()
 	day := pgDay(dayOf(now))
 	return pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error {

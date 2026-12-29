@@ -83,6 +83,7 @@ func TestCatalogSpecMatchesRoutes(t *testing.T) {
 	ch.FlagRoutes(r, nil)
 	ch.FavouriteRoutes(r, nil)
 	ch.AdRoutes(r, nil)
+	ch.VisitRoutes(r, nil)
 	catalog.NewOnboardingHandler(nil, signer.Verifier(), discard).Routes(r)
 	catalog.NewMenuHandler(nil, signer.Verifier(), discard).Routes(r)
 	catalog.NewBannerHandler(nil, signer.Verifier(), discard).Routes(r)

@@ -1174,6 +1174,17 @@ paths:
         "200": { description: Sales, content: { application/json: { schema: { $ref: "#/components/schemas/Sales" } } } }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{restaurantID}/insights:
+    get:
+      operationId: restaurantInsights
+      summary: Who orders and when, what sells, and an anonymous comparison with nearby outlets (owner or manager)
+      parameters:
+        - { name: restaurantID, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: days, in: query, schema: { type: integer, minimum: 7, maximum: 90, default: 7 } }
+      responses:
+        "200": { description: Insights, content: { application/json: { schema: { $ref: "#/components/schemas/Insights" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/restaurants/{restaurantID}/offers:
     parameters: [{ name: restaurantID, in: path, required: true, schema: { type: string, format: uuid } }]
     get:
@@ -1788,6 +1799,57 @@ components:
         prep_minutes: { type: number }
         rating: { type: number }
         rating_count: { type: integer }
+    Insights:
+      type: object
+      required: [from, to, buyers, week, dishes, customers, benchmark]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        buyers:
+          type: array
+          description: People who ordered, by Kolkata day; days without orders are left out
+          items: { type: object, required: [day, people], properties: { day: { type: string, format: date }, people: { type: integer } } }
+        week:
+          type: array
+          description: Delivered orders by weekday (Monday first) and hour (0 to 23)
+          items: { type: array, items: { type: integer } }
+        dishes: { type: array, description: Best seller first, items: { $ref: "#/components/schemas/DishSales" } }
+        customers:
+          type: object
+          required: [total, new, returning, ordered_again, orders, sales_paise]
+          properties:
+            total: { type: integer }
+            new: { type: integer, description: First delivered order at this outlet ever }
+            returning: { type: integer, description: Had one before this period }
+            ordered_again: { type: integer, description: More than one in this period }
+            orders: { type: integer }
+            sales_paise: { type: integer }
+        benchmark: { oneOf: [{ $ref: "#/components/schemas/Benchmark" }, { type: "null" }] }
+    DishSales:
+      type: object
+      required: [name, quantity, orders, sales_paise]
+      properties:
+        name: { type: string }
+        quantity: { type: integer }
+        orders: { type: integer }
+        sales_paise: { type: integer }
+    Benchmark:
+      type: object
+      description: The outlet beside the middle one of at least 5 busy outlets nearby. Never says who they are.
+      required: [outlets, km, alike, rows]
+      properties:
+        outlets: { type: integer }
+        km: { type: integer }
+        alike: { type: boolean, description: They share a cuisine and cost about the same; otherwise any restaurant nearby }
+        rows: { type: array, items: { $ref: "#/components/schemas/BenchmarkMetric" } }
+    BenchmarkMetric:
+      type: object
+      required: [key, yours, typical, standing]
+      properties:
+        key: { type: string, enum: [orders_a_day, average_order, orders_a_customer, prep_minutes, rejected, rating] }
+        yours: { type: number, description: "average_order in paise; rejected is a share, 0 to 1" }
+        typical: { type: number }
+        standing: { type: string, enum: [better, same, behind] }
     CombinedSales:
       type: object
       required: [from, to, days, outlets, orders, sales_paise, avg_order_paise]
