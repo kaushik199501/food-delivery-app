@@ -114,3 +114,39 @@ func TestReferralAndGiftCardBooks(t *testing.T) {
 	want(accGateway, 100000)
 	trial(t, s)
 }
+
+// #43: money for a party is held until the party starts, ends or falls through.
+func TestPartyBooks(t *testing.T) {
+	s, _, _ := setup(t)
+	ctx := context.Background()
+	customer, restaurant := uuid.New(), uuid.New()
+	send := func(id uuid.UUID, event, method, to string, paise int64) {
+		t.Helper()
+		b, _ := json.Marshal(PurchaseEvent{Event: event, Kind: "party", ID: id, CustomerID: customer, AmountPaise: paise, Method: method, RefundTo: to,
+			Name: "Nawabi Handi", Code: "ABC-DEF", RestaurantID: restaurant})
+		for range 2 {
+			if err := s.HandleMessage(ctx, TopicPurchase, b); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	check := func(a Account, want int64) {
+		t.Helper()
+		if got := balance(t, s, a.Code); got != want && got != -want {
+			t.Fatalf("%s: %d, want %d", a.Code, got, want)
+		}
+	}
+	good, late := uuid.New(), uuid.New()
+	send(good, "quoted", "", "", 100000)
+	send(good, "deposit", "online", "", 25000)
+	send(good, "balance", "online", "", 75000)
+	send(late, "deposit", "online", "", 100000)
+	check(accParties, 200000)
+	send(good, "started", "", "", 100000)
+	check(accPrepaid(customer), 100000)
+	send(late, "deposit_refunded", "online", "wallet", 75000)
+	send(late, "kept", "", "", 25000)
+	check(accParties, 0)
+	check(accWallet(customer), 75000)
+	check(accRestaurant(restaurant), 25000)
+}

@@ -82,7 +82,7 @@ func CanTransition(from, to, actor string) bool {
 }
 
 // pickupTransitions replace the ones above for orders the customer collects
-// (#36): no rider, the restaurant hands over against the customer's code.
+// (#36) or the restaurant brings (#43): no rider, the restaurant hands over against the customer's code.
 var pickupTransitions = map[string]map[string][]string{
 	StatusAccepted: {
 		StatusReady:     {ActorRestaurant},
@@ -97,7 +97,7 @@ var pickupTransitions = map[string]map[string][]string{
 
 // canMove is CanTransition for one order's way of reaching the customer.
 func canMove(fulfilment, from, to, actor string) bool {
-	if m, ok := pickupTransitions[from]; ok && fulfilment == Pickup {
+	if m, ok := pickupTransitions[from]; ok && fulfilment != Delivery {
 		return slices.Contains(m[to], actor)
 	}
 	return CanTransition(from, to, actor)

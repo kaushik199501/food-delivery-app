@@ -6,6 +6,8 @@ import type { AuditEvent } from "@fd/api-client";
 const RULES: [RegExp, string, string][] = [
   [/^\/v1\/admin\/orders\/[^/]+\/cancel$/, "POST", "Cancelled an order"],
   [/^\/v1\/admin\/orders\/[^/]+\/refund$/, "POST", "Refunded an order"],
+  [/^\/v1\/admin\/parties\/[^/]+\/cancel$/, "POST", "Cancelled a party order"],
+  [/^\/v1\/admin\/settings\/party$/, "PUT", "Changed party order rules"],
   [/^\/v1\/dispatch\/admin\/orders\/[^/]+\/reassign$/, "POST", "Gave a trip to another rider"],
   [/^\/v1\/admin\/zones\/[^/]+\/incident$/, "PUT", "Changed a zone's incident"],
   [/^\/v1\/admin\/zones/, "", "Changed delivery zones"],

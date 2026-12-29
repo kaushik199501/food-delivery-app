@@ -737,6 +737,7 @@ type OrdersOrder struct {
 	MembershipID            uuid.NullUUID `json:"membership_id"`
 	MemberSavingPaise       int64         `json:"member_saving_paise"`
 	DeliveryDiscountPaise   int64         `json:"delivery_discount_paise"`
+	PartyID                 uuid.NullUUID `json:"party_id"`
 }
 
 type OrdersOrderItem struct {
@@ -761,6 +762,58 @@ type OrdersOutbox struct {
 	Payload     []byte     `json:"payload"`
 	CreatedAt   time.Time  `json:"created_at"`
 	PublishedAt *time.Time `json:"published_at"`
+}
+
+type OrdersParty struct {
+	ID               uuid.UUID     `json:"id"`
+	Code             string        `json:"code"`
+	CustomerID       uuid.UUID     `json:"customer_id"`
+	RestaurantID     uuid.UUID     `json:"restaurant_id"`
+	RestaurantName   string        `json:"restaurant_name"`
+	RestaurantLat    float64       `json:"restaurant_lat"`
+	RestaurantLng    float64       `json:"restaurant_lng"`
+	Status           string        `json:"status"`
+	EventAt          time.Time     `json:"event_at"`
+	Guests           int32         `json:"guests"`
+	Fulfilment       string        `json:"fulfilment"`
+	Address          string        `json:"address"`
+	Lat              float64       `json:"lat"`
+	Lng              float64       `json:"lng"`
+	Note             string        `json:"note"`
+	Lines            []byte        `json:"lines"`
+	ReplyBy          time.Time     `json:"reply_by"`
+	QuoteLines       []byte        `json:"quote_lines"`
+	QuoteNote        string        `json:"quote_note"`
+	Bill             []byte        `json:"bill"`
+	TotalPaise       int64         `json:"total_paise"`
+	DepositPaise     int64         `json:"deposit_paise"`
+	QuotedAt         *time.Time    `json:"quoted_at"`
+	QuoteExpiresAt   *time.Time    `json:"quote_expires_at"`
+	BalanceDueAt     *time.Time    `json:"balance_due_at"`
+	FreeCancelUntil  *time.Time    `json:"free_cancel_until"`
+	DepositMethod    string        `json:"deposit_method"`
+	DepositPaidPaise int64         `json:"deposit_paid_paise"`
+	BalanceMethod    string        `json:"balance_method"`
+	BalancePaidPaise int64         `json:"balance_paid_paise"`
+	ConfirmedAt      *time.Time    `json:"confirmed_at"`
+	RemindedAt       *time.Time    `json:"reminded_at"`
+	ClosedBy         string        `json:"closed_by"`
+	CloseReason      string        `json:"close_reason"`
+	RefundPaise      int64         `json:"refund_paise"`
+	ClosedAt         *time.Time    `json:"closed_at"`
+	OrderID          uuid.NullUUID `json:"order_id"`
+	IdempotencyKey   string        `json:"idempotency_key"`
+	CreatedAt        time.Time     `json:"created_at"`
+}
+
+type OrdersPartySetting struct {
+	RestaurantID   uuid.UUID `json:"restaurant_id"`
+	Enabled        bool      `json:"enabled"`
+	MinNoticeHours int32     `json:"min_notice_hours"`
+	MaxPerDay      int32     `json:"max_per_day"`
+	MinOrderPaise  int64     `json:"min_order_paise"`
+	Delivers       bool      `json:"delivers"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 type OrdersRating struct {

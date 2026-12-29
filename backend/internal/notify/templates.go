@@ -112,6 +112,46 @@ var templates = map[string]map[string]text{
 		"bn": {"আপনার {amount} গিফট কার্ড এখনও ব্যবহার হয়নি", "{date} তারিখে মেয়াদ শেষ। যাঁকে দিয়েছেন তাঁকে মনে করিয়ে দিন।"},
 		"hi": {"आपका {amount} का गिफ़्ट कार्ड अभी इस्तेमाल नहीं हुआ", "{date} को इसकी वैधता खत्म होगी। जिन्हें दिया है उन्हें याद दिला दें।"},
 	},
+	"party.quoted": {
+		"en": {"{name} sent a price for your party", "The total is {amount}. Accept it by {time}."},
+		"bn": {"আপনার পার্টির দাম জানিয়েছে {name}", "মোট {amount}। {time}-এর মধ্যে রাজি হলে জানান।"},
+		"hi": {"{name} ने आपकी पार्टी की कीमत भेजी है", "कुल {amount}। {time} तक स्वीकार करें।"},
+	},
+	"party.declined": {
+		"en": {"{name} can't take your party order", "Open the app to see why, or ask another restaurant."},
+		"bn": {"{name} আপনার পার্টির অর্ডার নিতে পারছে না", "কারণ দেখতে অ্যাপ খুলুন, বা অন্য রেস্তোরাঁকে বলুন।"},
+		"hi": {"{name} आपकी पार्टी का ऑर्डर नहीं ले सकता", "वजह देखने के लिए ऐप खोलें, या किसी और रेस्टोरेंट से पूछें।"},
+	},
+	"party.unanswered": {
+		"en": {"{name} didn't answer in time", "Please ask another restaurant for your party."},
+		"bn": {"{name} সময়মতো উত্তর দেয়নি", "আপনার পার্টির জন্য অন্য রেস্তোরাঁকে বলুন।"},
+		"hi": {"{name} ने समय पर जवाब नहीं दिया", "अपनी पार्टी के लिए किसी और रेस्टोरेंट से पूछें।"},
+	},
+	"party.deposit": {
+		"en": {"Your party is booked", "{name} has your order {code} for {time}."},
+		"bn": {"আপনার পার্টির বুকিং হয়ে গেছে", "{time}-এর জন্য {name} আপনার অর্ডার {code} পেয়েছে।"},
+		"hi": {"आपकी पार्टी बुक हो गई", "{name} को {time} के लिए आपका ऑर्डर {code} मिल गया है।"},
+	},
+	"party.balance": {
+		"en": {"Party order {code} is fully paid", "{name} has everything it needs for {time}."},
+		"bn": {"পার্টির অর্ডার {code}-এর পুরো টাকা দেওয়া হয়েছে", "{time}-এর জন্য {name} তৈরি।"},
+		"hi": {"पार्टी ऑर्डर {code} का पूरा भुगतान हो गया", "{time} के लिए {name} तैयार है।"},
+	},
+	"party.due": {
+		"en": {"Pay {amount} for your party", "Pay by {time}, or the booking is cancelled and the deposit is kept."},
+		"bn": {"পার্টির বাকি {amount} দিন", "{time}-এর মধ্যে দিন, না হলে বুকিং বাতিল হবে এবং অগ্রিম ফেরত পাবেন না।"},
+		"hi": {"अपनी पार्टी के लिए {amount} चुकाएँ", "{time} तक चुकाएँ, वरना बुकिंग रद्द होगी और एडवांस वापस नहीं मिलेगा।"},
+	},
+	"party.cancelled": {
+		"en": {"Party order {code} is cancelled", "{text} Open the app to see why."},
+		"bn": {"পার্টির অর্ডার {code} বাতিল হয়েছে", "{text} কারণ দেখতে অ্যাপ খুলুন।"},
+		"hi": {"पार्टी ऑर्डर {code} रद्द हो गया", "{text} वजह देखने के लिए ऐप खोलें।"},
+	},
+	"party.cooking": {
+		"en": {"Your party food is being cooked", "Follow order {code} in the app."},
+		"bn": {"আপনার পার্টির খাবার রান্না হচ্ছে", "অ্যাপে অর্ডার {code} দেখুন।"},
+		"hi": {"आपकी पार्टी का खाना बन रहा है", "ऐप में ऑर्डर {code} देखें।"},
+	},
 	"tip.received": {
 		"en": {"You got a {amount} tip", "The customer of order {code} added a tip. It's in your earnings."},
 		"bn": {"আপনি {amount} টিপ পেয়েছেন", "অর্ডার {code}-এর গ্রাহক টিপ দিয়েছেন। এটা আপনার আয়ে যোগ হয়েছে।"},

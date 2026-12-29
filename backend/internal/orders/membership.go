@@ -34,17 +34,23 @@ const TopicPurchase = "customer.purchase"
 //	membership  paid, refunded, ending
 //	gift_card   paid, refunded, redeemed (customer_id got the money), expired, ending (#42)
 //	referral    joined (credit for the new customer), invited (for their friend) (#41)
+//	party       (#43) quoted, declined, unanswered, due, cancelled: news only;
+//	            deposit, balance: paid; deposit_refunded, balance_refunded;
+//	            kept: the restaurant keeps the deposit; started: it became an order
 type PurchaseEvent struct {
-	Event       string     `json:"event"`
-	Kind        string     `json:"kind"`
-	ID          uuid.UUID  `json:"id"`
-	CustomerID  uuid.UUID  `json:"customer_id"`
-	AmountPaise int64      `json:"amount_paise"`
-	Method      string     `json:"method"`              // online or wallet
-	RefundTo    string     `json:"refund_to,omitempty"` // source or wallet
-	Name        string     `json:"name"`
-	EndsAt      *time.Time `json:"ends_at,omitempty"`
-	At          time.Time  `json:"at"`
+	Event       string    `json:"event"`
+	Kind        string    `json:"kind"`
+	ID          uuid.UUID `json:"id"`
+	CustomerID  uuid.UUID `json:"customer_id"`
+	AmountPaise int64     `json:"amount_paise"`
+	Method      string    `json:"method"`              // online or wallet
+	RefundTo    string    `json:"refund_to,omitempty"` // source or wallet
+	Name        string    `json:"name"`
+	// Parties only (#43).
+	Code         string     `json:"code,omitempty"`
+	RestaurantID *uuid.UUID `json:"restaurant_id,omitempty"`
+	EndsAt       *time.Time `json:"ends_at,omitempty"`
+	At           time.Time  `json:"at"`
 }
 
 func purchaseEvent(ctx context.Context, q *ordersdb.Queries, e PurchaseEvent) error {
@@ -399,6 +405,13 @@ func (s *Service) PurchasePaid(ctx context.Context, tx pgx.Tx, purpose string, i
 	case payments.ForMembership:
 	case payments.ForGiftCard:
 		return s.giftPaid(ctx, q, id, amountPaise)
+	case payments.ForPartyDeposit, payments.ForPartyBalance:
+		p, err := q.LockParty(ctx, id)
+		if err != nil {
+			return err
+		}
+		_, err = s.partyPaid(ctx, q, p, purpose, amountPaise, "online")
+		return err
 	default:
 		return errors.New("orders: unknown purchase " + purpose)
 	}

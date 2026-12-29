@@ -202,6 +202,15 @@ label.btn:focus-within { outline: 3px solid #f0b39f; outline-offset: 1px; }
 .table th, .table td { padding: 8px 4px; border-bottom: 1px solid var(--line); text-align: left; }
 .table th { font-size: 13px; color: var(--muted); }
 
+/* Party orders (#43). */
+.party-lines { display: grid; gap: 8px; margin-bottom: 8px; }
+.party-line { display: grid; grid-template-columns: minmax(0, 1fr) 90px 110px 44px; gap: 8px; align-items: start; }
+.party-line input:not([type="checkbox"]) { width: 100%; min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.party-line .btn { min-height: 44px; padding: 0; }
+.party-line .check { margin-top: 6px; font-size: 14px; }
+.party-head { font-size: 13px; font-weight: 600; color: var(--muted); }
+.party-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 12px; }
+
 /*
  * Tablet layout (#29). Most kitchens run the board on a tablet: landscape
  * tablets (1024 px and up) keep three columns, portrait tablets get two
@@ -216,6 +225,9 @@ label.btn:focus-within { outline: 3px solid #f0b39f; outline-offset: 1px; }
   .board .col:first-child { grid-row: auto; }
   .tabs { overflow-x: auto; max-width: 100%; }
   .tabs a { white-space: nowrap; }
+  .party-head { display: none; }
+  .party-line { grid-template-columns: 1fr 1fr 44px; }
+  .party-line > div:first-child { grid-column: 1 / -1; }
 }
 /* Fingers, not a mouse: bigger buttons and chips. */
 @media (pointer: coarse) {

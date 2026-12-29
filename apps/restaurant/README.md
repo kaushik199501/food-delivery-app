@@ -52,6 +52,8 @@ page reloads for 30 days through an httpOnly cookie.
   **Pickup at the counter** (#36) is switched on or off here too.
 - **Order cards** (#35 to #37) show the promised time, "Customer collects" and "keep the bill out of the bag". For pickup, type the
   customer's code to finish the order.
+- **Party orders** (#43, `src/app/(dash)/parties/`): answer requests with your own price, see booked days, and (owners) switch party orders on.
+  Booked ones join the orders board three hours before, already accepted.
 - **Reviews** (#28): the rating, how the stars spread, and every rating (food stars and tags;
   reviews being checked or hidden say so). **Reply** posts a public answer under the review;
   replies with phone numbers, links or rude words are refused.

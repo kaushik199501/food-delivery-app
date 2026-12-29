@@ -80,6 +80,7 @@ func (h *Handler) Routes(r chi.Router) {
 	h.membershipRoutes(r)
 	h.referralRoutes(r)
 	h.giftRoutes(r)
+	h.partyRoutes(r)
 }
 
 // InternalRoutes mounts service-to-service endpoints (guarded by the caller).

@@ -52,11 +52,12 @@ export function slotDays(t: Translate, locale: Locale, slots: OrderSlot[], now =
   return days;
 }
 
-type Kind = Pick<Order, "fulfilment" | "scheduled_for">;
+type Kind = Pick<Order, "fulfilment" | "scheduled_for" | "party_id">;
 
 /** The steps shown on the order page, for this kind of order. */
 export function stepsOf(o: Kind): OrderStatus[] {
-  const steps: OrderStatus[] = o.fulfilment === "pickup" ? ["placed", "accepted", "ready", "delivered"] : ["placed", "accepted", "ready", "picked_up", "delivered"];
+  const steps: OrderStatus[] = o.fulfilment !== "delivery" ? ["placed", "accepted", "ready", "delivered"] : ["placed", "accepted", "ready", "picked_up", "delivered"];
+  if (o.party_id) return steps.slice(1); // it was agreed long before it reached the kitchen
   return o.scheduled_for ? ["scheduled", ...steps] : steps;
 }
 
@@ -75,6 +76,7 @@ const PICKUP: Partial<Record<OrderStatus, MessageKey>> = { ready: "order.readyTo
 
 /** The headline for an order's status. */
 export function statusKey(s: OrderStatus, fulfilment?: Order["fulfilment"]): MessageKey {
+  if (fulfilment === "restaurant" && s === "ready") return "party.onWay";
   return (fulfilment === "pickup" && PICKUP[s]) || STATUS[s];
 }
 
@@ -87,8 +89,8 @@ export function stepKey(s: OrderStatus, fulfilment?: Order["fulfilment"]): Messa
 
 export const isOpenStatus = (s: OrderStatus) => s !== "delivered" && s !== "rejected" && s !== "cancelled";
 
-/** A rider can be on the map: never on pickup orders. */
-export const hasRider = (o: Pick<Order, "status" | "fulfilment">) => o.fulfilment !== "pickup" && (o.status === "accepted" || o.status === "ready" || o.status === "picked_up");
+/** A rider can be on the map: never on pickup orders, or on parties the restaurant brings. */
+export const hasRider = (o: Pick<Order, "status" | "fulfilment">) => o.fulfilment === "delivery" && (o.status === "accepted" || o.status === "ready" || o.status === "picked_up");
 
 /** Directions in whichever maps app the person has. */
 export function directionsUrl(lat: number, lng: number): string {

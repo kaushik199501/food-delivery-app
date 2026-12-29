@@ -82,6 +82,7 @@ type Service struct {
 	ratingRules *settings.Store[RatingRules]
 	opsRules    *settings.Store[OpsRules]
 	referral    *settings.Store[ReferralRules]
+	party       *settings.Store[PartyRules]
 	giftSecret  []byte
 	blobs       blob.Store // private files: complaint photos
 	badges      badgeCache
@@ -110,7 +111,8 @@ func NewService(pool *pgxpool.Pool, catalog Catalog, pricing Pricing, pay *payme
 	ratingRules := settings.New("ratings", backend, DefaultRatingRules, 30*time.Second, log)
 	opsRules := settings.New("restaurant_ops", backend, DefaultOpsRules, 30*time.Second, log)
 	svc := &Service{pool: pool, q: q, catalog: catalog, pricing: store, guards: guards, support: support, ratingRules: ratingRules, opsRules: opsRules, pay: pay,
-		referral: settings.New("referral", backend, DefaultReferralRules, 30*time.Second, log), log: log}
+		referral: settings.New("referral", backend, DefaultReferralRules, 30*time.Second, log),
+		party:    settings.New("party", backend, DefaultPartyRules, 30*time.Second, log), log: log}
 	pay.SetOrders(svc)
 	return svc
 }
@@ -638,8 +640,11 @@ type OrderView struct {
 	Bill           Bill        `json:"bill"`
 	PaymentMethod  string      `json:"payment_method"`
 	PaymentStatus  string      `json:"payment_status"`
-	// delivery, or pickup: the customer collects at the counter.
+	// delivery, pickup (the customer collects at the counter), or restaurant
+	// (a party the restaurant brings itself, #43).
 	Fulfilment string `json:"fulfilment"`
+	// PartyID is the party order this came from.
+	PartyID *uuid.UUID `json:"party_id,omitempty"`
 	// ScheduledFor is the start of the half-hour slot the customer picked.
 	ScheduledFor *time.Time `json:"scheduled_for,omitempty"`
 	// Receiver is set when the order is for someone else. The restaurant only
@@ -695,6 +700,9 @@ func arriveBy(o ordersdb.OrdersOrder) *time.Time {
 	if o.AcceptedAt != nil && o.PrepTimeMinutes.Valid {
 		t = o.AcceptedAt.Add(time.Duration(o.PrepTimeMinutes.Int32+o.TravelMinutes) * time.Minute)
 	}
+	if o.PartyID.Valid {
+		return o.ScheduledFor // a party starts on time
+	}
 	if o.ScheduledFor != nil && t.Before(o.ScheduledFor.Add(SlotLength)) {
 		t = o.ScheduledFor.Add(SlotLength) // promised within the slot
 	}
@@ -730,6 +738,9 @@ func toView(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, actor stri
 	if o.PrepTimeMinutes.Valid {
 		p := o.PrepTimeMinutes.Int32
 		v.PrepTimeMinutes = &p
+	}
+	if o.PartyID.Valid {
+		v.PartyID = &o.PartyID.UUID
 	}
 	if o.RiderID.Valid {
 		r := o.RiderID.UUID
@@ -770,6 +781,9 @@ func toView(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, actor stri
 		v.DeliveryAddress, v.DeliveryLat, v.DeliveryLng, v.DeliveryNote = o.DeliveryAddress, o.DeliveryLat, o.DeliveryLng, o.DeliveryNote
 	case ActorRestaurant:
 		v.DeliveryNote = o.DeliveryNote // cooking notes are useful; the address is not theirs to see
+		if o.Fulfilment == ByRestaurant {
+			v.DeliveryAddress, v.DeliveryLat, v.DeliveryLng = o.DeliveryAddress, o.DeliveryLat, o.DeliveryLng // they take it there
+		}
 	}
 	if actor == ActorAdmin {
 		cid := o.CustomerID
@@ -955,7 +969,7 @@ func (s *Service) transition(ctx context.Context, c *auth.Claims, actor string, 
 		if c == nil && ch.Reason == ReasonCustomerUnreachable && (o.Status != StatusPickedUp || !o.RiderID.Valid || o.RiderID.UUID != uid) {
 			return errNotAllowed
 		}
-		if o.Fulfilment == Pickup && ch.To == StatusPickedUp {
+		if o.Fulfilment != Delivery && ch.To == StatusPickedUp {
 			ch.To = StatusDelivered // handed to the customer, not to a rider
 		}
 		if !canMove(o.Fulfilment, o.Status, ch.To, actor) {
@@ -1162,11 +1176,14 @@ type Event struct {
 	PaymentMethod string `json:"payment_method"`
 	PaymentStatus string `json:"payment_status"`
 	// Added in #35-#37. Pickup orders have no rider; older events have "".
+	// "restaurant" (#43): a party the restaurant brings itself, no rider either.
 	Fulfilment   string     `json:"fulfilment,omitempty"`
 	ScheduledFor *time.Time `json:"scheduled_for,omitempty"`
 	// Added in #40: the part of the discount a membership gave.
-	MemberSavingPaise int64     `json:"member_saving_paise,omitempty"`
-	At                time.Time `json:"at"`
+	MemberSavingPaise int64 `json:"member_saving_paise,omitempty"`
+	// Added in #43: the party this order came from.
+	PartyID *uuid.UUID `json:"party_id,omitempty"`
+	At      time.Time  `json:"at"`
 }
 
 func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.OrdersOrder) error {
@@ -1180,6 +1197,9 @@ func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.O
 		RestaurantCompensated: o.RestaurantCompensated, RestaurantPenaltyPaise: o.RestaurantPenaltyPaise,
 		TotalPaise: o.TotalPaise, PaymentMethod: o.PaymentMethod, PaymentStatus: o.PaymentStatus, At: o.UpdatedAt,
 		Fulfilment: o.Fulfilment, ScheduledFor: o.ScheduledFor, MemberSavingPaise: o.MemberSavingPaise,
+	}
+	if o.PartyID.Valid {
+		e.PartyID = &o.PartyID.UUID
 	}
 	if o.RiderID.Valid {
 		r := o.RiderID.UUID

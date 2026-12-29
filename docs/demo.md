@@ -80,6 +80,13 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
 2. **Account, Gift cards**: buy one with a test payment and press **Send**. Open the link in the other window and add it to the wallet.
 3. In the admin panel, **Invites** changes the rewards and **Gift cards** shows what unused cards still owe.
 
+### Party orders
+
+1. In the restaurant dashboard open **Party orders**, tick **Take party orders** and save.
+2. As a customer open that restaurant's menu, tap **Plan a party order**, pick a day and dishes and ask for a price.
+3. In the dashboard press **Send a price** (add a line for delivery if you like). The customer pays the deposit, then the rest.
+4. It joins the kitchen's orders three hours before the time. In the admin panel, **Party orders** lists them and holds the rules.
+
 ## 3. Put the apps on Android phones
 
 Both phones must be on the same Wi-Fi as the computer. Find the computer's address

@@ -140,7 +140,7 @@ func (q *Queries) AdminGiftCards(ctx context.Context, arg AdminGiftCardsParams) 
 }
 
 const adminListOrders = `-- name: AdminListOrders :many
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise, fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token, membership_id, member_saving_paise, delivery_discount_paise FROM orders.orders
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise, fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token, membership_id, member_saving_paise, delivery_discount_paise, party_id FROM orders.orders
 WHERE ($1::text IS NULL OR status = $1)
   AND ($2::uuid IS NULL OR restaurant_id = $2)
   AND ($3::text IS NULL OR code = $3)
@@ -234,6 +234,78 @@ func (q *Queries) AdminListOrders(ctx context.Context, arg AdminListOrdersParams
 			&i.MembershipID,
 			&i.MemberSavingPaise,
 			&i.DeliveryDiscountPaise,
+			&i.PartyID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminParties = `-- name: AdminParties :many
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, event_at, guests, fulfilment, address, lat, lng, note, lines, reply_by, quote_lines, quote_note, bill, total_paise, deposit_paise, quoted_at, quote_expires_at, balance_due_at, free_cancel_until, deposit_method, deposit_paid_paise, balance_method, balance_paid_paise, confirmed_at, reminded_at, closed_by, close_reason, refund_paise, closed_at, order_id, idempotency_key, created_at FROM orders.parties WHERE $1::text IS NULL OR status = $1
+ORDER BY created_at DESC LIMIT $3 OFFSET $2
+`
+
+type AdminPartiesParams struct {
+	Status pgtype.Text `json:"status"`
+	Off    int32       `json:"off"`
+	Lim    int32       `json:"lim"`
+}
+
+func (q *Queries) AdminParties(ctx context.Context, arg AdminPartiesParams) ([]OrdersParty, error) {
+	rows, err := q.db.Query(ctx, adminParties, arg.Status, arg.Off, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersParty{}
+	for rows.Next() {
+		var i OrdersParty
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.RestaurantName,
+			&i.RestaurantLat,
+			&i.RestaurantLng,
+			&i.Status,
+			&i.EventAt,
+			&i.Guests,
+			&i.Fulfilment,
+			&i.Address,
+			&i.Lat,
+			&i.Lng,
+			&i.Note,
+			&i.Lines,
+			&i.ReplyBy,
+			&i.QuoteLines,
+			&i.QuoteNote,
+			&i.Bill,
+			&i.TotalPaise,
+			&i.DepositPaise,
+			&i.QuotedAt,
+			&i.QuoteExpiresAt,
+			&i.BalanceDueAt,
+			&i.FreeCancelUntil,
+			&i.DepositMethod,
+			&i.DepositPaidPaise,
+			&i.BalanceMethod,
+			&i.BalancePaidPaise,
+			&i.ConfirmedAt,
+			&i.RemindedAt,
+			&i.ClosedBy,
+			&i.CloseReason,
+			&i.RefundPaise,
+			&i.ClosedAt,
+			&i.OrderID,
+			&i.IdempotencyKey,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -506,6 +578,72 @@ func (q *Queries) CloseGiftCard(ctx context.Context, arg CloseGiftCardParams) (O
 		&i.RedeemedBy,
 		&i.ClosedAt,
 		&i.RemindedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const closeParty = `-- name: CloseParty :one
+UPDATE orders.parties SET status = $1, closed_by = $2, close_reason = $3, refund_paise = $4, closed_at = now()
+WHERE id = $5 RETURNING id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, event_at, guests, fulfilment, address, lat, lng, note, lines, reply_by, quote_lines, quote_note, bill, total_paise, deposit_paise, quoted_at, quote_expires_at, balance_due_at, free_cancel_until, deposit_method, deposit_paid_paise, balance_method, balance_paid_paise, confirmed_at, reminded_at, closed_by, close_reason, refund_paise, closed_at, order_id, idempotency_key, created_at
+`
+
+type ClosePartyParams struct {
+	Status      string    `json:"status"`
+	ClosedBy    string    `json:"closed_by"`
+	CloseReason string    `json:"close_reason"`
+	RefundPaise int64     `json:"refund_paise"`
+	ID          uuid.UUID `json:"id"`
+}
+
+func (q *Queries) CloseParty(ctx context.Context, arg ClosePartyParams) (OrdersParty, error) {
+	row := q.db.QueryRow(ctx, closeParty,
+		arg.Status,
+		arg.ClosedBy,
+		arg.CloseReason,
+		arg.RefundPaise,
+		arg.ID,
+	)
+	var i OrdersParty
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RestaurantName,
+		&i.RestaurantLat,
+		&i.RestaurantLng,
+		&i.Status,
+		&i.EventAt,
+		&i.Guests,
+		&i.Fulfilment,
+		&i.Address,
+		&i.Lat,
+		&i.Lng,
+		&i.Note,
+		&i.Lines,
+		&i.ReplyBy,
+		&i.QuoteLines,
+		&i.QuoteNote,
+		&i.Bill,
+		&i.TotalPaise,
+		&i.DepositPaise,
+		&i.QuotedAt,
+		&i.QuoteExpiresAt,
+		&i.BalanceDueAt,
+		&i.FreeCancelUntil,
+		&i.DepositMethod,
+		&i.DepositPaidPaise,
+		&i.BalanceMethod,
+		&i.BalancePaidPaise,
+		&i.ConfirmedAt,
+		&i.RemindedAt,
+		&i.ClosedBy,
+		&i.CloseReason,
+		&i.RefundPaise,
+		&i.ClosedAt,
+		&i.OrderID,
+		&i.IdempotencyKey,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -834,6 +972,98 @@ func (q *Queries) CreateMembership(ctx context.Context, arg CreateMembershipPara
 	return i, err
 }
 
+const createParty = `-- name: CreateParty :one
+INSERT INTO orders.parties (code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, event_at, guests,
+    fulfilment, address, lat, lng, note, lines, reply_by, idempotency_key)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+    $9, $10, $11, $12, $13, $14, $15, $16)
+ON CONFLICT (customer_id, idempotency_key) DO NOTHING
+RETURNING id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, event_at, guests, fulfilment, address, lat, lng, note, lines, reply_by, quote_lines, quote_note, bill, total_paise, deposit_paise, quoted_at, quote_expires_at, balance_due_at, free_cancel_until, deposit_method, deposit_paid_paise, balance_method, balance_paid_paise, confirmed_at, reminded_at, closed_by, close_reason, refund_paise, closed_at, order_id, idempotency_key, created_at
+`
+
+type CreatePartyParams struct {
+	Code           string    `json:"code"`
+	CustomerID     uuid.UUID `json:"customer_id"`
+	RestaurantID   uuid.UUID `json:"restaurant_id"`
+	RestaurantName string    `json:"restaurant_name"`
+	RestaurantLat  float64   `json:"restaurant_lat"`
+	RestaurantLng  float64   `json:"restaurant_lng"`
+	EventAt        time.Time `json:"event_at"`
+	Guests         int32     `json:"guests"`
+	Fulfilment     string    `json:"fulfilment"`
+	Address        string    `json:"address"`
+	Lat            float64   `json:"lat"`
+	Lng            float64   `json:"lng"`
+	Note           string    `json:"note"`
+	Lines          []byte    `json:"lines"`
+	ReplyBy        time.Time `json:"reply_by"`
+	IdempotencyKey string    `json:"idempotency_key"`
+}
+
+func (q *Queries) CreateParty(ctx context.Context, arg CreatePartyParams) (OrdersParty, error) {
+	row := q.db.QueryRow(ctx, createParty,
+		arg.Code,
+		arg.CustomerID,
+		arg.RestaurantID,
+		arg.RestaurantName,
+		arg.RestaurantLat,
+		arg.RestaurantLng,
+		arg.EventAt,
+		arg.Guests,
+		arg.Fulfilment,
+		arg.Address,
+		arg.Lat,
+		arg.Lng,
+		arg.Note,
+		arg.Lines,
+		arg.ReplyBy,
+		arg.IdempotencyKey,
+	)
+	var i OrdersParty
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RestaurantName,
+		&i.RestaurantLat,
+		&i.RestaurantLng,
+		&i.Status,
+		&i.EventAt,
+		&i.Guests,
+		&i.Fulfilment,
+		&i.Address,
+		&i.Lat,
+		&i.Lng,
+		&i.Note,
+		&i.Lines,
+		&i.ReplyBy,
+		&i.QuoteLines,
+		&i.QuoteNote,
+		&i.Bill,
+		&i.TotalPaise,
+		&i.DepositPaise,
+		&i.QuotedAt,
+		&i.QuoteExpiresAt,
+		&i.BalanceDueAt,
+		&i.FreeCancelUntil,
+		&i.DepositMethod,
+		&i.DepositPaidPaise,
+		&i.BalanceMethod,
+		&i.BalancePaidPaise,
+		&i.ConfirmedAt,
+		&i.RemindedAt,
+		&i.ClosedBy,
+		&i.CloseReason,
+		&i.RefundPaise,
+		&i.ClosedAt,
+		&i.OrderID,
+		&i.IdempotencyKey,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const createReferral = `-- name: CreateReferral :one
 INSERT INTO orders.referrals (friend_id, referrer_id, friend_paise, referrer_paise, min_order_paise, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -961,6 +1191,70 @@ func (q *Queries) CreateTicket(ctx context.Context, arg CreateTicketParams) (Ord
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const customerParties = `-- name: CustomerParties :many
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, event_at, guests, fulfilment, address, lat, lng, note, lines, reply_by, quote_lines, quote_note, bill, total_paise, deposit_paise, quoted_at, quote_expires_at, balance_due_at, free_cancel_until, deposit_method, deposit_paid_paise, balance_method, balance_paid_paise, confirmed_at, reminded_at, closed_by, close_reason, refund_paise, closed_at, order_id, idempotency_key, created_at FROM orders.parties WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 50
+`
+
+func (q *Queries) CustomerParties(ctx context.Context, customerID uuid.UUID) ([]OrdersParty, error) {
+	rows, err := q.db.Query(ctx, customerParties, customerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersParty{}
+	for rows.Next() {
+		var i OrdersParty
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.RestaurantName,
+			&i.RestaurantLat,
+			&i.RestaurantLng,
+			&i.Status,
+			&i.EventAt,
+			&i.Guests,
+			&i.Fulfilment,
+			&i.Address,
+			&i.Lat,
+			&i.Lng,
+			&i.Note,
+			&i.Lines,
+			&i.ReplyBy,
+			&i.QuoteLines,
+			&i.QuoteNote,
+			&i.Bill,
+			&i.TotalPaise,
+			&i.DepositPaise,
+			&i.QuotedAt,
+			&i.QuoteExpiresAt,
+			&i.BalanceDueAt,
+			&i.FreeCancelUntil,
+			&i.DepositMethod,
+			&i.DepositPaidPaise,
+			&i.BalanceMethod,
+			&i.BalancePaidPaise,
+			&i.ConfirmedAt,
+			&i.RemindedAt,
+			&i.ClosedBy,
+			&i.CloseReason,
+			&i.RefundPaise,
+			&i.ClosedAt,
+			&i.OrderID,
+			&i.IdempotencyKey,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const customerRefundsSince = `-- name: CustomerRefundsSince :one
@@ -1106,6 +1400,38 @@ func (q *Queries) DisputedTickets(ctx context.Context, arg DisputedTicketsParams
 	return items, nil
 }
 
+const dueParties = `-- name: DueParties :many
+SELECT id, status FROM orders.parties
+WHERE (status = 'confirmed' AND balance_due_at <= now()) OR (status = 'paid' AND event_at <= $1)
+ORDER BY event_at LIMIT 200
+`
+
+type DuePartiesRow struct {
+	ID     uuid.UUID `json:"id"`
+	Status string    `json:"status"`
+}
+
+// Confirmed parties whose balance is late, and paid ones the kitchen should start on.
+func (q *Queries) DueParties(ctx context.Context, startBefore time.Time) ([]DuePartiesRow, error) {
+	rows, err := q.db.Query(ctx, dueParties, startBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DuePartiesRow{}
+	for rows.Next() {
+		var i DuePartiesRow
+		if err := rows.Scan(&i.ID, &i.Status); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const expireGiftCards = `-- name: ExpireGiftCards :many
 UPDATE orders.gift_cards SET status = 'expired', closed_at = now()
 WHERE id IN (SELECT x.id FROM orders.gift_cards x WHERE x.status = 'active' AND x.expires_at <= now()
@@ -1137,6 +1463,75 @@ func (q *Queries) ExpireGiftCards(ctx context.Context) ([]OrdersGiftCard, error)
 			&i.RedeemedBy,
 			&i.ClosedAt,
 			&i.RemindedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const expireParties = `-- name: ExpireParties :many
+UPDATE orders.parties SET status = 'expired', closed_at = now()
+WHERE id IN (SELECT p.id FROM orders.parties p
+    WHERE (p.status = 'requested' AND p.reply_by <= now()) OR (p.status = 'quoted' AND p.quote_expires_at <= now())
+    ORDER BY p.event_at LIMIT 200 FOR UPDATE SKIP LOCKED)
+RETURNING id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, event_at, guests, fulfilment, address, lat, lng, note, lines, reply_by, quote_lines, quote_note, bill, total_paise, deposit_paise, quoted_at, quote_expires_at, balance_due_at, free_cancel_until, deposit_method, deposit_paid_paise, balance_method, balance_paid_paise, confirmed_at, reminded_at, closed_by, close_reason, refund_paise, closed_at, order_id, idempotency_key, created_at
+`
+
+// Requests nobody answered and quotes nobody took.
+func (q *Queries) ExpireParties(ctx context.Context) ([]OrdersParty, error) {
+	rows, err := q.db.Query(ctx, expireParties)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersParty{}
+	for rows.Next() {
+		var i OrdersParty
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.RestaurantName,
+			&i.RestaurantLat,
+			&i.RestaurantLng,
+			&i.Status,
+			&i.EventAt,
+			&i.Guests,
+			&i.Fulfilment,
+			&i.Address,
+			&i.Lat,
+			&i.Lng,
+			&i.Note,
+			&i.Lines,
+			&i.ReplyBy,
+			&i.QuoteLines,
+			&i.QuoteNote,
+			&i.Bill,
+			&i.TotalPaise,
+			&i.DepositPaise,
+			&i.QuotedAt,
+			&i.QuoteExpiresAt,
+			&i.BalanceDueAt,
+			&i.FreeCancelUntil,
+			&i.DepositMethod,
+			&i.DepositPaidPaise,
+			&i.BalanceMethod,
+			&i.BalancePaidPaise,
+			&i.ConfirmedAt,
+			&i.RemindedAt,
+			&i.ClosedBy,
+			&i.CloseReason,
+			&i.RefundPaise,
+			&i.ClosedAt,
+			&i.OrderID,
+			&i.IdempotencyKey,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -1315,7 +1710,7 @@ func (q *Queries) GetMembership(ctx context.Context, id uuid.UUID) (OrdersMember
 }
 
 const getOrder = `-- name: GetOrder :one
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise, fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token, membership_id, member_saving_paise, delivery_discount_paise FROM orders.orders WHERE id = $1
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise, fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token, membership_id, member_saving_paise, delivery_discount_paise, party_id FROM orders.orders WHERE id = $1
 `
 
 func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (OrdersOrder, error) {
@@ -1382,12 +1777,13 @@ func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (OrdersOrder, erro
 		&i.MembershipID,
 		&i.MemberSavingPaise,
 		&i.DeliveryDiscountPaise,
+		&i.PartyID,
 	)
 	return i, err
 }
 
 const getOrderByTrackToken = `-- name: GetOrderByTrackToken :one
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise, fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token, membership_id, member_saving_paise, delivery_discount_paise FROM orders.orders WHERE track_token = $1
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise, fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token, membership_id, member_saving_paise, delivery_discount_paise, party_id FROM orders.orders WHERE track_token = $1
 `
 
 func (q *Queries) GetOrderByTrackToken(ctx context.Context, trackToken pgtype.Text) (OrdersOrder, error) {
@@ -1454,12 +1850,13 @@ func (q *Queries) GetOrderByTrackToken(ctx context.Context, trackToken pgtype.Te
 		&i.MembershipID,
 		&i.MemberSavingPaise,
 		&i.DeliveryDiscountPaise,
+		&i.PartyID,
 	)
 	return i, err
 }
 
 const getOrderForUpdate = `-- name: GetOrderForUpdate :one
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise, fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token, membership_id, member_saving_paise, delivery_discount_paise FROM orders.orders WHERE id = $1 FOR UPDATE
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise, fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token, membership_id, member_saving_paise, delivery_discount_paise, party_id FROM orders.orders WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetOrderForUpdate(ctx context.Context, id uuid.UUID) (OrdersOrder, error) {
@@ -1526,6 +1923,7 @@ func (q *Queries) GetOrderForUpdate(ctx context.Context, id uuid.UUID) (OrdersOr
 		&i.MembershipID,
 		&i.MemberSavingPaise,
 		&i.DeliveryDiscountPaise,
+		&i.PartyID,
 	)
 	return i, err
 }
@@ -1544,6 +1942,78 @@ func (q *Queries) GetOrderIDByIdempotencyKey(ctx context.Context, arg GetOrderID
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const getParty = `-- name: GetParty :one
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, event_at, guests, fulfilment, address, lat, lng, note, lines, reply_by, quote_lines, quote_note, bill, total_paise, deposit_paise, quoted_at, quote_expires_at, balance_due_at, free_cancel_until, deposit_method, deposit_paid_paise, balance_method, balance_paid_paise, confirmed_at, reminded_at, closed_by, close_reason, refund_paise, closed_at, order_id, idempotency_key, created_at FROM orders.parties WHERE id = $1
+`
+
+func (q *Queries) GetParty(ctx context.Context, id uuid.UUID) (OrdersParty, error) {
+	row := q.db.QueryRow(ctx, getParty, id)
+	var i OrdersParty
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RestaurantName,
+		&i.RestaurantLat,
+		&i.RestaurantLng,
+		&i.Status,
+		&i.EventAt,
+		&i.Guests,
+		&i.Fulfilment,
+		&i.Address,
+		&i.Lat,
+		&i.Lng,
+		&i.Note,
+		&i.Lines,
+		&i.ReplyBy,
+		&i.QuoteLines,
+		&i.QuoteNote,
+		&i.Bill,
+		&i.TotalPaise,
+		&i.DepositPaise,
+		&i.QuotedAt,
+		&i.QuoteExpiresAt,
+		&i.BalanceDueAt,
+		&i.FreeCancelUntil,
+		&i.DepositMethod,
+		&i.DepositPaidPaise,
+		&i.BalanceMethod,
+		&i.BalancePaidPaise,
+		&i.ConfirmedAt,
+		&i.RemindedAt,
+		&i.ClosedBy,
+		&i.CloseReason,
+		&i.RefundPaise,
+		&i.ClosedAt,
+		&i.OrderID,
+		&i.IdempotencyKey,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getPartySettings = `-- name: GetPartySettings :one
+
+SELECT restaurant_id, enabled, min_notice_hours, max_per_day, min_order_paise, delivers, updated_at FROM orders.party_settings WHERE restaurant_id = $1
+`
+
+// ---------- party orders (#43) ----------
+func (q *Queries) GetPartySettings(ctx context.Context, restaurantID uuid.UUID) (OrdersPartySetting, error) {
+	row := q.db.QueryRow(ctx, getPartySettings, restaurantID)
+	var i OrdersPartySetting
+	err := row.Scan(
+		&i.RestaurantID,
+		&i.Enabled,
+		&i.MinNoticeHours,
+		&i.MaxPerDay,
+		&i.MinOrderPaise,
+		&i.Delivers,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const getRating = `-- name: GetRating :one
@@ -1923,7 +2393,7 @@ INSERT INTO orders.orders (
     payment_method, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m,
     delivery_otp, pickup_otp, idempotency_key, eta_minutes, travel_minutes,
     fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token,
-    membership_id, member_saving_paise, delivery_discount_paise
+    membership_id, member_saving_paise, delivery_discount_paise, party_id
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8,
     $9, $10, $11, $12, $13, $14, $15,
@@ -1931,7 +2401,7 @@ INSERT INTO orders.orders (
     $22, $23, $24, $25, $26, $27,
     $28, $29, $30, $31, $32,
     $33, $34, $35, $36, $37, $38, $39, $40,
-    $41, $42, $43
+    $41, $42, $43, $44
 )
 ON CONFLICT (customer_id, idempotency_key) DO NOTHING
 RETURNING id
@@ -1981,6 +2451,7 @@ type InsertOrderParams struct {
 	MembershipID            uuid.NullUUID `json:"membership_id"`
 	MemberSavingPaise       int64         `json:"member_saving_paise"`
 	DeliveryDiscountPaise   int64         `json:"delivery_discount_paise"`
+	PartyID                 uuid.NullUUID `json:"party_id"`
 }
 
 func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (uuid.UUID, error) {
@@ -2028,6 +2499,7 @@ func (q *Queries) InsertOrder(ctx context.Context, arg InsertOrderParams) (uuid.
 		arg.MembershipID,
 		arg.MemberSavingPaise,
 		arg.DeliveryDiscountPaise,
+		arg.PartyID,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -2276,7 +2748,7 @@ func (q *Queries) ListCoupons(ctx context.Context) ([]ListCouponsRow, error) {
 }
 
 const listCustomerOrders = `-- name: ListCustomerOrders :many
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise, fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token, membership_id, member_saving_paise, delivery_discount_paise FROM orders.orders
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise, fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token, membership_id, member_saving_paise, delivery_discount_paise, party_id FROM orders.orders
 WHERE customer_id = $1
   AND ($2::timestamptz IS NULL OR placed_at < $2)
 ORDER BY placed_at DESC
@@ -2359,6 +2831,7 @@ func (q *Queries) ListCustomerOrders(ctx context.Context, arg ListCustomerOrders
 			&i.MembershipID,
 			&i.MemberSavingPaise,
 			&i.DeliveryDiscountPaise,
+			&i.PartyID,
 		); err != nil {
 			return nil, err
 		}
@@ -2849,7 +3322,7 @@ func (q *Queries) ListRefusedReferrals(ctx context.Context, arg ListRefusedRefer
 }
 
 const listRestaurantOpenOrders = `-- name: ListRestaurantOpenOrders :many
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise, fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token, membership_id, member_saving_paise, delivery_discount_paise FROM orders.orders
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise, fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token, membership_id, member_saving_paise, delivery_discount_paise, party_id FROM orders.orders
 WHERE restaurant_id = $1 AND status IN ('placed', 'accepted', 'ready')
 ORDER BY placed_at
 `
@@ -2924,6 +3397,7 @@ func (q *Queries) ListRestaurantOpenOrders(ctx context.Context, restaurantID uui
 			&i.MembershipID,
 			&i.MemberSavingPaise,
 			&i.DeliveryDiscountPaise,
+			&i.PartyID,
 		); err != nil {
 			return nil, err
 		}
@@ -2936,7 +3410,7 @@ func (q *Queries) ListRestaurantOpenOrders(ctx context.Context, restaurantID uui
 }
 
 const listRestaurantOrdersSince = `-- name: ListRestaurantOrdersSince :many
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise, fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token, membership_id, member_saving_paise, delivery_discount_paise FROM orders.orders
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise, fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token, membership_id, member_saving_paise, delivery_discount_paise, party_id FROM orders.orders
 WHERE restaurant_id = $1 AND placed_at >= $2 AND status NOT IN ('awaiting_payment', 'scheduled')
 ORDER BY placed_at DESC
 LIMIT $3
@@ -3018,6 +3492,7 @@ func (q *Queries) ListRestaurantOrdersSince(ctx context.Context, arg ListRestaur
 			&i.MembershipID,
 			&i.MemberSavingPaise,
 			&i.DeliveryDiscountPaise,
+			&i.PartyID,
 		); err != nil {
 			return nil, err
 		}
@@ -3030,7 +3505,7 @@ func (q *Queries) ListRestaurantOrdersSince(ctx context.Context, arg ListRestaur
 }
 
 const listRiderOpenOrders = `-- name: ListRiderOpenOrders :many
-SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise, fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token, membership_id, member_saving_paise, delivery_discount_paise FROM orders.orders
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, items_total_paise, delivery_fee_paise, platform_fee_paise, tax_paise, tip_paise, discount_paise, total_paise, payment_method, payment_status, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m, delivery_otp, pickup_otp, prep_time_minutes, rider_id, cancel_reason, idempotency_key, placed_at, accepted_at, ready_at, picked_up_at, delivered_at, closed_at, updated_at, small_cart_fee_paise, surge_fee_paise, surge_reason, food_tax_paise, restaurant_discount_paise, coupon_code, payment_expires_at, refund_to, eta_minutes, travel_minutes, fault, refund_paise, restaurant_compensated, restaurant_penalty_paise, fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token, membership_id, member_saving_paise, delivery_discount_paise, party_id FROM orders.orders
 WHERE rider_id = $1 AND status IN ('accepted', 'ready', 'picked_up')
 ORDER BY placed_at
 `
@@ -3105,6 +3580,7 @@ func (q *Queries) ListRiderOpenOrders(ctx context.Context, riderID uuid.NullUUID
 			&i.MembershipID,
 			&i.MemberSavingPaise,
 			&i.DeliveryDiscountPaise,
+			&i.PartyID,
 		); err != nil {
 			return nil, err
 		}
@@ -3322,6 +3798,57 @@ func (q *Queries) LockMembership(ctx context.Context, id uuid.UUID) (OrdersMembe
 		&i.CancelledAt,
 		&i.RefundTo,
 		&i.RemindedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const lockParty = `-- name: LockParty :one
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, event_at, guests, fulfilment, address, lat, lng, note, lines, reply_by, quote_lines, quote_note, bill, total_paise, deposit_paise, quoted_at, quote_expires_at, balance_due_at, free_cancel_until, deposit_method, deposit_paid_paise, balance_method, balance_paid_paise, confirmed_at, reminded_at, closed_by, close_reason, refund_paise, closed_at, order_id, idempotency_key, created_at FROM orders.parties WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockParty(ctx context.Context, id uuid.UUID) (OrdersParty, error) {
+	row := q.db.QueryRow(ctx, lockParty, id)
+	var i OrdersParty
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RestaurantName,
+		&i.RestaurantLat,
+		&i.RestaurantLng,
+		&i.Status,
+		&i.EventAt,
+		&i.Guests,
+		&i.Fulfilment,
+		&i.Address,
+		&i.Lat,
+		&i.Lng,
+		&i.Note,
+		&i.Lines,
+		&i.ReplyBy,
+		&i.QuoteLines,
+		&i.QuoteNote,
+		&i.Bill,
+		&i.TotalPaise,
+		&i.DepositPaise,
+		&i.QuotedAt,
+		&i.QuoteExpiresAt,
+		&i.BalanceDueAt,
+		&i.FreeCancelUntil,
+		&i.DepositMethod,
+		&i.DepositPaidPaise,
+		&i.BalanceMethod,
+		&i.BalancePaidPaise,
+		&i.ConfirmedAt,
+		&i.RemindedAt,
+		&i.ClosedBy,
+		&i.CloseReason,
+		&i.RefundPaise,
+		&i.ClosedAt,
+		&i.OrderID,
+		&i.IdempotencyKey,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -3644,6 +4171,18 @@ func (q *Queries) ModerateReview(ctx context.Context, arg ModerateReviewParams) 
 	return i, err
 }
 
+const openPartyRequests = `-- name: OpenPartyRequests :one
+SELECT count(*)::int FROM orders.parties WHERE customer_id = $1 AND status IN ('requested', 'quoted')
+`
+
+// Requests a customer has waiting for an answer.
+func (q *Queries) OpenPartyRequests(ctx context.Context, customerID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, openPartyRequests, customerID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const openRestaurantAlerts = `-- name: OpenRestaurantAlerts :many
 SELECT id, restaurant_id, restaurant_name, kind, misses, created_at, resolved_at, resolved_by FROM orders.restaurant_alerts WHERE resolved_at IS NULL
 ORDER BY created_at DESC LIMIT 200
@@ -3667,6 +4206,71 @@ func (q *Queries) OpenRestaurantAlerts(ctx context.Context) ([]OrdersRestaurantA
 			&i.CreatedAt,
 			&i.ResolvedAt,
 			&i.ResolvedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openRestaurantParties = `-- name: OpenRestaurantParties :many
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, event_at, guests, fulfilment, address, lat, lng, note, lines, reply_by, quote_lines, quote_note, bill, total_paise, deposit_paise, quoted_at, quote_expires_at, balance_due_at, free_cancel_until, deposit_method, deposit_paid_paise, balance_method, balance_paid_paise, confirmed_at, reminded_at, closed_by, close_reason, refund_paise, closed_at, order_id, idempotency_key, created_at FROM orders.parties WHERE restaurant_id = $1 AND status IN ('requested', 'quoted', 'confirmed', 'paid')
+ORDER BY event_at LIMIT 200
+`
+
+func (q *Queries) OpenRestaurantParties(ctx context.Context, restaurantID uuid.UUID) ([]OrdersParty, error) {
+	rows, err := q.db.Query(ctx, openRestaurantParties, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersParty{}
+	for rows.Next() {
+		var i OrdersParty
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.RestaurantName,
+			&i.RestaurantLat,
+			&i.RestaurantLng,
+			&i.Status,
+			&i.EventAt,
+			&i.Guests,
+			&i.Fulfilment,
+			&i.Address,
+			&i.Lat,
+			&i.Lng,
+			&i.Note,
+			&i.Lines,
+			&i.ReplyBy,
+			&i.QuoteLines,
+			&i.QuoteNote,
+			&i.Bill,
+			&i.TotalPaise,
+			&i.DepositPaise,
+			&i.QuotedAt,
+			&i.QuoteExpiresAt,
+			&i.BalanceDueAt,
+			&i.FreeCancelUntil,
+			&i.DepositMethod,
+			&i.DepositPaidPaise,
+			&i.BalanceMethod,
+			&i.BalancePaidPaise,
+			&i.ConfirmedAt,
+			&i.RemindedAt,
+			&i.ClosedBy,
+			&i.CloseReason,
+			&i.RefundPaise,
+			&i.ClosedAt,
+			&i.OrderID,
+			&i.IdempotencyKey,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -3723,6 +4327,325 @@ func (q *Queries) OpenTickets(ctx context.Context, arg OpenTicketsParams) ([]Ord
 			&i.CreatedAt,
 			&i.ResolvedAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const partiesBooked = `-- name: PartiesBooked :one
+SELECT count(*)::int FROM orders.parties
+WHERE restaurant_id = $1 AND event_at >= $2 AND event_at < $3 AND status IN ('confirmed', 'paid', 'started')
+`
+
+type PartiesBookedParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	Day          time.Time `json:"day"`
+	NextDay      time.Time `json:"next_day"`
+}
+
+// Parties holding a place between two times (one day) at a restaurant.
+func (q *Queries) PartiesBooked(ctx context.Context, arg PartiesBookedParams) (int32, error) {
+	row := q.db.QueryRow(ctx, partiesBooked, arg.RestaurantID, arg.Day, arg.NextDay)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const partyBalancePaid = `-- name: PartyBalancePaid :one
+UPDATE orders.parties SET status = 'paid', balance_method = $1, balance_paid_paise = $2 WHERE id = $3 RETURNING id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, event_at, guests, fulfilment, address, lat, lng, note, lines, reply_by, quote_lines, quote_note, bill, total_paise, deposit_paise, quoted_at, quote_expires_at, balance_due_at, free_cancel_until, deposit_method, deposit_paid_paise, balance_method, balance_paid_paise, confirmed_at, reminded_at, closed_by, close_reason, refund_paise, closed_at, order_id, idempotency_key, created_at
+`
+
+type PartyBalancePaidParams struct {
+	Method string    `json:"method"`
+	Paise  int64     `json:"paise"`
+	ID     uuid.UUID `json:"id"`
+}
+
+func (q *Queries) PartyBalancePaid(ctx context.Context, arg PartyBalancePaidParams) (OrdersParty, error) {
+	row := q.db.QueryRow(ctx, partyBalancePaid, arg.Method, arg.Paise, arg.ID)
+	var i OrdersParty
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RestaurantName,
+		&i.RestaurantLat,
+		&i.RestaurantLng,
+		&i.Status,
+		&i.EventAt,
+		&i.Guests,
+		&i.Fulfilment,
+		&i.Address,
+		&i.Lat,
+		&i.Lng,
+		&i.Note,
+		&i.Lines,
+		&i.ReplyBy,
+		&i.QuoteLines,
+		&i.QuoteNote,
+		&i.Bill,
+		&i.TotalPaise,
+		&i.DepositPaise,
+		&i.QuotedAt,
+		&i.QuoteExpiresAt,
+		&i.BalanceDueAt,
+		&i.FreeCancelUntil,
+		&i.DepositMethod,
+		&i.DepositPaidPaise,
+		&i.BalanceMethod,
+		&i.BalancePaidPaise,
+		&i.ConfirmedAt,
+		&i.RemindedAt,
+		&i.ClosedBy,
+		&i.CloseReason,
+		&i.RefundPaise,
+		&i.ClosedAt,
+		&i.OrderID,
+		&i.IdempotencyKey,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const partyByKey = `-- name: PartyByKey :one
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, event_at, guests, fulfilment, address, lat, lng, note, lines, reply_by, quote_lines, quote_note, bill, total_paise, deposit_paise, quoted_at, quote_expires_at, balance_due_at, free_cancel_until, deposit_method, deposit_paid_paise, balance_method, balance_paid_paise, confirmed_at, reminded_at, closed_by, close_reason, refund_paise, closed_at, order_id, idempotency_key, created_at FROM orders.parties WHERE customer_id = $1 AND idempotency_key = $2
+`
+
+type PartyByKeyParams struct {
+	CustomerID     uuid.UUID `json:"customer_id"`
+	IdempotencyKey string    `json:"idempotency_key"`
+}
+
+func (q *Queries) PartyByKey(ctx context.Context, arg PartyByKeyParams) (OrdersParty, error) {
+	row := q.db.QueryRow(ctx, partyByKey, arg.CustomerID, arg.IdempotencyKey)
+	var i OrdersParty
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RestaurantName,
+		&i.RestaurantLat,
+		&i.RestaurantLng,
+		&i.Status,
+		&i.EventAt,
+		&i.Guests,
+		&i.Fulfilment,
+		&i.Address,
+		&i.Lat,
+		&i.Lng,
+		&i.Note,
+		&i.Lines,
+		&i.ReplyBy,
+		&i.QuoteLines,
+		&i.QuoteNote,
+		&i.Bill,
+		&i.TotalPaise,
+		&i.DepositPaise,
+		&i.QuotedAt,
+		&i.QuoteExpiresAt,
+		&i.BalanceDueAt,
+		&i.FreeCancelUntil,
+		&i.DepositMethod,
+		&i.DepositPaidPaise,
+		&i.BalanceMethod,
+		&i.BalancePaidPaise,
+		&i.ConfirmedAt,
+		&i.RemindedAt,
+		&i.ClosedBy,
+		&i.CloseReason,
+		&i.RefundPaise,
+		&i.ClosedAt,
+		&i.OrderID,
+		&i.IdempotencyKey,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const partyChangeAsked = `-- name: PartyChangeAsked :one
+UPDATE orders.parties SET status = 'requested', note = $1, guests = $2, reply_by = $3 WHERE id = $4 RETURNING id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, event_at, guests, fulfilment, address, lat, lng, note, lines, reply_by, quote_lines, quote_note, bill, total_paise, deposit_paise, quoted_at, quote_expires_at, balance_due_at, free_cancel_until, deposit_method, deposit_paid_paise, balance_method, balance_paid_paise, confirmed_at, reminded_at, closed_by, close_reason, refund_paise, closed_at, order_id, idempotency_key, created_at
+`
+
+type PartyChangeAskedParams struct {
+	Note    string    `json:"note"`
+	Guests  int32     `json:"guests"`
+	ReplyBy time.Time `json:"reply_by"`
+	ID      uuid.UUID `json:"id"`
+}
+
+func (q *Queries) PartyChangeAsked(ctx context.Context, arg PartyChangeAskedParams) (OrdersParty, error) {
+	row := q.db.QueryRow(ctx, partyChangeAsked,
+		arg.Note,
+		arg.Guests,
+		arg.ReplyBy,
+		arg.ID,
+	)
+	var i OrdersParty
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RestaurantName,
+		&i.RestaurantLat,
+		&i.RestaurantLng,
+		&i.Status,
+		&i.EventAt,
+		&i.Guests,
+		&i.Fulfilment,
+		&i.Address,
+		&i.Lat,
+		&i.Lng,
+		&i.Note,
+		&i.Lines,
+		&i.ReplyBy,
+		&i.QuoteLines,
+		&i.QuoteNote,
+		&i.Bill,
+		&i.TotalPaise,
+		&i.DepositPaise,
+		&i.QuotedAt,
+		&i.QuoteExpiresAt,
+		&i.BalanceDueAt,
+		&i.FreeCancelUntil,
+		&i.DepositMethod,
+		&i.DepositPaidPaise,
+		&i.BalanceMethod,
+		&i.BalancePaidPaise,
+		&i.ConfirmedAt,
+		&i.RemindedAt,
+		&i.ClosedBy,
+		&i.CloseReason,
+		&i.RefundPaise,
+		&i.ClosedAt,
+		&i.OrderID,
+		&i.IdempotencyKey,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const partyDepositPaid = `-- name: PartyDepositPaid :one
+UPDATE orders.parties SET status = CASE WHEN $1::bigint = total_paise THEN 'paid' ELSE 'confirmed' END,
+    deposit_method = $2, deposit_paid_paise = $1, confirmed_at = now()
+WHERE id = $3 RETURNING id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, event_at, guests, fulfilment, address, lat, lng, note, lines, reply_by, quote_lines, quote_note, bill, total_paise, deposit_paise, quoted_at, quote_expires_at, balance_due_at, free_cancel_until, deposit_method, deposit_paid_paise, balance_method, balance_paid_paise, confirmed_at, reminded_at, closed_by, close_reason, refund_paise, closed_at, order_id, idempotency_key, created_at
+`
+
+type PartyDepositPaidParams struct {
+	Paise  int64     `json:"paise"`
+	Method string    `json:"method"`
+	ID     uuid.UUID `json:"id"`
+}
+
+func (q *Queries) PartyDepositPaid(ctx context.Context, arg PartyDepositPaidParams) (OrdersParty, error) {
+	row := q.db.QueryRow(ctx, partyDepositPaid, arg.Paise, arg.Method, arg.ID)
+	var i OrdersParty
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RestaurantName,
+		&i.RestaurantLat,
+		&i.RestaurantLng,
+		&i.Status,
+		&i.EventAt,
+		&i.Guests,
+		&i.Fulfilment,
+		&i.Address,
+		&i.Lat,
+		&i.Lng,
+		&i.Note,
+		&i.Lines,
+		&i.ReplyBy,
+		&i.QuoteLines,
+		&i.QuoteNote,
+		&i.Bill,
+		&i.TotalPaise,
+		&i.DepositPaise,
+		&i.QuotedAt,
+		&i.QuoteExpiresAt,
+		&i.BalanceDueAt,
+		&i.FreeCancelUntil,
+		&i.DepositMethod,
+		&i.DepositPaidPaise,
+		&i.BalanceMethod,
+		&i.BalancePaidPaise,
+		&i.ConfirmedAt,
+		&i.RemindedAt,
+		&i.ClosedBy,
+		&i.CloseReason,
+		&i.RefundPaise,
+		&i.ClosedAt,
+		&i.OrderID,
+		&i.IdempotencyKey,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const pastRestaurantParties = `-- name: PastRestaurantParties :many
+SELECT id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, event_at, guests, fulfilment, address, lat, lng, note, lines, reply_by, quote_lines, quote_note, bill, total_paise, deposit_paise, quoted_at, quote_expires_at, balance_due_at, free_cancel_until, deposit_method, deposit_paid_paise, balance_method, balance_paid_paise, confirmed_at, reminded_at, closed_by, close_reason, refund_paise, closed_at, order_id, idempotency_key, created_at FROM orders.parties WHERE restaurant_id = $1 AND status IN ('started', 'declined', 'cancelled', 'expired')
+ORDER BY event_at DESC LIMIT 50
+`
+
+func (q *Queries) PastRestaurantParties(ctx context.Context, restaurantID uuid.UUID) ([]OrdersParty, error) {
+	rows, err := q.db.Query(ctx, pastRestaurantParties, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersParty{}
+	for rows.Next() {
+		var i OrdersParty
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.RestaurantName,
+			&i.RestaurantLat,
+			&i.RestaurantLng,
+			&i.Status,
+			&i.EventAt,
+			&i.Guests,
+			&i.Fulfilment,
+			&i.Address,
+			&i.Lat,
+			&i.Lng,
+			&i.Note,
+			&i.Lines,
+			&i.ReplyBy,
+			&i.QuoteLines,
+			&i.QuoteNote,
+			&i.Bill,
+			&i.TotalPaise,
+			&i.DepositPaise,
+			&i.QuotedAt,
+			&i.QuoteExpiresAt,
+			&i.BalanceDueAt,
+			&i.FreeCancelUntil,
+			&i.DepositMethod,
+			&i.DepositPaidPaise,
+			&i.BalanceMethod,
+			&i.BalancePaidPaise,
+			&i.ConfirmedAt,
+			&i.RemindedAt,
+			&i.ClosedBy,
+			&i.CloseReason,
+			&i.RefundPaise,
+			&i.ClosedAt,
+			&i.OrderID,
+			&i.IdempotencyKey,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -3850,6 +4773,82 @@ func (q *Queries) PutSetting(ctx context.Context, arg PutSettingParams) error {
 	return err
 }
 
+const quoteParty = `-- name: QuoteParty :one
+UPDATE orders.parties SET status = 'quoted', quote_lines = $1, quote_note = $2, bill = $3, total_paise = $4,
+    deposit_paise = $5, quoted_at = now(), quote_expires_at = $6, balance_due_at = $7,
+    free_cancel_until = $8
+WHERE id = $9 RETURNING id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, event_at, guests, fulfilment, address, lat, lng, note, lines, reply_by, quote_lines, quote_note, bill, total_paise, deposit_paise, quoted_at, quote_expires_at, balance_due_at, free_cancel_until, deposit_method, deposit_paid_paise, balance_method, balance_paid_paise, confirmed_at, reminded_at, closed_by, close_reason, refund_paise, closed_at, order_id, idempotency_key, created_at
+`
+
+type QuotePartyParams struct {
+	QuoteLines      []byte     `json:"quote_lines"`
+	QuoteNote       string     `json:"quote_note"`
+	Bill            []byte     `json:"bill"`
+	TotalPaise      int64      `json:"total_paise"`
+	DepositPaise    int64      `json:"deposit_paise"`
+	QuoteExpiresAt  *time.Time `json:"quote_expires_at"`
+	BalanceDueAt    *time.Time `json:"balance_due_at"`
+	FreeCancelUntil *time.Time `json:"free_cancel_until"`
+	ID              uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) QuoteParty(ctx context.Context, arg QuotePartyParams) (OrdersParty, error) {
+	row := q.db.QueryRow(ctx, quoteParty,
+		arg.QuoteLines,
+		arg.QuoteNote,
+		arg.Bill,
+		arg.TotalPaise,
+		arg.DepositPaise,
+		arg.QuoteExpiresAt,
+		arg.BalanceDueAt,
+		arg.FreeCancelUntil,
+		arg.ID,
+	)
+	var i OrdersParty
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.RestaurantName,
+		&i.RestaurantLat,
+		&i.RestaurantLng,
+		&i.Status,
+		&i.EventAt,
+		&i.Guests,
+		&i.Fulfilment,
+		&i.Address,
+		&i.Lat,
+		&i.Lng,
+		&i.Note,
+		&i.Lines,
+		&i.ReplyBy,
+		&i.QuoteLines,
+		&i.QuoteNote,
+		&i.Bill,
+		&i.TotalPaise,
+		&i.DepositPaise,
+		&i.QuotedAt,
+		&i.QuoteExpiresAt,
+		&i.BalanceDueAt,
+		&i.FreeCancelUntil,
+		&i.DepositMethod,
+		&i.DepositPaidPaise,
+		&i.BalanceMethod,
+		&i.BalancePaidPaise,
+		&i.ConfirmedAt,
+		&i.RemindedAt,
+		&i.ClosedBy,
+		&i.CloseReason,
+		&i.RefundPaise,
+		&i.ClosedAt,
+		&i.OrderID,
+		&i.IdempotencyKey,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const recentTickets = `-- name: RecentTickets :many
 SELECT id, order_id, order_code, customer_id, restaurant_id, rider_id, issue, items, claimed_paise, note, photos, status, auto, escalated_reason, refund_paise, refund_to, fault, restaurant_charge_paise, restaurant_status, restaurant_note, resolution_note, agent_id, created_at, resolved_at, updated_at FROM orders.tickets ORDER BY created_at DESC LIMIT $2 OFFSET $1
 `
@@ -3968,6 +4967,74 @@ func (q *Queries) ReferralTotals(ctx context.Context, arg ReferralTotalsParams) 
 	var i ReferralTotalsRow
 	err := row.Scan(&i.SinceCount, &i.EarnedPaise)
 	return i, err
+}
+
+const remindPartyBalances = `-- name: RemindPartyBalances :many
+UPDATE orders.parties SET reminded_at = now()
+WHERE id IN (SELECT p.id FROM orders.parties p
+    WHERE p.status = 'confirmed' AND p.reminded_at IS NULL AND p.balance_due_at <= now() + interval '24 hours'
+    ORDER BY p.event_at LIMIT 200 FOR UPDATE SKIP LOCKED)
+RETURNING id, code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, status, event_at, guests, fulfilment, address, lat, lng, note, lines, reply_by, quote_lines, quote_note, bill, total_paise, deposit_paise, quoted_at, quote_expires_at, balance_due_at, free_cancel_until, deposit_method, deposit_paid_paise, balance_method, balance_paid_paise, confirmed_at, reminded_at, closed_by, close_reason, refund_paise, closed_at, order_id, idempotency_key, created_at
+`
+
+func (q *Queries) RemindPartyBalances(ctx context.Context) ([]OrdersParty, error) {
+	rows, err := q.db.Query(ctx, remindPartyBalances)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersParty{}
+	for rows.Next() {
+		var i OrdersParty
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.RestaurantName,
+			&i.RestaurantLat,
+			&i.RestaurantLng,
+			&i.Status,
+			&i.EventAt,
+			&i.Guests,
+			&i.Fulfilment,
+			&i.Address,
+			&i.Lat,
+			&i.Lng,
+			&i.Note,
+			&i.Lines,
+			&i.ReplyBy,
+			&i.QuoteLines,
+			&i.QuoteNote,
+			&i.Bill,
+			&i.TotalPaise,
+			&i.DepositPaise,
+			&i.QuotedAt,
+			&i.QuoteExpiresAt,
+			&i.BalanceDueAt,
+			&i.FreeCancelUntil,
+			&i.DepositMethod,
+			&i.DepositPaidPaise,
+			&i.BalanceMethod,
+			&i.BalancePaidPaise,
+			&i.ConfirmedAt,
+			&i.RemindedAt,
+			&i.ClosedBy,
+			&i.CloseReason,
+			&i.RefundPaise,
+			&i.ClosedAt,
+			&i.OrderID,
+			&i.IdempotencyKey,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const reschedule = `-- name: Reschedule :exec
@@ -4452,6 +5519,45 @@ func (q *Queries) SameHome(ctx context.Context, arg SameHomeParams) (bool, error
 	return column_1, err
 }
 
+const savePartySettings = `-- name: SavePartySettings :one
+INSERT INTO orders.party_settings (restaurant_id, enabled, min_notice_hours, max_per_day, min_order_paise, delivers)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (restaurant_id) DO UPDATE SET enabled = excluded.enabled, min_notice_hours = excluded.min_notice_hours,
+    max_per_day = excluded.max_per_day, min_order_paise = excluded.min_order_paise, delivers = excluded.delivers, updated_at = now()
+RETURNING restaurant_id, enabled, min_notice_hours, max_per_day, min_order_paise, delivers, updated_at
+`
+
+type SavePartySettingsParams struct {
+	RestaurantID   uuid.UUID `json:"restaurant_id"`
+	Enabled        bool      `json:"enabled"`
+	MinNoticeHours int32     `json:"min_notice_hours"`
+	MaxPerDay      int32     `json:"max_per_day"`
+	MinOrderPaise  int64     `json:"min_order_paise"`
+	Delivers       bool      `json:"delivers"`
+}
+
+func (q *Queries) SavePartySettings(ctx context.Context, arg SavePartySettingsParams) (OrdersPartySetting, error) {
+	row := q.db.QueryRow(ctx, savePartySettings,
+		arg.RestaurantID,
+		arg.Enabled,
+		arg.MinNoticeHours,
+		arg.MaxPerDay,
+		arg.MinOrderPaise,
+		arg.Delivers,
+	)
+	var i OrdersPartySetting
+	err := row.Scan(
+		&i.RestaurantID,
+		&i.Enabled,
+		&i.MinNoticeHours,
+		&i.MaxPerDay,
+		&i.MinOrderPaise,
+		&i.Delivers,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const setGroupDone = `-- name: SetGroupDone :exec
 UPDATE orders.group_members SET done = $1 WHERE group_id = $2 AND user_id = $3
 `
@@ -4587,6 +5693,20 @@ func (q *Queries) SetTicketRestaurantStatus(ctx context.Context, arg SetTicketRe
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const startParty = `-- name: StartParty :exec
+UPDATE orders.parties SET status = 'started', order_id = $1 WHERE id = $2
+`
+
+type StartPartyParams struct {
+	OrderID uuid.NullUUID `json:"order_id"`
+	ID      uuid.UUID     `json:"id"`
+}
+
+func (q *Queries) StartParty(ctx context.Context, arg StartPartyParams) error {
+	_, err := q.db.Exec(ctx, startParty, arg.OrderID, arg.ID)
+	return err
 }
 
 const switchToCash = `-- name: SwitchToCash :exec

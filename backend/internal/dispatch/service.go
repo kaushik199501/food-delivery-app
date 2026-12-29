@@ -148,7 +148,7 @@ type OrderEvent struct {
 func (s *Service) HandleOrderEvent(ctx context.Context, e OrderEvent) error {
 	switch e.Status {
 	case "accepted", "ready":
-		if e.RiderID != nil || e.Fulfilment == "pickup" {
+		if e.RiderID != nil || e.Fulfilment == "pickup" || e.Fulfilment == "restaurant" {
 			return nil
 		}
 		return s.open(ctx, e)

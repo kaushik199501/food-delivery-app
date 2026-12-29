@@ -9,6 +9,7 @@ import { useSession } from "@/lib/session";
 
 const NAV = [
   { href: "/orders", label: "Orders" },
+  { href: "/parties", label: "Party orders" },
   { href: "/live", label: "Live map" },
   { href: "/restaurants", label: "Restaurants" },
   { href: "/alerts", label: "Restaurant alerts" },

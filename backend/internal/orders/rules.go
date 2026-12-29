@@ -84,6 +84,9 @@ func cancelDeadline(o ordersdb.OrdersOrder, g Safeguards) *time.Time {
 
 // customerCanCancel: before the restaurant accepts, or within the grace time.
 func customerCanCancel(o ordersdb.OrdersOrder, g Safeguards, now time.Time) bool {
+	if o.PartyID.Valid {
+		return false // called off through the party, before the kitchen starts (#43)
+	}
 	switch o.Status {
 	case StatusAwaitingPayment, StatusScheduled, StatusPlaced:
 		return true

@@ -47,7 +47,8 @@ type OrderEvent struct {
 	// Added in #25: GST on the food alone (paid by us under section 9(5)); the
 	// rest of TaxPaise is GST on our fees. Older events have 0.
 	FoodTaxPaise int64 `json:"food_tax_paise"`
-	// Added in #36: "pickup" orders are prepaid and have no rider.
+	// Added in #36: "pickup" orders are prepaid and have no rider; the same
+	// goes for "restaurant" (#43), a party the restaurant brings itself.
 	Fulfilment string `json:"fulfilment"`
 	// Added in #40: the part of the discount a membership gave.
 	MemberSavingPaise int64     `json:"member_saving_paise"`
@@ -163,7 +164,7 @@ func (s *Service) HandleOrderEvent(ctx context.Context, e OrderEvent) error {
 		_, err := s.Post(ctx, KindPaymentCaptured, e.OrderID, "Online payment for "+e.Code, s.capture(e))
 		return err
 	case e.Status == "delivered":
-		pickup := e.Fulfilment == "pickup"
+		pickup := e.Fulfilment == "pickup" || e.Fulfilment == "restaurant"
 		if e.RiderID == nil && !pickup {
 			return ErrNoRider
 		}

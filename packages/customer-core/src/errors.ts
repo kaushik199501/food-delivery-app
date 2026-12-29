@@ -86,6 +86,24 @@ export function errorKey(body: unknown): MessageKey {
       return "giftcard.err.limit";
     case "gift_not_refundable":
       return "giftcard.err.refund";
+    case "party_off":
+      return "party.off";
+    case "party_no_delivery":
+      return "party.collectOnly";
+    case "party_too_soon":
+      return "party.err.soon";
+    case "party_too_far":
+      return "party.err.far";
+    case "party_day_full":
+      return "party.err.full";
+    case "party_too_many":
+      return "party.err.many";
+    case "party_too_small":
+      return "party.err.small";
+    case "party_changed":
+      return "party.err.changed";
+    case "party_pay_all":
+      return "party.allRule";
     case "payment_expired":
       return "order.paymentExpired";
     case "not_awaiting_payment":

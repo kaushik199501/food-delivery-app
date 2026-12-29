@@ -236,7 +236,7 @@ func (s *Service) rewardReferral(ctx context.Context, tx pgx.Tx, o ordersdb.Orde
 		return nil
 	}
 	food := o.ItemsTotalPaise - (o.DiscountPaise - o.DeliveryDiscountPaise)
-	if err != nil || referralStatus(r) != "waiting" || o.Fulfilment == Pickup || food < r.MinOrderPaise {
+	if err != nil || referralStatus(r) != "waiting" || o.Fulfilment != Delivery || food < r.MinOrderPaise {
 		return err
 	}
 	same, err := q.SameHome(ctx, ordersdb.SameHomeParams{ReferrerID: r.ReferrerID, Lat: o.DeliveryLat, Lng: o.DeliveryLng, Address: o.DeliveryAddress})

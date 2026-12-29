@@ -39,6 +39,9 @@ const (
 	// ForMembership: the payment's order_id holds the membership's id.
 	ForMembership = "membership"
 	ForGiftCard   = "gift_card"
+	// Party orders are paid in up to two parts (#43).
+	ForPartyDeposit = "party_deposit"
+	ForPartyBalance = "party_balance"
 )
 
 // ErrNotWaiting: the order isn't waiting for a payment any more.

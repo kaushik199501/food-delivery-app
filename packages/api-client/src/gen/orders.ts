@@ -788,6 +788,252 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/parties/restaurants/{restaurantID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether and how a restaurant takes party orders, with the platform's rules (public) */
+        get: operations["partyTerms"];
+        /** A restaurant's own terms for party orders (its owner) */
+        put: operations["savePartySettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/restaurants/{restaurantID}/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A restaurant's party orders. Open ones by date, or the last 50 that are over. */
+        get: operations["restaurantParties"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The customer's party orders, newest first */
+        get: operations["listParties"];
+        put?: never;
+        /**
+         * Ask a restaurant for a price for a party. The same key never asks twice.
+         * @description 409 codes: party_off, party_no_delivery, party_too_soon, party_too_far, party_day_full, party_too_many, party_too_small, item_unavailable.
+         */
+        post: operations["askParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of the customer's party orders */
+        get: operations["getParty"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/{id}/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a price back to the restaurant with what should change */
+        post: operations["askPartyChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/{id}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pay the deposit, or everything still owed. The deposit holds the day.
+         * @description 409 codes: party_changed, party_pay_all (too close for a deposit), party_day_full, wallet_low.
+         */
+        post: operations["payParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the gateway about a payment, when the customer comes back before the webhook */
+        post: operations["checkParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Call a party off. cancel_refund_paise says beforehand what comes back. */
+        post: operations["cancelParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/{id}/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The restaurant's price, or a new one until the customer pays. GST and the platform fee are added. */
+        post: operations["quoteParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/{id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The restaurant says no, before anything is paid */
+        post: operations["declineParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/parties/{id}/call-off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The restaurant's owner calls off a booked party; the customer gets everything back */
+        post: operations["callOffParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/parties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Party orders, newest first, and the rules (support, ops; finance can look) */
+        get: operations["adminParties"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/parties/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Call off a party with everything back to the customer (support, ops) */
+        post: operations["adminCancelParty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/party": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** The platform's rules for party orders (admins). Prices already sent keep theirs. */
+        put: operations["adminSavePartyRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/gift-cards": {
         parameters: {
             query?: never;
@@ -1954,7 +2200,7 @@ export interface components {
             /** @description + in, - out */
             amount_paise: number;
             /** @enum {string} */
-            kind: "refund" | "support_refund" | "order_payment" | "tip" | "adjustment" | "forfeit" | "membership" | "membership_refund" | "referral" | "gift_card";
+            kind: "refund" | "support_refund" | "order_payment" | "tip" | "adjustment" | "forfeit" | "membership" | "membership_refund" | "referral" | "gift_card" | "party_deposit" | "party_balance" | "party_deposit_refund" | "party_balance_refund";
             /** Format: uuid */
             order_id?: string;
             note: string;
@@ -2168,6 +2414,131 @@ export interface components {
         };
         /** @enum {string} */
         GiftStatus: "pending" | "active" | "redeemed" | "cancelled" | "expired";
+        /**
+         * @description How an order reaches the customer. restaurant: a party order the restaurant brings itself, with no rider.
+         * @enum {string}
+         */
+        OrderFulfilment: "delivery" | "pickup" | "restaurant";
+        /**
+         * @description requested: waiting for the restaurant. quoted: it sent a price. confirmed: deposit paid. paid: all paid. started: order_id is with the kitchen.
+         * @enum {string}
+         */
+        PartyStatus: "requested" | "quoted" | "confirmed" | "paid" | "started" | "declined" | "cancelled" | "expired";
+        PartySettings: {
+            enabled: boolean;
+            min_notice_hours: number;
+            max_per_day: number;
+            min_order_paise: number;
+            /** @description The restaurant brings the food itself */
+            delivers: boolean;
+        };
+        PartyRules: {
+            enabled: boolean;
+            deposit_percent: number;
+            /** @description Until this long before the party the deposit comes back */
+            free_cancel_hours: number;
+            /** @description The rest is due this long before the party */
+            balance_due_hours: number;
+            reply_hours: number;
+            quote_hours: number;
+            max_ahead_days: number;
+        };
+        PartyTerms: {
+            enabled: boolean;
+            min_notice_hours: number;
+            max_per_day: number;
+            min_order_paise: number;
+            delivers: boolean;
+            rules: components["schemas"]["PartyRules"];
+            min_guests: number;
+        };
+        PartyLine: {
+            /**
+             * Format: uuid
+             * @description Absent for a line the restaurant added
+             */
+            item_id?: string;
+            name: string;
+            options: string;
+            quantity: number;
+            unit_price_paise: number;
+            is_veg: boolean;
+        };
+        PartyRequest: {
+            /** Format: uuid */
+            restaurant_id: string;
+            /**
+             * Format: date-time
+             * @description On the hour or half hour
+             */
+            event_at: string;
+            guests: number;
+            /** @enum {string} */
+            fulfilment: "pickup" | "restaurant";
+            address?: components["schemas"]["Address"];
+            lines: {
+                /** Format: uuid */
+                item_id: string;
+                /** Format: uuid */
+                variant_id?: string;
+                quantity: number;
+            }[];
+            note: string;
+            idempotency_key: string;
+        };
+        PartyQuote: {
+            lines: components["schemas"]["PartyLine"][];
+            note: string;
+            bill: components["schemas"]["Bill"];
+            deposit_paise: number;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            balance_due_at: string;
+            /** Format: date-time */
+            free_cancel_until: string;
+        };
+        Party: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            status: components["schemas"]["PartyStatus"];
+            /** Format: uuid */
+            restaurant_id: string;
+            restaurant_name: string;
+            /** Format: date-time */
+            event_at: string;
+            guests: number;
+            /** @enum {string} */
+            fulfilment: "pickup" | "restaurant";
+            address?: string;
+            distance_m?: number;
+            note: string;
+            /** @description What the customer asked for, at menu prices */
+            lines: components["schemas"]["PartyLine"][];
+            /** Format: date-time */
+            reply_by: string;
+            /** Format: date-time */
+            created_at: string;
+            quote?: components["schemas"]["PartyQuote"];
+            paid_paise: number;
+            /** @description What the customer can pay now. deposit_paise is 0 when only the whole amount is taken. */
+            pay?: {
+                deposit_paise: number;
+                rest_paise: number;
+            };
+            can_cancel: boolean;
+            /** @description What would come back if the customer cancelled now */
+            cancel_refund_paise: number;
+            /** @enum {string} */
+            closed_by?: "customer" | "restaurant" | "admin" | "unpaid";
+            close_reason?: string;
+            /** Format: date-time */
+            closed_at?: string;
+            refund_paise: number;
+            /** Format: uuid */
+            order_id?: string;
+        };
         GiftCard: {
             /** Format: uuid */
             id: string;
@@ -2376,7 +2747,12 @@ export interface components {
             payment_expires_at?: string;
             /** @enum {string} */
             refund_to?: "source" | "wallet";
-            fulfilment: components["schemas"]["Fulfilment"];
+            fulfilment: components["schemas"]["OrderFulfilment"];
+            /**
+             * Format: uuid
+             * @description The party order it came from
+             */
+            party_id?: string;
             /**
              * Format: date-time
              * @description Start of the half-hour slot the customer picked
@@ -3690,6 +4066,459 @@ export interface operations {
             };
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    partyTerms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Terms */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartyTerms"];
+                };
+            };
+        };
+    };
+    savePartySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartySettings"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartyTerms"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    restaurantParties: {
+        parameters: {
+            query?: {
+                past?: boolean;
+            };
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Party orders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        parties: components["schemas"]["Party"][];
+                    };
+                };
+            };
+        };
+    };
+    listParties: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Party orders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        parties: components["schemas"]["Party"][];
+                    };
+                };
+            };
+        };
+    };
+    askParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartyRequest"];
+            };
+        };
+        responses: {
+            /** @description Sent to the restaurant */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Party order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    askPartyChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    note: string;
+                    guests?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Sent back */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    payParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    part: "deposit" | "rest";
+                    /** @enum {string} */
+                    method: "online" | "wallet";
+                    /** @description Where the payment page sends them back; paid=1 is added to it */
+                    return_url?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description A page to pay on, or the party paid from the wallet */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        checkout_url?: string;
+                        party: components["schemas"]["Party"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    checkParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Party order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    cancelParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    refund_to?: "source" | "wallet";
+                };
+            };
+        };
+        responses: {
+            /** @description Cancelled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    quoteParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    lines: components["schemas"]["PartyLine"][];
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Sent to the customer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    declineParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Declined */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    callOffParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Cancelled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    adminParties: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["PartyStatus"];
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Party orders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        rules: components["schemas"]["PartyRules"];
+                        parties: components["schemas"]["Party"][];
+                        has_more: boolean;
+                    };
+                };
+            };
+        };
+    };
+    adminCancelParty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Cancelled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Party"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    adminSavePartyRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartyRules"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartyRules"];
+                };
+            };
+            400: components["responses"]["Error"];
         };
     };
     adminGiftCards: {

@@ -48,6 +48,7 @@ For a standalone APK: `npx eas-cli@latest build -p android --profile preview` (n
 - **Later, pickup, gift** (`src/components/SlotSheet.tsx`, `GiftFields.tsx`, #35 to #37): the cart offers a time slot, pickup at the counter, or sending the food to someone else with a tracking link to share.
 - **Membership** (`src/app/(app)/membership.tsx`, `@fd/customer-core/member`, #40): plans, savings, renewing and cancelling; the cart shows the member line, or what joining would save.
 - **Invite friends** (`src/app/(app)/invite.tsx`, #41) and **gift cards** (`src/app/(app)/gift-cards.tsx`, #42): both share messages and rules through `@fd/customer-core/rewards`.
+- **Party orders** (`src/app/(app)/party/`, `@fd/customer-core/party`, #43): ask a restaurant for a price for 10 or more people, pay a deposit, then the rest. Reached from a menu or the orders screen.
 - **Healthy and diet** (`src/components/DietChips.tsx`, `@fd/customer-core/diet`, #39): vegan, Jain, high protein, under 500 kcal and more, in search, on Home and in menus.
 - **Group orders** (`src/lib/group.tsx`, `src/components/Group.tsx`, `src/app/(app)/group/`, #38): start one from a menu or the
   cart, share the link, watch dishes arrive live, lock and pay. To join, paste the link under Your orders.

@@ -145,8 +145,11 @@ function OrderCard({
 }) {
   const { t, money, locale } = useI18n();
   const pickup = o.fulfilment === "pickup";
+  const party = !!o.party_id;
+  const bring = o.fulfilment === "restaurant"; // a party the restaurant takes there itself
   // A pickup order goes to the customer, so there is no rider to wait for.
-  const canHand = pickup || !!o.rider_id;
+  const byCode = pickup || bring;
+  const canHand = byCode || !!o.rider_id;
   const [prep, setPrep] = useState<number>(o.prep_time_minutes ?? 20);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState<RejectReason>("items_unavailable");
@@ -171,13 +174,15 @@ function OrderCard({
           {left > 0 ? t("rest.card.acceptLeft", { minutes: left }) : t("rest.card.acceptNow")}
         </p>
       )}
-      {(pickup || o.scheduled_for || o.hide_bill) && (
+      {(pickup || o.scheduled_for || o.hide_bill || party) && (
         <div className="meta">
+          {party && <strong className="pill pill-warn">{t("party.r.badge")}</strong>}
           {o.scheduled_for && <strong className="pill">{t("rest.card.for", { time: slotTimes(locale, o.scheduled_for).from })}</strong>}
           {pickup && <span className="pill">{t("rest.card.pickup")}</span>}
           {o.hide_bill && <span className="pill pill-cod">{t("rest.card.hideBill")}</span>}
         </div>
       )}
+      {bring && o.status !== "ready" && <p className="note">{t("party.r.bring", { address: o.delivery_address ?? "" })}</p>}
       <ul className="items">
         {o.items.map((l, n) => (
           <li key={`${l.item_id}-${n}`}>
@@ -254,7 +259,7 @@ function OrderCard({
       {o.status === "ready" && (
         <>
           <p className="muted" style={{ margin: "0 0 8px" }}>
-            {pickup ? t("rest.card.waitingCustomer") : o.rider_id ? t("rest.card.riderComing") : t("rest.card.findingRider")}
+            {bring ? t("party.r.bring", { address: o.delivery_address ?? "" }) : pickup ? t("rest.card.waitingCustomer") : o.rider_id ? t("rest.card.riderComing") : t("rest.card.findingRider")}
           </p>
           <form
             className="otp"
@@ -264,7 +269,7 @@ function OrderCard({
             }}
           >
             <label className="sr-only" htmlFor={`otp-${o.id}`}>
-              {t(pickup ? "rest.collect.label" : "rest.handover.label")}
+              {t(byCode ? "rest.collect.label" : "rest.handover.label")}
             </label>
             <input
               id={`otp-${o.id}`}
@@ -280,7 +285,7 @@ function OrderCard({
             </button>
           </form>
           <p className="muted" style={{ fontSize: 13, margin: "6px 0 0" }}>
-            {t(pickup ? "rest.collect.hint" : "rest.handover.hint")}
+            {t(byCode ? "rest.collect.hint" : "rest.handover.hint")}
           </p>
         </>
       )}

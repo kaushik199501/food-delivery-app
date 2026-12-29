@@ -67,6 +67,13 @@ const (
 	KindGiftCardRefund   = "gift_card_refund"
 	KindGiftCardRedeemed = "gift_card_redeemed"
 	KindGiftCardExpired  = "gift_card_expired"
+	// Party orders (#43).
+	KindPartyDeposit       = "party_deposit"
+	KindPartyBalance       = "party_balance"
+	KindPartyDepositRefund = "party_deposit_refund"
+	KindPartyBalanceRefund = "party_balance_refund"
+	KindPartyDepositKept   = "party_deposit_kept"
+	KindPartyStarted       = "party_started"
 )
 
 // Rules hold the commission terms. Launch defaults; a restaurant's own
@@ -184,6 +191,7 @@ var (
 	// #41 and #42.
 	accReferrals       = platform("referrals", "expense", "Invite rewards")
 	accGiftCards       = platform("gift_cards", "liability", "Gift cards not used yet")
+	accParties         = platform("party_deposits", "liability", "Paid for parties to come")
 	accGiftCardExpired = platform("gift_cards_expired", "revenue", "Gift cards that expired")
 	accTCSPayable      = platform("tcs_payable", "liability", "TCS withheld (GST)")
 )

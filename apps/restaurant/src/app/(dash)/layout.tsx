@@ -111,6 +111,9 @@ export default function DashLayout({ children }: { children: ReactNode }) {
           <Link href="/" aria-current={path === "/" ? "page" : undefined}>
             {t("rest.tab.orders")}
           </Link>
+          <Link href="/parties" aria-current={path === "/parties" ? "page" : undefined}>
+            {t("party.title")}
+          </Link>
           <Link href="/menu" aria-current={path === "/menu" ? "page" : undefined}>
             {t("rest.tab.menu")}
           </Link>

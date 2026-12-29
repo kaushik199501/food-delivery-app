@@ -78,6 +78,21 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   look at it and pay it at `/referrals` in the admin panel. Checks by device and phone come with #53.
 - Past the monthly limit the friend is still paid and the referrer isn't. Rules are the settings row `referral`, edited at `/referrals`.
 
+### Party orders (#43)
+
+- A customer asks one restaurant for a price for 10 or more people on a later day; the restaurant answers with its own lines and
+  prices; a deposit books it; the rest is due before the day. Tables `orders.parties` and `orders.party_settings` (each restaurant switches
+  it on and sets notice, parties a day, smallest order and whether it brings the food). Code: `orders/party.go`.
+- Status: `requested` → `quoted` → `confirmed` (deposit paid) → `paid` → `started`. It ends early as `declined`, `cancelled` or `expired`.
+  Every change locks the row and checks the status, so a price can't change under a payment.
+- Our riders never carry one: the customer collects (`pickup`), or the restaurant brings it (fulfilment `restaurant`, only used here).
+- Three hours before the event a worker (`RunParties`) turns it into an ordinary order, already accepted and paid, so the kitchen board,
+  handover code, ratings, complaints and payouts work as for any order. The customer can't cancel that order.
+- Cancelling: free until 48 hours before; later, or when the rest isn't paid 24 hours before, the deposit goes to the restaurant. If the
+  restaurant or support calls it off, everything comes back. The rules are the settings row `party`, edited at `/parties` in the admin panel;
+  a price keeps the times it was sent with.
+- Until the order starts, the money is a liability in the ledger account `party_deposits`.
+
 ### Gift cards (#42)
 
 - `orders.gift_cards`: ₹100 to ₹10,000, bought online only (so wallet credit can't be turned into cards), at most ₹20,000 a buyer
@@ -762,6 +777,10 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   | `customer.purchase` `joined` / `invited`, referral (#41) | `referral_credit` (order_id = credit id) | Dr invite rewards, Cr customer wallet |
   | `customer.purchase` `paid`, gift card (#42) | `gift_card_sold` (order_id = card id) | Dr gateway, Cr gift cards not used yet (a liability); no GST, which is charged on the food later |
   | `customer.purchase` `refunded` / `redeemed` / `expired`, gift card | `gift_card_refund` / `gift_card_redeemed` / `gift_card_expired` | Dr gift cards not used yet, Cr gateway / the redeemer's wallet / expired gift cards (income) |
+  | `customer.purchase` `paid`, party order (#43) | `party_deposit` / `party_balance` (order_id = party id) | Dr gateway or customer wallet, Cr party deposits (a liability) |
+  | `customer.purchase` `started` | `party_started` | Dr party deposits, Cr customer prepaid; from there it is booked like any prepaid order |
+  | `customer.purchase` `refunded`, party order | `party_deposit_refund` / `party_balance_refund` | Dr party deposits, Cr gateway or wallet |
+  | `customer.purchase` `kept` | `party_deposit_kept` | Dr party deposits, Cr restaurant payable (no commission) |
   | weekly payout paid | `restaurant_payout` (order_id = payout id) | Dr restaurant payable (net), Cr bank (pay), Cr TDS payable, Cr TCS payable |
 
 - Commission: 20% of items plus 18% GST on it (`ledger.Rules`), or the restaurant's contract rate from sign-up (#25).

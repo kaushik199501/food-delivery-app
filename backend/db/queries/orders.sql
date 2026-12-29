@@ -6,7 +6,7 @@ INSERT INTO orders.orders (
     payment_method, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m,
     delivery_otp, pickup_otp, idempotency_key, eta_minutes, travel_minutes,
     fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token,
-    membership_id, member_saving_paise, delivery_discount_paise
+    membership_id, member_saving_paise, delivery_discount_paise, party_id
 ) VALUES (
     @code, @customer_id, @restaurant_id, @restaurant_name, @restaurant_lat, @restaurant_lng, @status, @payment_expires_at,
     @items_total_paise, @delivery_fee_paise, @platform_fee_paise, @tax_paise, @tip_paise, @discount_paise, @total_paise,
@@ -14,7 +14,7 @@ INSERT INTO orders.orders (
     @payment_method, @delivery_address, @delivery_lat, @delivery_lng, @delivery_note, @distance_m,
     @delivery_otp, @pickup_otp, @idempotency_key, @eta_minutes, @travel_minutes,
     @fulfilment, @scheduled_for, @release_at, @receiver_name, @receiver_phone, @gift_message, @hide_bill, @track_token,
-    @membership_id, @member_saving_paise, @delivery_discount_paise
+    @membership_id, @member_saving_paise, @delivery_discount_paise, sqlc.narg('party_id')
 )
 ON CONFLICT (customer_id, idempotency_key) DO NOTHING
 RETURNING id;
@@ -706,3 +706,101 @@ ORDER BY created_at DESC LIMIT @lim OFFSET @off;
 -- name: GiftCardTotals :one
 -- What unused cards still owe, and how many there are.
 SELECT count(*)::int AS cards, coalesce(sum(amount_paise), 0)::bigint AS paise FROM orders.gift_cards WHERE status = 'active';
+
+-- ---------- party orders (#43) ----------
+
+-- name: GetPartySettings :one
+SELECT * FROM orders.party_settings WHERE restaurant_id = @restaurant_id;
+
+-- name: SavePartySettings :one
+INSERT INTO orders.party_settings (restaurant_id, enabled, min_notice_hours, max_per_day, min_order_paise, delivers)
+VALUES (@restaurant_id, @enabled, @min_notice_hours, @max_per_day, @min_order_paise, @delivers)
+ON CONFLICT (restaurant_id) DO UPDATE SET enabled = excluded.enabled, min_notice_hours = excluded.min_notice_hours,
+    max_per_day = excluded.max_per_day, min_order_paise = excluded.min_order_paise, delivers = excluded.delivers, updated_at = now()
+RETURNING *;
+
+-- name: CreateParty :one
+INSERT INTO orders.parties (code, customer_id, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, event_at, guests,
+    fulfilment, address, lat, lng, note, lines, reply_by, idempotency_key)
+VALUES (@code, @customer_id, @restaurant_id, @restaurant_name, @restaurant_lat, @restaurant_lng, @event_at, @guests,
+    @fulfilment, @address, @lat, @lng, @note, @lines, @reply_by, @idempotency_key)
+ON CONFLICT (customer_id, idempotency_key) DO NOTHING
+RETURNING *;
+
+-- name: PartyByKey :one
+SELECT * FROM orders.parties WHERE customer_id = @customer_id AND idempotency_key = @idempotency_key;
+
+-- name: GetParty :one
+SELECT * FROM orders.parties WHERE id = @id;
+
+-- name: LockParty :one
+SELECT * FROM orders.parties WHERE id = @id FOR UPDATE;
+
+-- name: OpenPartyRequests :one
+-- Requests a customer has waiting for an answer.
+SELECT count(*)::int FROM orders.parties WHERE customer_id = @customer_id AND status IN ('requested', 'quoted');
+
+-- name: CustomerParties :many
+SELECT * FROM orders.parties WHERE customer_id = @customer_id ORDER BY created_at DESC LIMIT 50;
+
+-- name: OpenRestaurantParties :many
+SELECT * FROM orders.parties WHERE restaurant_id = @restaurant_id AND status IN ('requested', 'quoted', 'confirmed', 'paid')
+ORDER BY event_at LIMIT 200;
+
+-- name: PastRestaurantParties :many
+SELECT * FROM orders.parties WHERE restaurant_id = @restaurant_id AND status IN ('started', 'declined', 'cancelled', 'expired')
+ORDER BY event_at DESC LIMIT 50;
+
+-- name: AdminParties :many
+SELECT * FROM orders.parties WHERE sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')
+ORDER BY created_at DESC LIMIT @lim OFFSET @off;
+
+-- name: PartiesBooked :one
+-- Parties holding a place between two times (one day) at a restaurant.
+SELECT count(*)::int FROM orders.parties
+WHERE restaurant_id = @restaurant_id AND event_at >= @day AND event_at < @next_day AND status IN ('confirmed', 'paid', 'started');
+
+-- name: QuoteParty :one
+UPDATE orders.parties SET status = 'quoted', quote_lines = @quote_lines, quote_note = @quote_note, bill = @bill, total_paise = @total_paise,
+    deposit_paise = @deposit_paise, quoted_at = now(), quote_expires_at = @quote_expires_at, balance_due_at = @balance_due_at,
+    free_cancel_until = @free_cancel_until
+WHERE id = @id RETURNING *;
+
+-- name: PartyChangeAsked :one
+UPDATE orders.parties SET status = 'requested', note = @note, guests = @guests, reply_by = @reply_by WHERE id = @id RETURNING *;
+
+-- name: PartyDepositPaid :one
+UPDATE orders.parties SET status = CASE WHEN @paise::bigint = total_paise THEN 'paid' ELSE 'confirmed' END,
+    deposit_method = @method, deposit_paid_paise = @paise, confirmed_at = now()
+WHERE id = @id RETURNING *;
+
+-- name: PartyBalancePaid :one
+UPDATE orders.parties SET status = 'paid', balance_method = @method, balance_paid_paise = @paise WHERE id = @id RETURNING *;
+
+-- name: CloseParty :one
+UPDATE orders.parties SET status = @status, closed_by = @closed_by, close_reason = @close_reason, refund_paise = @refund_paise, closed_at = now()
+WHERE id = @id RETURNING *;
+
+-- name: StartParty :exec
+UPDATE orders.parties SET status = 'started', order_id = @order_id WHERE id = @id;
+
+-- name: ExpireParties :many
+-- Requests nobody answered and quotes nobody took.
+UPDATE orders.parties SET status = 'expired', closed_at = now()
+WHERE id IN (SELECT p.id FROM orders.parties p
+    WHERE (p.status = 'requested' AND p.reply_by <= now()) OR (p.status = 'quoted' AND p.quote_expires_at <= now())
+    ORDER BY p.event_at LIMIT 200 FOR UPDATE SKIP LOCKED)
+RETURNING *;
+
+-- name: RemindPartyBalances :many
+UPDATE orders.parties SET reminded_at = now()
+WHERE id IN (SELECT p.id FROM orders.parties p
+    WHERE p.status = 'confirmed' AND p.reminded_at IS NULL AND p.balance_due_at <= now() + interval '24 hours'
+    ORDER BY p.event_at LIMIT 200 FOR UPDATE SKIP LOCKED)
+RETURNING *;
+
+-- name: DueParties :many
+-- Confirmed parties whose balance is late, and paid ones the kitchen should start on.
+SELECT id, status FROM orders.parties
+WHERE (status = 'confirmed' AND balance_due_at <= now()) OR (status = 'paid' AND event_at <= @start_before)
+ORDER BY event_at LIMIT 200;

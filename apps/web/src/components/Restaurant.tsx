@@ -21,6 +21,7 @@ import { CartLines } from "./CartLines";
 import { DietChips } from "./DietChips";
 import { GroupNotice } from "./GroupView";
 import { Heart } from "./Heart";
+import { PartyLink } from "./PartyAsk";
 import { Plate } from "./Plate";
 import { Rating } from "./RestaurantCard";
 import { StartGroup } from "./StartGroup";
@@ -138,6 +139,7 @@ export function Restaurant({ initial, offers, dish }: { initial: RestaurantPage;
           </p>
         ) : null}
         <GroupNotice restaurantId={id} />
+        <PartyLink restaurantId={id} />
         <div className="menu-layout">
           <nav className="menu-nav" aria-label={t("web.menu")}>
             {menu.map((c) => (

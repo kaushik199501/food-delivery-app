@@ -16,8 +16,9 @@ import (
 // Standing answers identity before it deletes an account: open orders stop
 // a deletion; a wallet balance needs the customer's say-so.
 func (s *Service) Standing(ctx context.Context, customerID uuid.UUID) (open int, walletPaise int64, err error) {
-	if err = s.pool.QueryRow(ctx, `SELECT count(*) FROM orders.orders
-		WHERE customer_id = $1 AND status IN ('awaiting_payment', 'scheduled', 'placed', 'accepted', 'ready', 'picked_up')`, customerID).Scan(&open); err != nil {
+	if err = s.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM orders.orders
+		WHERE customer_id = $1 AND status IN ('awaiting_payment', 'scheduled', 'placed', 'accepted', 'ready', 'picked_up'))
+		+ (SELECT count(*) FROM orders.parties WHERE customer_id = $1 AND status IN ('requested', 'quoted', 'confirmed', 'paid'))`, customerID).Scan(&open); err != nil {
 		return 0, 0, err
 	}
 	walletPaise, err = s.pay.Balance(ctx, customerID)
@@ -62,6 +63,10 @@ const myDataSQL = `SELECT json_build_object(
   'gift_cards', coalesce((SELECT json_agg(json_build_object('amount_paise', c.amount_paise, 'bought', c.buyer_id = $1,
       'to', CASE WHEN c.buyer_id = $1 THEN c.to_name END, 'message', c.message, 'status', c.status, 'at', c.created_at) ORDER BY c.created_at DESC)
       FROM orders.gift_cards c WHERE c.buyer_id = $1 OR c.redeemed_by = $1), '[]'),
+  'party_orders', coalesce((SELECT json_agg(json_build_object('code', y.code, 'restaurant', y.restaurant_name, 'status', y.status,
+      'event_at', y.event_at, 'guests', y.guests, 'address', y.address, 'note', y.note, 'asked', y.lines, 'offered', y.quote_lines,
+      'total_paise', y.total_paise, 'refund_paise', y.refund_paise, 'at', y.created_at) ORDER BY y.created_at DESC)
+      FROM orders.parties y WHERE y.customer_id = $1), '[]'),
   'wallet', json_build_object(
       'balance_paise', coalesce((SELECT balance_paise FROM payments.wallets WHERE customer_id = $1), 0),
       'history', coalesce((SELECT json_agg(json_build_object('amount_paise', w.amount_paise, 'kind', w.kind, 'note', w.note,
@@ -91,6 +96,7 @@ func (s *Service) Erase(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 			receiver_name = '', receiver_phone = '', gift_message = '', track_token = NULL,
 			delivery_lat = round(delivery_lat::numeric, 2), delivery_lng = round(delivery_lng::numeric, 2) WHERE customer_id = $1`,
 		`UPDATE orders.memberships SET status = 'cancelled', cancelled_at = now() WHERE customer_id = $1 AND status <> 'cancelled'`,
+		`UPDATE orders.parties SET address = '', note = '', lat = round(lat::numeric, 2), lng = round(lng::numeric, 2) WHERE customer_id = $1`,
 		`DELETE FROM orders.referral_codes WHERE customer_id = $1`,
 		// Cards already sent stay good; the names and words go.
 		`UPDATE orders.gift_cards SET to_name = '', from_name = '', message = '' WHERE buyer_id = $1`,

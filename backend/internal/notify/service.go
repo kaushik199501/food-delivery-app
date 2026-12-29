@@ -102,6 +102,7 @@ type orderEvent struct {
 	TotalPaise    int64      `json:"total_paise"`
 	PaymentStatus string     `json:"payment_status"`
 	Fulfilment    string     `json:"fulfilment"`
+	PartyID       *uuid.UUID `json:"party_id"`
 	At            time.Time  `json:"at"`
 }
 
@@ -150,6 +151,7 @@ type purchaseEvent struct {
 	AmountPaise int64      `json:"amount_paise"`
 	RefundTo    string     `json:"refund_to"`
 	Name        string     `json:"name"`
+	Code        string     `json:"code"`
 	EndsAt      *time.Time `json:"ends_at"`
 	At          time.Time  `json:"at"`
 }
@@ -162,11 +164,16 @@ func (s *Service) onPurchase(ctx context.Context, e purchaseEvent) error {
 		return nil
 	}
 	vars := func(locale string) map[string]string {
-		v := map[string]string{"name": e.Name, "amount": rupees(e.AmountPaise)}
+		v := map[string]string{"name": e.Name, "code": e.Code, "amount": rupees(e.AmountPaise)}
 		if e.EndsAt != nil {
 			v["date"] = e.EndsAt.In(kolkata).Format("02/01/2006")
+			v["time"] = e.EndsAt.In(kolkata).Format("02/01/2006, 3:04 PM")
 		}
-		if e.Event == "refunded" {
+		if e.Kind == "party" && e.Event == "cancelled" && e.AmountPaise == 0 {
+			v["text"] = ""
+		} else if e.Kind == "party" && e.Event == "cancelled" {
+			v["text"] = render("refund", locale, map[string]string{"amount": rupees(e.AmountPaise)}).Body
+		} else if e.Event == "refunded" {
 			key := "refund.source"
 			if e.RefundTo == "wallet" {
 				key = "refund.wallet"
@@ -175,8 +182,12 @@ func (s *Service) onPurchase(ctx context.Context, e purchaseEvent) error {
 		}
 		return v
 	}
+	dedupe := tmpl + ":" + e.ID.String()
+	if tmpl == "party.quoted" { // a restaurant can send a second price
+		dedupe += ":" + e.At.UTC().Format(time.RFC3339)
+	}
 	_, err := s.send(ctx, outgoing{user: e.CustomerID, app: "customer", channel: "push", kind: "order", template: tmpl, vars: vars,
-		data: map[string]string{"type": e.Kind, "id": e.ID.String()}, dedupe: tmpl + ":" + e.ID.String()})
+		data: map[string]string{"type": e.Kind, "id": e.ID.String()}, dedupe: dedupe})
 	return err
 }
 
@@ -303,6 +314,9 @@ func (s *Service) onOrder(ctx context.Context, e orderEvent) error {
 		tmpl = "order.cancelled"
 	default:
 		return nil
+	}
+	if tmpl == "order.accepted" && e.PartyID != nil {
+		tmpl = "party.cooking"
 	}
 	vars := func(locale string) map[string]string {
 		v := map[string]string{"code": e.Code}

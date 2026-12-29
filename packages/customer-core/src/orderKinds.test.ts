@@ -20,6 +20,7 @@ describe("order kinds", () => {
   it("shows the steps an order really goes through", () => {
     expect(stepsOf({ fulfilment: "pickup" })).toEqual(["placed", "accepted", "ready", "delivered"]);
     expect(stepsOf({ fulfilment: "delivery", scheduled_for: "x" })[0]).toBe("scheduled");
+    expect(stepsOf({ fulfilment: "restaurant", scheduled_for: "x", party_id: "p" })).toEqual(["accepted", "ready", "delivered"]);
     expect(statusKey("delivered", "pickup")).toBe("order.collected");
     expect(statusKey("delivered", "delivery")).toBe("order.delivered");
     expect(hasRider({ status: "accepted", fulfilment: "pickup" })).toBe(false);

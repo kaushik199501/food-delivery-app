@@ -243,6 +243,7 @@ export default function OrderScreen() {
 
   const o = order.data;
   const pickup = o.fulfilment === "pickup";
+  const brought = o.fulfilment === "restaurant"; // a party the restaurant brings itself
   const steps = stepsOf(o);
   const reached = steps.indexOf(o.status);
   const semibold = { fontFamily: fontFamily(locale, "semibold") };
@@ -256,7 +257,7 @@ export default function OrderScreen() {
           {t(statusKey(o.status, o.fulfilment))}
         </T>
         <T variant="muted">{o.restaurant_name}</T>
-        {!isOpen(o.status) ? null : o.scheduled_for ? (
+        {!isOpen(o.status) ? null : o.scheduled_for && !o.party_id ? (
           <T style={semibold}>{slotText(t, locale, o.scheduled_for)}</T>
         ) : o.arrive_by && o.status !== "awaiting_payment" ? (
           <T style={semibold}>{t(pickup ? "how.readyBy" : "order.arriveBy", { time: clockTime(locale, o.arrive_by) })}</T>
@@ -304,8 +305,8 @@ export default function OrderScreen() {
         ) : null}
 
         {o.delivery_otp && isOpen(o.status) && o.status !== "awaiting_payment" ? (
-          <View style={styles.otp} accessible accessibilityLabel={pickup ? `${t("how.code")}: ${o.delivery_otp.split("").join(" ")}` : t("order.deliveryOtp", { otp: o.delivery_otp.split("").join(" ") })}>
-            <T>{pickup ? t("how.code") : t("order.deliveryOtp", { otp: "" }).replace(/[:：]\s*$/, "")}</T>
+          <View style={styles.otp} accessible accessibilityLabel={pickup || brought ? `${t(brought ? "party.doorCode" : "how.code")}: ${o.delivery_otp.split("").join(" ")}` : t("order.deliveryOtp", { otp: o.delivery_otp.split("").join(" ") })}>
+            <T>{pickup ? t("how.code") : brought ? t("party.doorCode") : t("order.deliveryOtp", { otp: "" }).replace(/[:：]\s*$/, "")}</T>
             <T style={[styles.otpDigits, semibold]}>{o.delivery_otp}</T>
           </View>
         ) : null}
@@ -380,13 +381,13 @@ export default function OrderScreen() {
             </View>
           ))}
           <View style={styles.divider} />
-          <BillDetails bill={o.bill} pickup={pickup} />
+          <BillDetails bill={o.bill} pickup={pickup || brought} />
           {o.split ? <Split shares={o.split} /> : null}
           <T variant="muted">
             {o.payment_method === "cod" && o.payment_status === "pending"
               ? t("order.paidCash", { amount: formatMoney(locale, o.bill.total_paise) })
               : o.payment_status === "paid"
-                ? t(o.payment_method === "wallet" ? "order.paidWallet" : "order.paidOnline")
+                ? t(o.party_id ? "party.paid" : o.payment_method === "wallet" ? "order.paidWallet" : "order.paidOnline")
                 : ""}
           </T>
         </View>
@@ -395,7 +396,7 @@ export default function OrderScreen() {
         visible={moving}
         restaurantId={o.restaurant_id}
         at={{ lat: o.delivery_lat ?? o.restaurant_lat, lng: o.delivery_lng ?? o.restaurant_lng }}
-        fulfilment={o.fulfilment}
+        fulfilment={pickup ? "pickup" : "delivery"}
         value={o.scheduled_for}
         onPick={(at) => move.mutate(at)}
         onClose={() => setMoving(false)}

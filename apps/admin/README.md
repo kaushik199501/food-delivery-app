@@ -58,6 +58,7 @@ in **Staff**; `idctl create-staff -role staff_support` works too.
   apply to new purchases only.
 - **Invites** (#41): rewards and limits, the last 30 days, and invites refused as self-referrals, which can be paid after all.
 - **Gift cards** (#42): cards sold, their status and what unused ones still owe. Codes, names and messages are never shown.
+- **Party orders** (#43): every request and booking, cancelling with everything back, and the rules (deposit, times).
 - **Coupons**: every coupon with what it gives, where, who pays (platform or the restaurant), limits,
   uses and total given. Add or edit with field-level errors; switch on/off with one click (instant,
   undone if refused). Codes can't change once made; private coupons work only when typed.

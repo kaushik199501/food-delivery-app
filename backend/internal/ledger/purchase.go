@@ -21,7 +21,10 @@ type PurchaseEvent struct {
 	Method      string    `json:"method"`
 	RefundTo    string    `json:"refund_to"`
 	Name        string    `json:"name"`
-	At          time.Time `json:"at"`
+	// Parties only (#43).
+	Code         string    `json:"code"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	At           time.Time `json:"at"`
 }
 
 // feesGSTBasisPoints is the 18% GST inside a membership's price.
@@ -43,16 +46,25 @@ func withoutGST(paise int64) (net, gst int64) {
 //	gift_card_refund    the same the other way round
 //	gift_card_redeemed  Dr gift cards not used yet, Cr the wallet of whoever used it
 //	gift_card_expired   Dr gift cards not used yet, Cr gift cards that expired
+//	party_deposit, party_balance  Dr gateway or wallet, Cr paid for parties to come
+//	party_*_refund      the same the other way round
+//	party_deposit_kept  Dr paid for parties to come, Cr restaurant payable
+//	party_started       Dr paid for parties to come, Cr customer prepaid (then booked like any order)
 //
 // A membership's whole price counts as earned on the day it is paid; an
 // accountant may spread it over the period at year end. No GST is booked on a
 // gift card: it is charged on the food the card pays for.
 func (s *Service) HandlePurchase(ctx context.Context, e PurchaseEvent) error {
-	if e.Event == "ending" {
-		return nil // a reminder: no money moved
+	switch e.Event {
+	case "ending", "quoted", "declined", "unanswered", "due", "cancelled":
+		return nil // news: no money moved
 	}
-	if e.ID == uuid.Nil || e.CustomerID == uuid.Nil || e.AmountPaise <= 0 || (e.Method != "wallet" && e.Method != "online") {
+	moved := e.Kind == "party" && (e.Event == "started" || e.Event == "kept") // from money we already hold
+	if e.ID == uuid.Nil || e.CustomerID == uuid.Nil || e.AmountPaise <= 0 || (!moved && e.Method != "wallet" && e.Method != "online") {
 		return fmt.Errorf("%w: purchase %s", ErrBadEvent, e.ID)
+	}
+	if e.Kind == "party" {
+		return s.handleParty(ctx, e)
 	}
 	kind, note, lines := "", "", []Line(nil)
 	amount, wallet := e.AmountPaise, accWallet(e.CustomerID)
@@ -86,4 +98,41 @@ func (s *Service) HandlePurchase(ctx context.Context, e PurchaseEvent) error {
 	}
 	_, err := s.Post(ctx, kind, e.ID, note, lines)
 	return err
+}
+
+// handleParty books the money of a party order (#43).
+func (s *Service) handleParty(ctx context.Context, e PurchaseEvent) error {
+	from, to := accGateway, accGateway
+	if e.Method == "wallet" {
+		from = accWallet(e.CustomerID)
+	}
+	if e.RefundTo == "wallet" {
+		to = accWallet(e.CustomerID)
+	}
+	post := func(kind, note string, debit, credit Account) error {
+		_, err := s.Post(ctx, kind, e.ID, note+" "+e.Code, []Line{dr(debit, e.AmountPaise), cr(credit, e.AmountPaise)})
+		return err
+	}
+	switch e.Event {
+	case "deposit":
+		return post(KindPartyDeposit, "Deposit for party", from, accParties)
+	case "balance":
+		return post(KindPartyBalance, "Rest of party", from, accParties)
+	case "deposit_refunded":
+		return post(KindPartyDepositRefund, "Refund of deposit for party", accParties, to)
+	case "balance_refunded":
+		return post(KindPartyBalanceRefund, "Refund of party", accParties, to)
+	case "started":
+		return post(KindPartyStarted, "Party", accParties, accPrepaid(e.CustomerID))
+	case "kept":
+		if e.RestaurantID == uuid.Nil {
+			return fmt.Errorf("%w: party %s has no restaurant", ErrBadEvent, e.ID)
+		}
+		// The restaurant gets all of it: it held the day and bought for it.
+		_, err := s.PostWith(ctx, KindPartyDepositKept, e.ID, "Deposit kept for party "+e.Code, []Line{
+			dr(accParties, e.AmountPaise), cr(accRestaurant(e.RestaurantID), e.AmountPaise),
+		}, adjustment(OrderEvent{OrderID: e.ID, Code: e.Code, RestaurantID: e.RestaurantID, At: e.At}, "compensation", e.AmountPaise))
+		return err
+	}
+	return fmt.Errorf("%w: party %s %s", ErrBadEvent, e.ID, e.Event)
 }

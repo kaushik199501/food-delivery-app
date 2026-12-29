@@ -77,6 +77,7 @@ export default function OrdersScreen() {
         onPress={() => router.push("/wallet")}
       />
       <View style={styles.links}>
+        <Button kind="link" title={t("party.title")} onPress={() => router.push("/party")} />
         <Button kind="link" title={t("member.title")} onPress={() => router.push("/membership")} />
         <Button kind="link" title={t("invite.title")} onPress={() => router.push("/invite")} />
         <Button kind="link" title={t("giftcard.title")} onPress={() => router.push("/gift-cards")} />

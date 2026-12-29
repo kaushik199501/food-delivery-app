@@ -205,6 +205,7 @@ function View({
   }, [ticking]);
 
   const pickup = o.fulfilment === "pickup";
+  const brought = o.fulfilment === "restaurant"; // a party the restaurant brings itself
   const steps = stepsOf(o);
   const reached = steps.indexOf(o.status);
   const stepTime = (s: OrderStatus) => {
@@ -232,7 +233,7 @@ function View({
             {t("order.code", { code: o.code })}, <Link href={`/restaurant/${o.restaurant_id}`}>{o.restaurant_name}</Link>
           </p>
           <h1 aria-live="polite">{t(statusKey(o.status, o.fulfilment))}</h1>
-          {!isOpen(o.status) ? null : o.scheduled_for ? (
+          {!isOpen(o.status) ? null : o.scheduled_for && !o.party_id ? (
             <p className="strong">{slotText(t, locale, o.scheduled_for)}</p>
           ) : o.arrive_by && o.status !== "awaiting_payment" ? (
             <p className="strong">{t(pickup ? "how.readyBy" : "order.arriveBy", { time: date(o.arrive_by, CLOCK) })}</p>
@@ -289,7 +290,7 @@ function View({
 
         {o.delivery_otp && isOpen(o.status) && o.status !== "awaiting_payment" ? (
           <div className="otp">
-            <span>{pickup ? t("how.code") : t("order.deliveryOtp", { otp: "" }).replace(/[:：]\s*$/, "")}</span>
+            <span>{pickup ? t("how.code") : brought ? t("party.doorCode") : t("order.deliveryOtp", { otp: "" }).replace(/[:：]\s*$/, "")}</span>
             <b>{o.delivery_otp}</b>
           </div>
         ) : null}
@@ -410,7 +411,7 @@ function View({
           ))}
         </ul>
         <h2 style={{ marginTop: 8 }}>{t("order.bill")}</h2>
-        <BillDetails bill={o.bill} pickup={pickup} />
+        <BillDetails bill={o.bill} pickup={pickup || brought} />
         {o.split ? (
           <>
             <h2 style={{ marginTop: 8 }}>{t("group.split")}</h2>
@@ -427,7 +428,7 @@ function View({
           {o.payment_method === "cod" && o.payment_status === "pending" && isOpen(o.status)
             ? t("order.paidCash", { amount: total })
             : o.payment_status === "paid" && o.payment_method !== "cod"
-              ? t(o.payment_method === "wallet" ? "order.paidWallet" : "order.paidOnline")
+              ? t(o.party_id ? "party.paid" : o.payment_method === "wallet" ? "order.paidWallet" : "order.paidOnline")
               : ""}
         </p>
         {o.delivery_address && !pickup ? (
@@ -442,7 +443,7 @@ function View({
         <SlotPicker
           restaurantId={o.restaurant_id}
           at={{ lat: o.delivery_lat ?? 0, lng: o.delivery_lng ?? 0 }}
-          fulfilment={o.fulfilment}
+          fulfilment={pickup ? "pickup" : "delivery"}
           value={o.scheduled_for}
           onPick={(s) => move.mutate(s)}
           onClose={() => setMoving(false)}
