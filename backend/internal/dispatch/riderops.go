@@ -327,9 +327,9 @@ func (s *Service) afterDelivery(ctx context.Context, q *dispatchdb.Queries, job 
 		}
 	}
 	today, midnight := s.today()
-	zone := uuid.NullUUID{}
+	zone, level := uuid.NullUUID{}, LevelBronze
 	if r, err := q.GetRider(ctx, rid); err == nil {
-		zone = r.ZoneID
+		zone, level = r.ZoneID, r.Level
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -345,7 +345,8 @@ func (s *Service) afterDelivery(ctx context.Context, q *dispatchdb.Queries, job 
 		if done < inc.TripsTarget {
 			continue
 		}
-		a, err := q.AwardIncentive(ctx, dispatchdb.AwardIncentiveParams{IncentiveID: inc.ID, RiderID: rid, Day: today, BonusPaise: inc.BonusPaise})
+		a, err := q.AwardIncentive(ctx, dispatchdb.AwardIncentiveParams{IncentiveID: inc.ID, RiderID: rid, Day: today,
+			BonusPaise: withBonus(inc.BonusPaise, s.LevelRules(ctx).Goal(level).BonusPct)})
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue // already given today
 		}
@@ -457,6 +458,8 @@ type Incentive struct {
 	// Rider view only: trips done today and whether the bonus is earned.
 	TripsDone *int32 `json:"trips_done,omitempty"`
 	Earned    *bool  `json:"earned,omitempty"`
+	// The part of BonusPaise the rider's level adds (#51).
+	LevelExtraPaise int64 `json:"level_extra_paise,omitempty"`
 }
 
 func incentiveOf(i dispatchdb.DispatchIncentive) Incentive {
@@ -552,9 +555,9 @@ func (s *Service) SaveIncentive(ctx context.Context, id *uuid.UUID, in Incentive
 // TodayIncentives is the rider's list for today with progress.
 func (s *Service) TodayIncentives(ctx context.Context, riderID uuid.UUID) ([]Incentive, error) {
 	today, midnight := s.today()
-	zone := uuid.NullUUID{}
+	zone, level := uuid.NullUUID{}, LevelBronze
 	if r, err := s.q.GetRider(ctx, riderID); err == nil {
-		zone = r.ZoneID
+		zone, level = r.ZoneID, r.Level
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
@@ -570,14 +573,20 @@ func (s *Service) TodayIncentives(ctx context.Context, riderID uuid.UUID) ([]Inc
 	if err != nil {
 		return nil, err
 	}
-	got := map[uuid.UUID]bool{}
+	got := map[uuid.UUID]int64{}
 	for _, a := range awards {
-		got[a.IncentiveID] = true
+		got[a.IncentiveID] = a.BonusPaise
 	}
+	pct := s.LevelRules(ctx).Goal(level).BonusPct
 	out := make([]Incentive, len(running))
 	for i, r := range running {
 		out[i] = incentiveOf(r)
-		d, e := min(done, r.TripsTarget), got[r.ID]
+		paid, e := got[r.ID]
+		d := min(done, r.TripsTarget)
+		if !e {
+			paid = withBonus(r.BonusPaise, pct)
+		}
+		out[i].BonusPaise, out[i].LevelExtraPaise = paid, max(0, paid-r.BonusPaise)
 		out[i].TripsDone, out[i].Earned = &d, &e
 	}
 	return out, nil
@@ -742,8 +751,9 @@ func (s *Service) ResolveSOS(ctx context.Context, id uuid.UUID, note string, by 
 // AdminRider is one row of the admin's rider list.
 type AdminRider struct {
 	RiderProfile
-	Online bool `json:"online"`
-	Busy   bool `json:"busy"`
+	Online bool   `json:"online"`
+	Busy   bool   `json:"busy"`
+	Level  string `json:"level"`
 }
 
 // AdminRiders lists riders newest first, with live online state (one Redis
@@ -772,7 +782,7 @@ func (s *Service) AdminRiders(ctx context.Context, status, search string) ([]Adm
 	for i, r := range rows {
 		created := r.CreatedAt
 		out[i] = AdminRider{RiderProfile: profileOf(r.RiderID, r.FullName, r.Vehicle, r.VehicleNumber, r.KycStatus, r.KycMasked, r.KycChecks, r.KycAt, r.ZoneID, r.CashPaise),
-			Online: states[i].Online, Busy: states[i].BusyOrderID != nil}
+			Online: states[i].Online, Busy: states[i].BusyOrderID != nil, Level: r.Level}
 		out[i].CreatedAt = &created
 	}
 	return out, nil

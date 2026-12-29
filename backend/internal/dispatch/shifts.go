@@ -40,7 +40,7 @@ type ShiftNews struct {
 	At       time.Time `json:"at"`
 }
 
-// shiftDays is how far ahead riders see and book shifts.
+// shiftDays is how far ahead riders see and book shifts; levels add to it.
 const shiftDays = 7
 
 var (
@@ -62,6 +62,7 @@ type Shift struct {
 	SeatsLeft     int        `json:"seats_left"`
 	Status        string     `json:"status"` // open, booked, attended, missed
 	OnlineMinutes int        `json:"online_minutes"`
+	Early         bool       `json:"early,omitempty"` // open to this rider's level first (#51)
 }
 
 // RiderShifts is the shifts screen.
@@ -82,14 +83,14 @@ func zonePtr(z uuid.NullUUID) *uuid.UUID {
 
 // ShiftsFor lists what a rider can book and what they booked.
 func (s *Service) ShiftsFor(ctx context.Context, riderID uuid.UUID) (*RiderShifts, error) {
-	zone := uuid.NullUUID{}
+	zone, level := uuid.NullUUID{}, LevelBronze
 	if r, err := s.q.GetRider(ctx, riderID); err == nil {
-		zone = r.ZoneID
+		zone, level = r.ZoneID, r.Level
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
 	now := s.now()
-	rows, err := s.q.RiderShifts(ctx, dispatchdb.RiderShiftsParams{RiderID: riderID, Now: now, Until: now.AddDate(0, 0, shiftDays), ZoneID: zone})
+	rows, err := s.q.RiderShifts(ctx, dispatchdb.RiderShiftsParams{RiderID: riderID, Now: now, Until: s.shiftsUntil(ctx, level), ZoneID: zone})
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +102,8 @@ func (s *Service) ShiftsFor(ctx context.Context, riderID uuid.UUID) (*RiderShift
 	out := &RiderShifts{Shifts: make([]Shift, len(rows)), Past: make([]Shift, len(past)), CancelMinutes: rules.ShiftCancelMinutes, AttendPct: rules.ShiftAttendPct}
 	for i, r := range rows {
 		out.Shifts[i] = Shift{ID: r.ID, ZoneID: zonePtr(r.ZoneID), StartsAt: r.StartsAt, EndsAt: r.EndsAt, BonusPaise: r.BonusPaise,
-			SeatsLeft: max(0, int(r.Seats-r.Booked)), Status: "open", OnlineMinutes: int(r.OnlineSeconds / 60)}
+			SeatsLeft: max(0, int(r.Seats-r.Booked)), Status: "open", OnlineMinutes: int(r.OnlineSeconds / 60),
+			Early: r.StartsAt.After(now.AddDate(0, 0, shiftDays))}
 		if r.Mine {
 			out.Shifts[i].Status = "booked"
 		}
@@ -111,6 +113,11 @@ func (s *Service) ShiftsFor(ctx context.Context, riderID uuid.UUID) (*RiderShift
 			Status: r.Status, OnlineMinutes: int(r.OnlineSeconds / 60)}
 	}
 	return out, nil
+}
+
+// shiftsUntil is how far ahead a level can book.
+func (s *Service) shiftsUntil(ctx context.Context, level string) time.Time {
+	return s.now().AddDate(0, 0, shiftDays+s.LevelRules(ctx).Goal(level).EarlyDays)
 }
 
 // BookShift takes a seat. The shift row is locked, so the last seat goes to one rider.
@@ -132,7 +139,7 @@ func (s *Service) BookShift(ctx context.Context, riderID, shiftID uuid.UUID) (*R
 			return err
 		}
 		switch now := s.now(); {
-		case sh.CancelledAt != nil || !sh.StartsAt.After(now) || sh.StartsAt.After(now.AddDate(0, 0, shiftDays)):
+		case sh.CancelledAt != nil || !sh.StartsAt.After(now) || sh.StartsAt.After(s.shiftsUntil(ctx, r.Level)):
 			return errShiftOver
 		case sh.ZoneID.Valid && sh.ZoneID != r.ZoneID:
 			return errOtherZone

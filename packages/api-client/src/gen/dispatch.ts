@@ -383,6 +383,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dispatch/admin/rider-levels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What silver and gold riders need and get (admin) */
+        get: operations["getLevelRules"];
+        /** Change the level rules; fields left out keep their value (admin) */
+        put: operations["putLevelRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/dispatch/admin/riders": {
         parameters: {
             query?: never;
@@ -462,6 +480,23 @@ export interface paths {
         get?: never;
         /** Change or stop an incentive (admin) */
         put: operations["updateIncentive"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/rider/level": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The rider's level, the numbers behind it and what each level needs and gives (rider) */
+        get: operations["getRiderLevel"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -680,6 +715,90 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        Level: "bronze" | "silver" | "gold";
+        LevelRules: {
+            silver_trips: number;
+            /**
+             * Format: double
+             * @description Average stars, 1 to 5
+             */
+            silver_rating: number;
+            silver_acceptance_pct: number;
+            silver_completion_pct: number;
+            /** @description Shifts open this many days sooner */
+            silver_early_days: number;
+            /** @description More on daily bonuses */
+            silver_bonus_pct: number;
+            gold_trips: number;
+            /**
+             * Format: double
+             * @description Average stars, 1 to 5
+             */
+            gold_rating: number;
+            gold_acceptance_pct: number;
+            gold_completion_pct: number;
+            /** @description Shifts open this many days sooner */
+            gold_early_days: number;
+            /** @description More on daily bonuses */
+            gold_bonus_pct: number;
+        };
+        LevelRulesInput: {
+            silver_trips?: number;
+            /**
+             * Format: double
+             * @description Average stars, 1 to 5
+             */
+            silver_rating?: number;
+            silver_acceptance_pct?: number;
+            silver_completion_pct?: number;
+            /** @description Shifts open this many days sooner */
+            silver_early_days?: number;
+            /** @description More on daily bonuses */
+            silver_bonus_pct?: number;
+            gold_trips?: number;
+            /**
+             * Format: double
+             * @description Average stars, 1 to 5
+             */
+            gold_rating?: number;
+            gold_acceptance_pct?: number;
+            gold_completion_pct?: number;
+            /** @description Shifts open this many days sooner */
+            gold_early_days?: number;
+            /** @description More on daily bonuses */
+            gold_bonus_pct?: number;
+        };
+        LevelGoal: {
+            trips: number;
+            /** Format: double */
+            rating: number;
+            acceptance_pct: number;
+            completion_pct: number;
+            early_days: number;
+            bonus_pct: number;
+        };
+        RiderLevel: {
+            level: components["schemas"]["Level"];
+            heading: components["schemas"]["Level"];
+            /**
+             * Format: date
+             * @description The next Monday; a level only goes down then, to `heading`
+             */
+            review_on: string;
+            /** @description How many days the numbers cover */
+            days: number;
+            /** @description A number left out is too young to judge and never holds a rider back */
+            stats: {
+                trips: number;
+                /** Format: double */
+                rating?: number;
+                acceptance_pct?: number;
+                completion_pct?: number;
+            };
+            silver: components["schemas"]["LevelGoal"];
+            gold: components["schemas"]["LevelGoal"];
+        };
         Shift: {
             /** Format: uuid */
             id: string;
@@ -701,6 +820,8 @@ export interface components {
             /** @enum {string} */
             status: "open" | "booked" | "attended" | "missed";
             online_minutes: number;
+            /** @description Open to this rider's level before others */
+            early?: boolean;
         };
         RiderShifts: {
             shifts: components["schemas"]["Shift"][];
@@ -862,6 +983,7 @@ export interface components {
             cash_limit_paise: number;
             boost?: components["schemas"]["Boost"];
             next_shift?: components["schemas"]["Shift"];
+            level?: components["schemas"]["Level"];
         };
         /** @enum {string} */
         KYCStatus: "none" | "verified" | "failed";
@@ -913,6 +1035,7 @@ export interface components {
         AdminRider: components["schemas"]["RiderProfile"] & {
             online: boolean;
             busy: boolean;
+            level: components["schemas"]["Level"];
         };
         Deposit: {
             /** Format: uuid */
@@ -967,6 +1090,11 @@ export interface components {
             trips_done?: number;
             /** @description Rider view: bonus already earned today */
             earned?: boolean;
+            /**
+             * Format: int64
+             * @description Rider view: the part of bonus_paise their level adds
+             */
+            level_extra_paise?: number;
         };
         RiderWeek: {
             /**
@@ -1749,6 +1877,51 @@ export interface operations {
             400: components["responses"]["Error"];
         };
     };
+    getLevelRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LevelRules"];
+                };
+            };
+        };
+    };
+    putLevelRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LevelRulesInput"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LevelRules"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
     adminListRiders: {
         parameters: {
             query?: {
@@ -1895,6 +2068,26 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    getRiderLevel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Level */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiderLevel"];
+                };
+            };
         };
     };
     listRiderShifts: {

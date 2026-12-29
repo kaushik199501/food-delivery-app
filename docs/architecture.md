@@ -805,6 +805,12 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   for the zone or everywhere (`dispatch.boosts`, ends by itself) and the rider's share (`surge_share_pct`, 80%) of the surge
   fee the customer paid. It is fixed when the job opens and shown in the offer (`extra_paise`, `extra_reason`). Orders
   keep the `zone_id` they were delivered in and send it with every event.
+- **Levels (#51, `dispatch/levels.go`).** Bronze, silver and gold come from the last 28 days: trips finished, the average of the
+  customers' delivery stars (from Kafka `order.rated`, kept on the job), offers accepted and trips finished after accepting.
+  Offers another rider took, cancelled orders and offers of a second order never count; fewer than 5 ratings or 10 offers are
+  not judged. `RunLevels` works every 10 minutes: up as soon as the targets are met, down only in the first pass of a week
+  (Monday). A level opens shifts 1 or 2 days sooner and adds 10% or 20% to daily bonuses. It never changes who is offered an
+  order. Targets and rewards are admin settings (`rider_levels`). Changes reach notify on Kafka `dispatch.level`.
 - `GET /v1/dispatch/rider/trip` is the trip as ordered stops. While a rider has two orders, each location ping goes to both
   customers, and the second one's position answer says `other_stop_first`.
 - Dispatch publishes `dispatch.offers_changed` (keyed by rider) so the realtime gateway

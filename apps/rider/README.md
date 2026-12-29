@@ -40,15 +40,17 @@ Background location needs a development build (Expo Go can't run it):
 8. **Shifts**: book hours for the next 7 days, with the bonus for turning up. The home screen shows the next shift and,
    while it is on, the time counted so far. Rain, rush, late-night or festival pay shows on the home screen and in each offer.
 9. **Bonuses**: "8 trips today, ₹100" cards with progress. Paid automatically when reached.
-9. **Customer not answering**: at the door (within 300 m) tap **Customer not answering**. Call
+10. **Level**: Bronze, Silver or Gold from the last four weeks. The screen shows each number next to its target, what a level
+   gives (earlier shifts, more on daily bonuses), a warning before a level would go down, and what never counts.
+11. **Customer not answering**: at the door (within 300 m) tap **Customer not answering**. Call
    twice, wait out the timer, take a photo of the door and close. You are paid the trip; the app
    says whether to bring the food back to the restaurant or not.
-10. **SOS**: hold the red SOS button for one second. Our team sees where you are and calls you.
+12. **SOS**: hold the red SOS button for one second. Our team sees where you are and calls you.
    **Help** has the insurance cover, e-Shram and emergency numbers.
-11. **Messages and calls**: on the way to the customer, **Chat with customer** and **Call customer**
+13. **Messages and calls**: on the way to the customer, **Chat with customer** and **Call customer**
    (our shared number plus a PIN, so neither of you sees the other's number). New delivery requests
    and customer messages also arrive as phone notifications. **Help → Chat with support** reaches our team.
-12. **No signal?** "Delivered" and call taps are saved on the phone and sent when you're back online.
+14. **No signal?** "Delivered" and call taps are saved on the phone and sent when you're back online.
 
 ## Code
 

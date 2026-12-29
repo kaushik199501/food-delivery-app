@@ -39,6 +39,8 @@ const (
 	TopicPurchase = "customer.purchase"
 	// TopicShift carries reminders and cancellations of booked rider shifts (#50).
 	TopicShift = "dispatch.shift"
+	// TopicLevel carries changes of a rider's level (#51).
+	TopicLevel = "dispatch.level"
 	// TopicChat tells the realtime gateway a chat message is waiting.
 	TopicChat = "notify.chat"
 )
@@ -139,6 +141,20 @@ type shiftEvent struct {
 	RiderID  uuid.UUID `json:"rider_id"`
 	StartsAt time.Time `json:"starts_at"`
 	EndsAt   time.Time `json:"ends_at"`
+}
+
+type levelEvent struct {
+	RiderID uuid.UUID `json:"rider_id"`
+	Level   string    `json:"level"`
+	Up      bool      `json:"up"`
+	At      time.Time `json:"at"`
+}
+
+// levelNames is each rider level in the three languages.
+var levelNames = map[string]map[string]string{
+	"bronze": {"en": "Bronze", "bn": "ব্রোঞ্জ", "hi": "ब्रॉन्ज़"},
+	"silver": {"en": "Silver", "bn": "সিলভার", "hi": "सिल्वर"},
+	"gold":   {"en": "Gold", "bn": "গোল্ড", "hi": "गोल्ड"},
 }
 
 type ticketEvent struct {
@@ -292,6 +308,23 @@ func (s *Service) HandleMessage(ctx context.Context, topic string, value []byte)
 				return map[string]string{"date": from.Format("02/01"), "from": from.Format("15:04"), "to": to.Format("15:04")}
 			},
 			data: map[string]string{"type": "shift"}, dedupe: "shift:" + e.Reason + ":" + e.Ref.String() + ":" + e.StartsAt.UTC().Format(time.RFC3339)})
+		return err
+	case TopicLevel:
+		var e levelEvent
+		if err := json.Unmarshal(value, &e); err != nil || e.RiderID == uuid.Nil || levelNames[e.Level] == nil {
+			s.log.Warn("notify: bad level event", "err", err)
+			return nil
+		}
+		if s.now().Sub(e.At) > 24*time.Hour {
+			return nil
+		}
+		key := "level.down"
+		if e.Up {
+			key = "level.up"
+		}
+		_, err := s.send(ctx, outgoing{user: e.RiderID, app: "rider", channel: "push", kind: "order", template: key,
+			vars: func(l string) map[string]string { return map[string]string{"level": levelNames[e.Level][l]} },
+			data: map[string]string{"type": "level"}, dedupe: "level:" + e.RiderID.String() + ":" + e.At.UTC().Format(time.RFC3339)})
 		return err
 	case TopicOffersChanged:
 		var e offerEvent

@@ -423,6 +423,18 @@ const SAFEGUARDS: Field[] = [
   },
 ];
 
+const RIDER_LEVELS: Field[] = (["silver", "gold"] as const).flatMap((l) => {
+  const L = l === "silver" ? "Silver" : "Gold";
+  return [
+    { key: `${l}_trips`, label: `${L}: deliveries in 4 weeks`, unit: "count" },
+    { key: `${l}_rating`, label: `${L}: average stars`, unit: "count", hint: "1 to 5. Counts from 5 ratings on." },
+    { key: `${l}_acceptance_pct`, label: `${L}: offers accepted`, unit: "percent", hint: "Counts from 10 offers on" },
+    { key: `${l}_completion_pct`, label: `${L}: deliveries finished`, unit: "percent", hint: "Trips ops had to give to someone else count against it" },
+    { key: `${l}_early_days`, label: `${L}: books shifts sooner by`, unit: "count", hint: "Days" },
+    { key: `${l}_bonus_pct`, label: `${L}: extra on daily bonuses`, unit: "percent" },
+  ] satisfies Field[];
+});
+
 function SettingsForm({
   id,
   title,
@@ -434,6 +446,7 @@ function SettingsForm({
     | "dispatch"
     | "safeguards"
     | "rider_rules"
+    | "rider_levels"
     | "support"
     | "ratings"
     | "restaurant_ops";
@@ -579,6 +592,12 @@ export default function SettingsPage() {
         title="Rider cash, closed doors and insurance"
         intro="Cash limits, what a rider must do before closing a trip the customer didn't answer, and the insurance riders see in their help page."
         fields={RIDER_RULES}
+      />
+      <SettingsForm
+        id="rider_levels"
+        title="Rider levels"
+        intro="What silver and gold riders need and get. Riders move up as soon as they reach the targets and down only on a Monday. Levels never change which orders a rider is offered."
+        fields={RIDER_LEVELS}
       />
     </>
   );

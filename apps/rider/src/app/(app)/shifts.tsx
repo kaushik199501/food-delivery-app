@@ -110,6 +110,7 @@ export default function ShiftsScreen() {
                   <View style={styles.row}>
                     <View style={styles.flex}>
                       <T style={styles.hours}>{hours(s)}</T>
+                      {s.early ? <T style={styles.early}>{t("rider.shifts.early")}</T> : null}
                       {s.bonus_paise > 0 ? <T style={styles.bonus}>{t("rider.shifts.bonus", { amount: money(s.bonus_paise) })}</T> : null}
                       <T variant="muted">
                         {mine
@@ -181,6 +182,7 @@ const styles = StyleSheet.create({
   strong: { fontWeight: "700" },
   hours: { fontSize: 18, fontWeight: "600" },
   bonus: { color: colors.brandDark, fontWeight: "600" },
+  early: { color: "#92400E", fontWeight: "600" },
   missed: { color: colors.error, fontWeight: "600" },
   past: { flexDirection: "row", alignItems: "center", paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: colors.border },
 });

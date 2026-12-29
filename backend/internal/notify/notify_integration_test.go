@@ -407,6 +407,24 @@ func TestShiftNotifications(t *testing.T) {
 	}
 }
 
+// #51: a rider hears about a new level once, in their language.
+func TestLevelNotifications(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if err := f.s.RegisterDevice(ctx, f.rider, Device{Token: "ExponentPushToken[levellevell1]", App: "rider", Locale: "bn"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(map[string]any{"rider_id": f.rider, "level": "gold", "up": true, "at": time.Now()})
+	for range 2 {
+		if err := f.s.HandleMessage(ctx, TopicLevel, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.push.count() != 1 || f.push.sent[0].Title != "আপনি এখন গোল্ড" {
+		t.Fatalf("level pushes: %+v", f.push.sent)
+	}
+}
+
 // #40: membership bought and about to end, each told once in the user's language.
 func TestMembershipNotifications(t *testing.T) {
 	f := setup(t)

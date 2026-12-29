@@ -336,6 +336,7 @@ type DispatchJob struct {
 	ZoneID          pgtype.UUID        `json:"zone_id"`
 	ExtraPaise      int64              `json:"extra_paise"`
 	ExtraReason     string             `json:"extra_reason"`
+	Stars           pgtype.Int2        `json:"stars"`
 }
 
 type DispatchOffer struct {
@@ -374,6 +375,8 @@ type DispatchRider struct {
 	CashPaise     int64              `json:"cash_paise"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	Level         string             `json:"level"`
+	LevelReviewed pgtype.Date        `json:"level_reviewed"`
 }
 
 type DispatchSetting struct {

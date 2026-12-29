@@ -186,7 +186,7 @@ SELECT rider_id FROM dispatch.riders
 WHERE rider_id = ANY(@rider_ids::uuid[]) AND cash_paise >= @limit_paise;
 
 -- name: AdminListRiders :many
-SELECT rider_id, full_name, zone_id, vehicle, vehicle_number, kyc_status, kyc_masked, kyc_checks, kyc_at, cash_paise, created_at
+SELECT rider_id, full_name, zone_id, vehicle, vehicle_number, kyc_status, kyc_masked, kyc_checks, kyc_at, cash_paise, created_at, level
 FROM dispatch.riders
 WHERE (sqlc.narg(kyc_status)::text IS NULL OR kyc_status = sqlc.narg(kyc_status))
   AND (sqlc.narg(search)::text IS NULL OR full_name ILIKE '%' || sqlc.narg(search) || '%' OR vehicle_number ILIKE '%' || sqlc.narg(search) || '%')
@@ -472,3 +472,52 @@ WHERE ends_at > @now::timestamptz AND zone_id IS NOT DISTINCT FROM sqlc.narg(zon
 -- name: StartBoost :one
 INSERT INTO dispatch.boosts (zone_id, reason, extra_paise, starts_at, ends_at, created_by)
 VALUES (@zone_id, @reason, @extra_paise, @starts_at, @ends_at, @created_by) RETURNING *;
+
+-- ---------- Levels (#51) ----------
+
+-- name: SetJobStars :exec
+UPDATE dispatch.jobs SET stars = @stars WHERE order_id = @order_id AND rider_id = @rider_id;
+
+-- name: RiderStats :one
+-- One rider since a time. Offers to add a second order never count, nor do
+-- offers someone else took or orders that were cancelled.
+SELECT t.trips, t.rating, t.ratings, o.accepted, o.refused, o.taken_away
+FROM (
+    SELECT count(*)::int AS trips, coalesce(avg(j.stars), 0)::float8 AS rating, count(j.stars)::int AS ratings
+    FROM dispatch.jobs j
+    WHERE j.rider_id = @rider_id AND j.status IN ('delivered', 'undeliverable') AND j.finished_at >= @since
+) t, (
+    SELECT count(*) FILTER (WHERE f.status = 'accepted')::int AS accepted,
+           count(*) FILTER (WHERE f.status IN ('declined', 'expired') AND k.status <> 'cancelled')::int AS refused,
+           count(*) FILTER (WHERE f.status = 'reassigned')::int AS taken_away
+    FROM dispatch.offers f JOIN dispatch.jobs k ON k.order_id = f.order_id
+    WHERE f.rider_id = @rider_id::uuid AND f.offered_at >= @since AND f.batch_paise IS NULL
+) o;
+
+-- name: AllRiderStats :many
+-- The same for every rider who worked, plus those with a level to lose.
+SELECT r.rider_id, r.level, r.level_reviewed, coalesce(t.trips, 0)::int AS trips, coalesce(t.rating, 0)::float8 AS rating,
+       coalesce(t.ratings, 0)::int AS ratings, coalesce(o.accepted, 0)::int AS accepted, coalesce(o.refused, 0)::int AS refused,
+       coalesce(o.taken_away, 0)::int AS taken_away
+FROM dispatch.riders r
+LEFT JOIN (
+    SELECT j.rider_id, count(*) AS trips, avg(j.stars) AS rating, count(j.stars) AS ratings
+    FROM dispatch.jobs j
+    WHERE j.rider_id IS NOT NULL AND j.status IN ('delivered', 'undeliverable') AND j.finished_at >= @since
+    GROUP BY j.rider_id
+) t ON t.rider_id = r.rider_id
+LEFT JOIN (
+    SELECT f.rider_id, count(*) FILTER (WHERE f.status = 'accepted') AS accepted,
+           count(*) FILTER (WHERE f.status IN ('declined', 'expired') AND k.status <> 'cancelled') AS refused,
+           count(*) FILTER (WHERE f.status = 'reassigned') AS taken_away
+    FROM dispatch.offers f JOIN dispatch.jobs k ON k.order_id = f.order_id
+    WHERE f.offered_at >= @since AND f.batch_paise IS NULL
+    GROUP BY f.rider_id
+) o ON o.rider_id = r.rider_id
+WHERE t.trips > 0 OR r.level <> 'bronze';
+
+-- name: SetRiderLevel :execrows
+UPDATE dispatch.riders SET level = @level, updated_at = now() WHERE rider_id = @rider_id AND level = @old_level;
+
+-- name: MarkLevelsReviewed :exec
+UPDATE dispatch.riders SET level_reviewed = @monday WHERE level_reviewed < @monday;

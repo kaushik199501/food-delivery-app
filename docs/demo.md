@@ -93,6 +93,10 @@ rules are in admin **Settings → Dispatch**.
 2. Under **Open a shift**, pick tomorrow, the hours, how many riders and a bonus. In the rider app open **Shifts** and book it. Booking the last place twice, or two shifts at the same hours, is refused with a reason.
 3. Thirty minutes before the start the rider gets a reminder. Online time during the shift is counted; after it ends the shift shows as attended or missed, and the bonus is in **Earnings**.
 
+### Rider levels
+
+In the admin panel, **Settings → Rider levels**, set silver to a few deliveries. Within ten minutes a rider who has them moves up and gets a notification. The rider app's home shows the level; tap it for the numbers, the targets and how it works.
+
 ### Connect a till
 
 1. In the restaurant dashboard, as an owner, open **Till (POS)**, name the till and press **Make a key**. Copy the key.

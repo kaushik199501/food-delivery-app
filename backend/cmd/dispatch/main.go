@@ -29,7 +29,10 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/seal"
 )
 
-const service = "dispatch"
+const (
+	service    = "dispatch"
+	topicRated = "order.rated" // the customer's stars for the delivery (#51)
+)
 
 func main() {
 	log := observability.Logger(service)
@@ -89,7 +92,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer producer.Close()
-	consumer, err := events.NewConsumer(brokers, "dispatch", "order.status_changed")
+	consumer, err := events.NewConsumer(brokers, "dispatch", "order.status_changed", topicRated)
 	if err != nil {
 		return err
 	}
@@ -104,10 +107,14 @@ func run(log *slog.Logger) error {
 	}
 	go svc.RunRounds(ctx, 2*time.Second)
 	go svc.RunShifts(ctx, time.Minute)
+	go svc.RunLevels(ctx, 10*time.Minute)
 	go privacy.RunErasures(ctx, pool, "dispatch", 15*time.Second, dispatch.Erase, log) // deleted accounts (#31)
 	go svc.RunOutbox(ctx, producer)
 	go func() {
 		err := events.Consume(ctx, consumer, func(ctx context.Context, r *kgo.Record) error {
+			if r.Topic == topicRated {
+				return svc.HandleRated(ctx, r.Value)
+			}
 			e, err := dispatch.DecodeOrderEvent(r.Value)
 			if err != nil {
 				log.Error("dispatch: bad order event, skipped", "offset", r.Offset, "err", err)

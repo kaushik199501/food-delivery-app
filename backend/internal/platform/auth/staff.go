@@ -48,6 +48,7 @@ var staffAccess = []access{
 	{prefix: "/v1/admin/settings"},
 	{prefix: "/v1/dispatch/admin/settings"},
 	{prefix: "/v1/dispatch/admin/rider-rules"},
+	{prefix: "/v1/dispatch/admin/rider-levels"},
 	{prefix: "/v1/admin/staff"},
 	{prefix: "/v1/admin/audit"},
 

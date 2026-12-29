@@ -157,6 +157,16 @@ var templates = map[string]map[string]text{
 		"bn": {"আপনি {amount} টিপ পেয়েছেন", "অর্ডার {code}-এর গ্রাহক টিপ দিয়েছেন। এটা আপনার আয়ে যোগ হয়েছে।"},
 		"hi": {"आपको {amount} टिप मिली", "ऑर्डर {code} के ग्राहक ने टिप दी। यह आपकी कमाई में जुड़ गई।"},
 	},
+	"level.up": {
+		"en": {"You're now {level}", "Your last four weeks earned it. See what {level} gives you in the app."},
+		"bn": {"আপনি এখন {level}", "গত চার সপ্তাহের কাজে এটি পেয়েছেন। {level} হলে কী পাবেন তা অ্যাপে দেখুন।"},
+		"hi": {"अब आप {level} हैं", "यह आपके पिछले चार हफ्तों के काम से मिला है। {level} पर क्या मिलता है, ऐप में देखें।"},
+	},
+	"level.down": {
+		"en": {"Your level is {level} this week", "Open the app to see which numbers changed and how to move up again."},
+		"bn": {"এই সপ্তাহে আপনার লেভেল {level}", "কোন সংখ্যা বদলেছে এবং কীভাবে আবার উপরে উঠবেন, অ্যাপে দেখুন।"},
+		"hi": {"इस हफ्ते आपका लेवल {level} है", "ऐप में देखें कौन से आँकड़े बदले और फिर ऊपर कैसे जाएँ।"},
+	},
 	"shift.soon": {
 		"en": {"Your shift starts at {from}", "Go online by {from} and stay online until {to}."},
 		"bn": {"আপনার শিফট শুরু {from}-এ", "{from}-এর মধ্যে অনলাইন হন এবং {to} পর্যন্ত অনলাইন থাকুন।"},

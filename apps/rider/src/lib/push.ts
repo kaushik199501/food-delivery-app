@@ -62,6 +62,7 @@ export function openFromNotification(data: Record<string, unknown> | undefined):
   const thread = typeof data?.thread === "string" ? data.thread : "";
   if (thread) router.push({ pathname: "/chat", params: { thread } });
   else if (data?.type === "tip") router.push("/earnings");
+  else if (data?.type === "level") router.push("/level");
   else if (data?.type === "shift") router.push("/shifts");
   else if (order) router.push("/");
 }

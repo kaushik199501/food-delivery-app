@@ -80,6 +80,7 @@ type Service struct {
 	rules  Rules                     // built-in defaults
 	tuning *settings.Store[Settings] // the admin's changes on top
 	riders *settings.Store[RiderRules]
+	levels *settings.Store[LevelRules]
 	kyc    *seal.Box  // encrypts rider documents; nil until SetKYC
 	blobs  blob.Store // private store for KYC and doorstep photos
 	log    *slog.Logger
@@ -103,7 +104,13 @@ func NewService(pool *pgxpool.Pool, fleet *Fleet, orders Orders, pub Publisher, 
 			return q.PutSetting(ctx, dispatchdb.PutSettingParams{Key: key, Value: value, UpdatedBy: by})
 		},
 	}, DefaultRiderRules, 30*time.Second, log)
-	return &Service{pool: pool, q: q, fleet: fleet, orders: orders, pub: pub, rules: rules, tuning: tuning, riders: riders, log: log, now: time.Now}
+	levels := settings.New("rider_levels", settings.Backend{
+		Get: q.GetSetting,
+		Put: func(ctx context.Context, key string, value []byte, by uuid.NullUUID) error {
+			return q.PutSetting(ctx, dispatchdb.PutSettingParams{Key: key, Value: value, UpdatedBy: by})
+		},
+	}, DefaultLevelRules, 30*time.Second, log)
+	return &Service{pool: pool, q: q, fleet: fleet, orders: orders, pub: pub, rules: rules, tuning: tuning, riders: riders, levels: levels, log: log, now: time.Now}
 }
 
 // SetKYC gives the service the key for rider documents and the private
@@ -466,6 +473,7 @@ type RiderHome struct {
 	// shift running now or starting within a day.
 	Boost     *Boost `json:"boost,omitempty"`
 	NextShift *Shift `json:"next_shift,omitempty"`
+	Level     string `json:"level"` // bronze, silver, gold (#51)
 }
 
 // ist is India Standard Time; "today" for earnings starts at midnight IST.
@@ -484,7 +492,7 @@ func (s *Service) Home(ctx context.Context, riderID uuid.UUID) (*RiderHome, erro
 		return nil, err
 	}
 	h := &RiderHome{RiderState: st, TodayTrips: e.Trips, TodayPayoutPaise: e.PayoutPaise, TodayTipsPaise: e.TipPaise,
-		KYCStatus: "none", CashLimitPaise: s.RiderRules(ctx).CashLimitPaise}
+		KYCStatus: "none", Level: LevelBronze, CashLimitPaise: s.RiderRules(ctx).CashLimitPaise}
 	awards, err := s.q.AwardsOn(ctx, dispatchdb.AwardsOnParams{RiderID: riderID, Day: day(midnight)})
 	if err != nil {
 		return nil, err
@@ -512,7 +520,7 @@ func (s *Service) Home(ctx context.Context, riderID uuid.UUID) (*RiderHome, erro
 		return nil, err
 	}
 	if r.RiderID == riderID {
-		h.KYCStatus, h.CashPaise = r.KycStatus, r.CashPaise
+		h.KYCStatus, h.CashPaise, h.Level = r.KycStatus, r.CashPaise, r.Level
 		if r.ZoneID.Valid {
 			h.ZoneID = &r.ZoneID.UUID
 		}

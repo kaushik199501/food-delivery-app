@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 
 import { LanguagePicker } from "@/components/LanguagePicker";
+import { LevelBadge } from "@/components/LevelBadge";
 import { SOSButton } from "@/components/SOSButton";
 import { Button, Card, Notice, Progress, Screen, T } from "@/components/ui";
 import { errorKey } from "@/lib/errors";
@@ -309,6 +310,17 @@ export default function Home() {
           </Notice>
         ) : null}
 
+        {home.data?.level && !needsDocs ? (
+          <Pressable accessibilityRole="button" onPress={() => router.push("/level")}>
+            <Card>
+              <View style={styles.row}>
+                <LevelBadge level={home.data.level} label={t("rider.level.home", { level: t(`rider.level.${home.data.level}`) })} />
+                <T style={[styles.flex, styles.levelHint]}>{`${home.data.level === "gold" ? t("rider.level.homeTop") : t("rider.level.homeHint")} ›`}</T>
+              </View>
+            </Card>
+          </Pressable>
+        ) : null}
+
         {(incentives.data?.length ?? 0) > 0 ? (
           <Card>
             <T variant="muted">{t("rider.bonus.title")}</T>
@@ -324,6 +336,7 @@ export default function Home() {
                     ? t("rider.bonus.earned")
                     : t("rider.bonus.progress", { done: b.trips_done ?? 0, target: b.trips_target, left: b.trips_target - (b.trips_done ?? 0) })}
                 </T>
+                {b.level_extra_paise ? <T variant="muted">{t("rider.bonus.level", { amount: money(b.level_extra_paise) })}</T> : null}
               </View>
             ))}
           </Card>
@@ -389,6 +402,7 @@ const styles = StyleSheet.create({
   notice: { backgroundColor: "#FFF4D6", borderRadius: radius.md, padding: space.md, gap: space.xs },
   offerTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   payout: { fontSize: 30, fontWeight: "700" },
+  levelHint: { textAlign: "right", color: colors.brandDark },
   strong: { fontWeight: "700" },
   extra: { color: colors.brandDark, fontWeight: "600" },
   added: { fontSize: 20, fontWeight: "700" },

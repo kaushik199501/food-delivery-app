@@ -21,6 +21,7 @@ const RULES: [RegExp, string, string][] = [
   [/^\/v1\/dispatch\/admin\/shifts\/[^/]+\/cancel$/, "POST", "Called off a rider shift"],
   [/^\/v1\/dispatch\/admin\/boosts/, "POST", "Switched extra rider pay on"],
   [/^\/v1\/dispatch\/admin\/boosts/, "DELETE", "Switched extra rider pay off"],
+  [/^\/v1\/dispatch\/admin\/rider-levels/, "PUT", "Changed the rider level rules"],
   [/^\/v1\/dispatch\/admin\/settings/, "PUT", "Changed dispatch settings"],
   [/^\/v1\/admin\/member-plans/, "", "Changed membership plans"],
   [/^\/v1\/admin\/referrals\/rules$/, "PUT", "Changed invite rules"],

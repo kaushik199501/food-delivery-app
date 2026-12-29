@@ -244,6 +244,21 @@ paths:
       responses:
         "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/RiderRules" } } } }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/rider-levels:
+    get:
+      operationId: getLevelRules
+      summary: What silver and gold riders need and get (admin)
+      responses:
+        "200": { description: Rules, content: { application/json: { schema: { $ref: "#/components/schemas/LevelRules" } } } }
+    put:
+      operationId: putLevelRules
+      summary: Change the level rules; fields left out keep their value (admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LevelRulesInput" } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/LevelRules" } } } }
+        "400": { $ref: "#/components/responses/Error" }
   /v1/dispatch/admin/riders:
     get:
       operationId: adminListRiders
@@ -321,6 +336,12 @@ paths:
         "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/Incentive" } } } }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/rider/level:
+    get:
+      operationId: getRiderLevel
+      summary: The rider's level, the numbers behind it and what each level needs and gives (rider)
+      responses:
+        "200": { description: Level, content: { application/json: { schema: { $ref: "#/components/schemas/RiderLevel" } } } }
   /v1/dispatch/rider/shifts:
     get:
       operationId: listRiderShifts
@@ -510,6 +531,68 @@ components:
       description: Wait at the door
       content: { application/json: { schema: { $ref: "#/components/schemas/Unreachable" } } }
   schemas:
+    Level: { type: string, enum: [bronze, silver, gold] }
+    LevelRules:
+      type: object
+      required: [silver_trips, silver_rating, silver_acceptance_pct, silver_completion_pct, silver_early_days, silver_bonus_pct, gold_trips, gold_rating, gold_acceptance_pct, gold_completion_pct, gold_early_days, gold_bonus_pct]
+      properties:
+        silver_trips: { type: integer }
+        silver_rating: { type: number, format: double, description: "Average stars, 1 to 5" }
+        silver_acceptance_pct: { type: integer }
+        silver_completion_pct: { type: integer }
+        silver_early_days: { type: integer, description: "Shifts open this many days sooner" }
+        silver_bonus_pct: { type: integer, description: "More on daily bonuses" }
+        gold_trips: { type: integer }
+        gold_rating: { type: number, format: double, description: "Average stars, 1 to 5" }
+        gold_acceptance_pct: { type: integer }
+        gold_completion_pct: { type: integer }
+        gold_early_days: { type: integer, description: "Shifts open this many days sooner" }
+        gold_bonus_pct: { type: integer, description: "More on daily bonuses" }
+    LevelRulesInput:
+      type: object
+      additionalProperties: false
+      properties:
+        silver_trips: { type: integer }
+        silver_rating: { type: number, format: double, description: "Average stars, 1 to 5" }
+        silver_acceptance_pct: { type: integer }
+        silver_completion_pct: { type: integer }
+        silver_early_days: { type: integer, description: "Shifts open this many days sooner" }
+        silver_bonus_pct: { type: integer, description: "More on daily bonuses" }
+        gold_trips: { type: integer }
+        gold_rating: { type: number, format: double, description: "Average stars, 1 to 5" }
+        gold_acceptance_pct: { type: integer }
+        gold_completion_pct: { type: integer }
+        gold_early_days: { type: integer, description: "Shifts open this many days sooner" }
+        gold_bonus_pct: { type: integer, description: "More on daily bonuses" }
+    LevelGoal:
+      type: object
+      required: [trips, rating, acceptance_pct, completion_pct, early_days, bonus_pct]
+      properties:
+        trips: { type: integer }
+        rating: { type: number, format: double }
+        acceptance_pct: { type: integer }
+        completion_pct: { type: integer }
+        early_days: { type: integer }
+        bonus_pct: { type: integer }
+    RiderLevel:
+      type: object
+      required: [level, heading, review_on, days, stats, silver, gold]
+      properties:
+        level: { $ref: "#/components/schemas/Level" }
+        heading: { $ref: "#/components/schemas/Level" }
+        review_on: { type: string, format: date, description: "The next Monday; a level only goes down then, to `heading`" }
+        days: { type: integer, description: "How many days the numbers cover" }
+        stats:
+          type: object
+          required: [trips]
+          description: A number left out is too young to judge and never holds a rider back
+          properties:
+            trips: { type: integer }
+            rating: { type: number, format: double }
+            acceptance_pct: { type: integer }
+            completion_pct: { type: integer }
+        silver: { $ref: "#/components/schemas/LevelGoal" }
+        gold: { $ref: "#/components/schemas/LevelGoal" }
     Shift:
       type: object
       required: [id, starts_at, ends_at, bonus_paise, seats_left, status, online_minutes]
@@ -522,6 +605,7 @@ components:
         seats_left: { type: integer }
         status: { type: string, enum: [open, booked, attended, missed] }
         online_minutes: { type: integer }
+        early: { type: boolean, description: "Open to this rider's level before others" }
     RiderShifts:
       type: object
       required: [shifts, past, cancel_minutes, attend_pct]
@@ -651,6 +735,7 @@ components:
         cash_limit_paise: { type: integer, format: int64, description: "At or above it, no cash orders until a deposit" }
         boost: { $ref: "#/components/schemas/Boost" }
         next_shift: { $ref: "#/components/schemas/Shift" }
+        level: { $ref: "#/components/schemas/Level" }
     KYCStatus: { type: string, enum: [none, verified, failed] }
     Vehicle: { type: string, enum: [bicycle, scooter, motorbike, ev_scooter] }
     KYCCheck:
@@ -692,8 +777,8 @@ components:
       allOf:
         - { $ref: "#/components/schemas/RiderProfile" }
         - type: object
-          required: [online, busy]
-          properties: { online: { type: boolean }, busy: { type: boolean } }
+          required: [online, busy, level]
+          properties: { online: { type: boolean }, busy: { type: boolean }, level: { $ref: "#/components/schemas/Level" } }
     Deposit:
       type: object
       required: [id, amount_paise, method, reference, created_at]
@@ -737,6 +822,7 @@ components:
         active: { type: boolean }
         trips_done: { type: integer, description: "Rider view: deliveries today, up to the target" }
         earned: { type: boolean, description: "Rider view: bonus already earned today" }
+        level_extra_paise: { type: integer, format: int64, description: "Rider view: the part of bonus_paise their level adds" }
     RiderWeek:
       type: object
       required: [week, trips, trip_pay_paise, tips_paise, bonus_paise, earned_paise, cash_paise, deposit_paise, net_paise]
