@@ -7,6 +7,7 @@ import { useState, type FormEvent } from "react";
 import { RiderPayouts } from "@/components/RiderPayouts";
 import { Empty, ErrorNote, Pill, rupees } from "@/components/ui";
 import { bpsToPercent, istDate, lastWeek, percentToBps, utrProblem, week, weekLabel, weekOver } from "@/lib/finance";
+import { saveFile } from "@/lib/download";
 import { useSession } from "@/lib/session";
 
 type Tab = "payouts" | "riders" | "tax" | "settings";
@@ -15,17 +16,6 @@ const STATUS_LABEL: Record<Payout["status"], string> = { ready: "ready to send",
 
 function apiError(error: unknown, fallback: string): Error {
   return new Error((error as { error?: { message?: string } } | undefined)?.error?.message ?? fallback);
-}
-
-function save(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 /** Money out to restaurants and the figures the accountant needs (#25). */
@@ -104,7 +94,7 @@ function PayoutsTab() {
 
   async function invoice(p: Payout) {
     const res = await api.ledger.GET("/v1/ledger/payouts/{payoutID}/invoice.pdf", { params: { path: { payoutID: p.id } }, parseAs: "blob", cache: "no-store" });
-    if (res.data instanceof Blob) save(res.data, `invoice-${p.invoice_no.replaceAll("/", "-")}.pdf`);
+    if (res.data instanceof Blob) saveFile(res.data, `invoice-${p.invoice_no.replaceAll("/", "-")}.pdf`);
     else setNote("Could not download the invoice.");
   }
 
@@ -295,7 +285,7 @@ function TaxTab() {
     const opts = { params: { query: { from, to } }, parseAs: "blob" as const, cache: "no-store" as const };
     const res =
       kind === "sales" ? await api.ledger.GET("/v1/ledger/admin/exports/sales.csv", opts) : await api.ledger.GET("/v1/ledger/admin/exports/payouts.csv", opts);
-    if (res.data instanceof Blob) save(res.data, `${kind}-${from}-to-${to}.csv`);
+    if (res.data instanceof Blob) saveFile(res.data, `${kind}-${from}-to-${to}.csv`);
     else setProblem(apiError(res.error, "Could not export").message);
   }
   const s = sum.data;

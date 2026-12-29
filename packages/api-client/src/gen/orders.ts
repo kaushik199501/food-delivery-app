@@ -1878,6 +1878,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Orders, sales, delivery time and cancellations by day and zone (operations, finance, marketing, restaurants)
+         * @description Kolkata days by the time the order reached the restaurant. Checkouts nobody paid for are left out.
+         */
+        get: operations["getAnalytics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/analytics/cohorts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many new customers of each week or month ordered again */
+        get: operations["getCohorts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/risk/accounts": {
         parameters: {
             query?: never;
@@ -2058,6 +2095,58 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Analytics: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            rows: components["schemas"]["AnalyticsDay"][];
+            reasons: components["schemas"]["AnalyticsReason"][];
+        };
+        AnalyticsDay: {
+            /** Format: date */
+            day: string;
+            /**
+             * Format: uuid
+             * @description Missing for orders placed before zones were kept
+             */
+            zone_id?: string;
+            orders: number;
+            delivered: number;
+            rejected: number;
+            cancelled: number;
+            /**
+             * Format: int64
+             * @description Food in delivered orders, after the restaurants' own discounts
+             */
+            sales_paise: number;
+            /** @description Delivered by a rider; the orders behind delivery_seconds and late */
+            timed: number;
+            /**
+             * Format: int64
+             * @description Order to door, added up
+             */
+            delivery_seconds: number;
+            /** @description Later than the time first promised */
+            late: number;
+        };
+        AnalyticsReason: {
+            /** Format: uuid */
+            zone_id?: string;
+            /** @enum {string} */
+            status: "cancelled" | "rejected";
+            reason: string;
+            orders: number;
+        };
+        Cohort: {
+            /**
+             * Format: date
+             * @description Monday of the week or first of the month
+             */
+            start: string;
+            /** @description First: customers in the group. Then how many of them ordered 1, 2, 3... periods later */
+            active: number[];
+        };
         ErrorBody: {
             error: {
                 code: string;
@@ -6739,6 +6828,58 @@ export interface operations {
                 };
             };
             409: components["responses"]["Error"];
+        };
+    };
+    getAnalytics: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description Included; at most 366 days */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per day and zone with any orders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Analytics"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    getCohorts: {
+        parameters: {
+            query: {
+                by: "week" | "month";
+                /** @description Customers whose first order was in this zone */
+                zone_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The last 8 weeks or 6 months, oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cohorts: components["schemas"]["Cohort"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
         };
     };
     listRiskAccounts: {

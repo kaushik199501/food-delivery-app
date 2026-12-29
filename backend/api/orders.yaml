@@ -1387,6 +1387,37 @@ paths:
       responses:
         "200": { description: Closed, content: { application/json: { schema: { type: object, properties: { status: { type: string } } } } } }
         "409": { $ref: "#/components/responses/Error" }
+  /v1/admin/analytics:
+    get:
+      operationId: getAnalytics
+      summary: Orders, sales, delivery time and cancellations by day and zone (operations, finance, marketing, restaurants)
+      description: Kolkata days by the time the order reached the restaurant. Checkouts nobody paid for are left out.
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date }, description: "Included; at most 366 days" }
+      responses:
+        "200":
+          description: One row per day and zone with any orders
+          content: { application/json: { schema: { $ref: "#/components/schemas/Analytics" } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/admin/analytics/cohorts:
+    get:
+      operationId: getCohorts
+      summary: How many new customers of each week or month ordered again
+      parameters:
+        - { name: by, in: query, required: true, schema: { type: string, enum: [week, month] } }
+        - { name: zone_id, in: query, schema: { type: string, format: uuid }, description: Customers whose first order was in this zone }
+      responses:
+        "200":
+          description: The last 8 weeks or 6 months, oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cohorts]
+                properties:
+                  cohorts: { type: array, items: { $ref: "#/components/schemas/Cohort" } }
+        "400": { $ref: "#/components/responses/Error" }
   /v1/admin/risk/accounts:
     get:
       operationId: listRiskAccounts
@@ -1574,6 +1605,44 @@ components:
             required: [orders]
             properties: { orders: { type: array, items: { $ref: "#/components/schemas/Order" } } }
   schemas:
+    Analytics:
+      type: object
+      required: [from, to, rows, reasons]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        rows: { type: array, items: { $ref: "#/components/schemas/AnalyticsDay" } }
+        reasons:
+          type: array
+          items: { $ref: "#/components/schemas/AnalyticsReason" }
+    AnalyticsDay:
+      type: object
+      required: [day, orders, delivered, rejected, cancelled, sales_paise, timed, delivery_seconds, late]
+      properties:
+        day: { type: string, format: date }
+        zone_id: { type: string, format: uuid, description: Missing for orders placed before zones were kept }
+        orders: { type: integer }
+        delivered: { type: integer }
+        rejected: { type: integer }
+        cancelled: { type: integer }
+        sales_paise: { type: integer, format: int64, description: "Food in delivered orders, after the restaurants' own discounts" }
+        timed: { type: integer, description: Delivered by a rider; the orders behind delivery_seconds and late }
+        delivery_seconds: { type: integer, format: int64, description: "Order to door, added up" }
+        late: { type: integer, description: Later than the time first promised }
+    AnalyticsReason:
+      type: object
+      required: [status, reason, orders]
+      properties:
+        zone_id: { type: string, format: uuid }
+        status: { type: string, enum: [cancelled, rejected] }
+        reason: { type: string }
+        orders: { type: integer }
+    Cohort:
+      type: object
+      required: [start, active]
+      properties:
+        start: { type: string, format: date, description: Monday of the week or first of the month }
+        active: { type: array, items: { type: integer }, description: "First: customers in the group. Then how many of them ordered 1, 2, 3... periods later" }
     ErrorBody:
       type: object
       required: [error]

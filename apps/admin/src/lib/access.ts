@@ -17,6 +17,7 @@ export const ROLE_LABELS: Record<StaffRoleName, { label: string; hint: string }>
 /** Pages and the staff roles (besides admin) that can open them. */
 export const PAGE_ROLES: Record<string, StaffRoleName[]> = {
   "/orders": ["staff_ops", "staff_support", "staff_finance"],
+  "/analytics": ["staff_ops", "staff_finance", "staff_marketing", "staff_catalog"],
   "/parties": ["staff_support", "staff_ops", "staff_finance"],
   "/live": ["staff_ops", "staff_support"],
   "/restaurants": ["staff_catalog", "staff_ops", "staff_support", "staff_marketing", "staff_finance"],

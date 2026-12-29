@@ -101,6 +101,10 @@ In the admin panel, **Settings → Rider levels**, set silver to a few deliverie
 
 In the rider app open **Earnings → Withdraw or take an advance**. A verified rider with at least ₹100 due, after the cash they hold, can withdraw it for ₹5; the money goes through a test bank (an account ending 0000 is refused and the balance stays). For an advance without waiting four weeks, set **Settings → Rider pay → Days of earning before a first advance** to 0 in the admin panel. Finance sees every payout under **Finance → Rider payouts**.
 
+### Analytics
+
+In the admin panel open **Analytics** for orders, sales, delivery time and cancellations by day and zone, against the days before. Point at a bar for that day's figure. **Download CSV** gives the same figures as a spreadsheet, and **Customers who came back** shows how many new customers of each week or month ordered again. Orders delivered long after they were placed, as test orders often are, make the delivery time look very long.
+
 ### Fraud checks
 
 On the website, order with the first-order coupon, log out, make a second account in the same browser and try the coupon again: the cart says it was already used from this phone. With a third account a case shows up within ten minutes in the admin panel under **Fraud checks**, where you can limit or block an account, unblock it, or close the case.

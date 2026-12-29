@@ -90,6 +90,7 @@ type Service struct {
 	badges      badgeCache
 	plans       planCache
 	benchmarks  benchmarkCache // comparisons with nearby outlets (#47)
+	cohorts     cohortCache    // returning customers (#54)
 	// Tills (#48).
 	pos          PosCatalog
 	posLocal     bool

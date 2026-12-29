@@ -68,6 +68,21 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   `PAYMENTS_RETURN_ORIGINS`, so a forged return address can't send a customer elsewhere.
 - `GET /v1/offers` is public: the restaurant page shows offers before login.
 
+### Analytics (#54)
+
+`orders/analytics.go`; admin page **Analytics** (operations, finance, marketing, restaurants).
+
+- `GET /v1/admin/analytics?from&to` answers one row per Kolkata day and zone (at most 366 days) with sums, never averages, plus
+  the reasons orders were lost. The page (`lib/analytics.ts`) adds up those rows for the charts, the tables and the CSV, so they
+  always agree. The comparison is a second request for the same number of days before.
+- Days go by `placed_at`, when the order reached the restaurant. Checkouts nobody paid for are left out. Sales are the food in
+  delivered orders after the restaurant's own discount, as on the restaurant's own Sales page. Delivery time covers rider
+  deliveries only; late means later than the time first promised.
+- `GET /v1/admin/analytics/cohorts?by=week|month&zone_id` groups customers by their first delivered order and counts how many of
+  them ordered in each period after it. It reads the index `orders_customer_delivered` and is kept for 10 minutes.
+- Orders carry a zone since #50; older ones show as "Zone not recorded". The CSVs are made in the browser, with text that a
+  spreadsheet would run as a formula made harmless.
+
 ### Fraud checks (#53)
 
 `orders/risk.go`, `dispatch/risk.go` and `platform/people`; admin page **Fraud checks**. Rules point, people decide.

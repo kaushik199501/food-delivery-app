@@ -318,6 +318,170 @@ func (q *Queries) AdminParties(ctx context.Context, arg AdminPartiesParams) ([]O
 	return items, nil
 }
 
+const analyticsCohorts = `-- name: AnalyticsCohorts :many
+SELECT c.start, (date_trunc(CAST($1 AS text), o.placed_at AT TIME ZONE 'Asia/Kolkata'))::date AS period,
+       count(DISTINCT c.customer_id)::int AS customers
+FROM (
+    SELECT n.customer_id, (date_trunc(CAST($1 AS text), n.placed_at AT TIME ZONE 'Asia/Kolkata'))::date AS start
+    FROM (
+        SELECT DISTINCT ON (f.customer_id) f.customer_id, f.placed_at, f.zone_id
+        FROM orders.orders f WHERE f.status = 'delivered'
+        ORDER BY f.customer_id, f.placed_at
+    ) n
+    WHERE n.placed_at >= CAST($2 AS timestamptz) AND ($3::uuid IS NULL OR n.zone_id = $3::uuid)
+) c JOIN orders.orders o ON o.customer_id = c.customer_id AND o.status = 'delivered'
+GROUP BY 1, 2 ORDER BY 1, 2
+`
+
+type AnalyticsCohortsParams struct {
+	Unit   string        `json:"unit"`
+	FromAt time.Time     `json:"from_at"`
+	ZoneID uuid.NullUUID `json:"zone_id"`
+}
+
+type AnalyticsCohortsRow struct {
+	Start     pgtype.Date `json:"start"`
+	Period    pgtype.Date `json:"period"`
+	Customers int32       `json:"customers"`
+}
+
+// Customers grouped by the week or month of their first delivered order, and
+// how many of each group ordered in every period since. A zone means the
+// zone of the first order.
+func (q *Queries) AnalyticsCohorts(ctx context.Context, arg AnalyticsCohortsParams) ([]AnalyticsCohortsRow, error) {
+	rows, err := q.db.Query(ctx, analyticsCohorts, arg.Unit, arg.FromAt, arg.ZoneID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AnalyticsCohortsRow{}
+	for rows.Next() {
+		var i AnalyticsCohortsRow
+		if err := rows.Scan(&i.Start, &i.Period, &i.Customers); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const analyticsDays = `-- name: AnalyticsDays :many
+
+SELECT (date_trunc('day', placed_at AT TIME ZONE 'Asia/Kolkata'))::date AS day, zone_id,
+       count(*)::int AS orders,
+       count(*) FILTER (WHERE status = 'delivered')::int AS delivered,
+       count(*) FILTER (WHERE status = 'rejected')::int AS rejected,
+       count(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
+       coalesce(sum(items_total_paise - restaurant_discount_paise) FILTER (WHERE status = 'delivered'), 0)::bigint AS sales_paise,
+       count(*) FILTER (WHERE status = 'delivered' AND fulfilment = 'delivery' AND delivered_at IS NOT NULL)::int AS timed,
+       coalesce(sum(extract(epoch FROM delivered_at - placed_at)) FILTER (WHERE status = 'delivered' AND fulfilment = 'delivery'), 0)::bigint AS delivery_seconds,
+       count(*) FILTER (WHERE status = 'delivered' AND fulfilment = 'delivery' AND eta_minutes > 0
+                          AND delivered_at > placed_at + eta_minutes * interval '1 minute')::int AS late
+FROM orders.orders
+WHERE placed_at >= $1 AND placed_at < $2 AND status NOT IN ('awaiting_payment', 'scheduled') AND cancel_reason <> $3
+GROUP BY 1, 2 ORDER BY 1, 2
+`
+
+type AnalyticsDaysParams struct {
+	FromAt time.Time `json:"from_at"`
+	ToAt   time.Time `json:"to_at"`
+	Unpaid string    `json:"unpaid"`
+}
+
+type AnalyticsDaysRow struct {
+	Day             pgtype.Date   `json:"day"`
+	ZoneID          uuid.NullUUID `json:"zone_id"`
+	Orders          int32         `json:"orders"`
+	Delivered       int32         `json:"delivered"`
+	Rejected        int32         `json:"rejected"`
+	Cancelled       int32         `json:"cancelled"`
+	SalesPaise      int64         `json:"sales_paise"`
+	Timed           int32         `json:"timed"`
+	DeliverySeconds int64         `json:"delivery_seconds"`
+	Late            int32         `json:"late"`
+}
+
+// ---------- Analytics for staff (#54) ----------
+// One row per Kolkata day and zone. Checkouts nobody paid for never became orders.
+func (q *Queries) AnalyticsDays(ctx context.Context, arg AnalyticsDaysParams) ([]AnalyticsDaysRow, error) {
+	rows, err := q.db.Query(ctx, analyticsDays, arg.FromAt, arg.ToAt, arg.Unpaid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AnalyticsDaysRow{}
+	for rows.Next() {
+		var i AnalyticsDaysRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.ZoneID,
+			&i.Orders,
+			&i.Delivered,
+			&i.Rejected,
+			&i.Cancelled,
+			&i.SalesPaise,
+			&i.Timed,
+			&i.DeliverySeconds,
+			&i.Late,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const analyticsReasons = `-- name: AnalyticsReasons :many
+SELECT zone_id, status, cancel_reason, count(*)::int AS orders
+FROM orders.orders
+WHERE placed_at >= $1 AND placed_at < $2 AND status IN ('cancelled', 'rejected') AND cancel_reason <> $3
+GROUP BY 1, 2, 3 ORDER BY 4 DESC, 3 LIMIT 200
+`
+
+type AnalyticsReasonsParams struct {
+	FromAt time.Time `json:"from_at"`
+	ToAt   time.Time `json:"to_at"`
+	Unpaid string    `json:"unpaid"`
+}
+
+type AnalyticsReasonsRow struct {
+	ZoneID       uuid.NullUUID `json:"zone_id"`
+	Status       string        `json:"status"`
+	CancelReason string        `json:"cancel_reason"`
+	Orders       int32         `json:"orders"`
+}
+
+func (q *Queries) AnalyticsReasons(ctx context.Context, arg AnalyticsReasonsParams) ([]AnalyticsReasonsRow, error) {
+	rows, err := q.db.Query(ctx, analyticsReasons, arg.FromAt, arg.ToAt, arg.Unpaid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AnalyticsReasonsRow{}
+	for rows.Next() {
+		var i AnalyticsReasonsRow
+		if err := rows.Scan(
+			&i.ZoneID,
+			&i.Status,
+			&i.CancelReason,
+			&i.Orders,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const assignRider = `-- name: AssignRider :exec
 UPDATE orders.orders SET rider_id = $1, updated_at = now() WHERE id = $2
 `

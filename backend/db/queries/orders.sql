@@ -1088,3 +1088,44 @@ DELETE FROM orders.risk_accounts WHERE customer_id = @customer_id;
 
 -- name: ListRiskAccounts :many
 SELECT customer_id FROM orders.risk_accounts ORDER BY decided_at DESC, customer_id LIMIT @lim OFFSET @off;
+
+-- ---------- Analytics for staff (#54) ----------
+
+-- name: AnalyticsDays :many
+-- One row per Kolkata day and zone. Checkouts nobody paid for never became orders.
+SELECT (date_trunc('day', placed_at AT TIME ZONE 'Asia/Kolkata'))::date AS day, zone_id,
+       count(*)::int AS orders,
+       count(*) FILTER (WHERE status = 'delivered')::int AS delivered,
+       count(*) FILTER (WHERE status = 'rejected')::int AS rejected,
+       count(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
+       coalesce(sum(items_total_paise - restaurant_discount_paise) FILTER (WHERE status = 'delivered'), 0)::bigint AS sales_paise,
+       count(*) FILTER (WHERE status = 'delivered' AND fulfilment = 'delivery' AND delivered_at IS NOT NULL)::int AS timed,
+       coalesce(sum(extract(epoch FROM delivered_at - placed_at)) FILTER (WHERE status = 'delivered' AND fulfilment = 'delivery'), 0)::bigint AS delivery_seconds,
+       count(*) FILTER (WHERE status = 'delivered' AND fulfilment = 'delivery' AND eta_minutes > 0
+                          AND delivered_at > placed_at + eta_minutes * interval '1 minute')::int AS late
+FROM orders.orders
+WHERE placed_at >= @from_at AND placed_at < @to_at AND status NOT IN ('awaiting_payment', 'scheduled') AND cancel_reason <> @unpaid
+GROUP BY 1, 2 ORDER BY 1, 2;
+
+-- name: AnalyticsReasons :many
+SELECT zone_id, status, cancel_reason, count(*)::int AS orders
+FROM orders.orders
+WHERE placed_at >= @from_at AND placed_at < @to_at AND status IN ('cancelled', 'rejected') AND cancel_reason <> @unpaid
+GROUP BY 1, 2, 3 ORDER BY 4 DESC, 3 LIMIT 200;
+
+-- name: AnalyticsCohorts :many
+-- Customers grouped by the week or month of their first delivered order, and
+-- how many of each group ordered in every period since. A zone means the
+-- zone of the first order.
+SELECT c.start, (date_trunc(CAST(@unit AS text), o.placed_at AT TIME ZONE 'Asia/Kolkata'))::date AS period,
+       count(DISTINCT c.customer_id)::int AS customers
+FROM (
+    SELECT n.customer_id, (date_trunc(CAST(@unit AS text), n.placed_at AT TIME ZONE 'Asia/Kolkata'))::date AS start
+    FROM (
+        SELECT DISTINCT ON (f.customer_id) f.customer_id, f.placed_at, f.zone_id
+        FROM orders.orders f WHERE f.status = 'delivered'
+        ORDER BY f.customer_id, f.placed_at
+    ) n
+    WHERE n.placed_at >= CAST(@from_at AS timestamptz) AND (sqlc.narg('zone_id')::uuid IS NULL OR n.zone_id = sqlc.narg('zone_id')::uuid)
+) c JOIN orders.orders o ON o.customer_id = c.customer_id AND o.status = 'delivered'
+GROUP BY 1, 2 ORDER BY 1, 2;
