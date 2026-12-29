@@ -12,6 +12,83 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const adClicksBefore = `-- name: AdClicksBefore :one
+SELECT EXISTS (SELECT 1 FROM catalog.ad_clicks a WHERE a.campaign_id = $1 AND a.visitor = $2 AND a.price_paise > 0 AND a.created_at > $3) AS seen,
+       (SELECT count(*) FROM catalog.ad_clicks b WHERE b.address = $4 AND b.price_paise > 0 AND b.created_at > $3)::bigint AS from_address
+`
+
+type AdClicksBeforeParams struct {
+	CampaignID uuid.UUID          `json:"campaign_id"`
+	Visitor    []byte             `json:"visitor"`
+	Since      pgtype.Timestamptz `json:"since"`
+	Address    []byte             `json:"address"`
+}
+
+type AdClicksBeforeRow struct {
+	Seen        bool  `json:"seen"`
+	FromAddress int64 `json:"from_address"`
+}
+
+// Whether this visitor was already charged for, and how many paid clicks came from the address.
+func (q *Queries) AdClicksBefore(ctx context.Context, arg AdClicksBeforeParams) (AdClicksBeforeRow, error) {
+	row := q.db.QueryRow(ctx, adClicksBefore,
+		arg.CampaignID,
+		arg.Visitor,
+		arg.Since,
+		arg.Address,
+	)
+	var i AdClicksBeforeRow
+	err := row.Scan(&i.Seen, &i.FromAddress)
+	return i, err
+}
+
+const adTotals = `-- name: AdTotals :one
+SELECT coalesce(sum(shown), 0)::bigint AS shown, coalesce(sum(clicks), 0)::bigint AS clicks, coalesce(sum(spend_paise), 0)::bigint AS spend_paise,
+       coalesce(sum(orders), 0)::bigint AS orders, coalesce(sum(sales_paise), 0)::bigint AS sales_paise,
+       (SELECT count(*) FROM catalog.ad_campaigns WHERE status = 'review')::bigint AS waiting
+FROM catalog.ad_days WHERE day >= $1
+`
+
+type AdTotalsRow struct {
+	Shown      int64 `json:"shown"`
+	Clicks     int64 `json:"clicks"`
+	SpendPaise int64 `json:"spend_paise"`
+	Orders     int64 `json:"orders"`
+	SalesPaise int64 `json:"sales_paise"`
+	Waiting    int64 `json:"waiting"`
+}
+
+func (q *Queries) AdTotals(ctx context.Context, since pgtype.Date) (AdTotalsRow, error) {
+	row := q.db.QueryRow(ctx, adTotals, since)
+	var i AdTotalsRow
+	err := row.Scan(
+		&i.Shown,
+		&i.Clicks,
+		&i.SpendPaise,
+		&i.Orders,
+		&i.SalesPaise,
+		&i.Waiting,
+	)
+	return i, err
+}
+
+const addAdShown = `-- name: AddAdShown :exec
+INSERT INTO catalog.ad_days (campaign_id, day, shown)
+SELECT unnest($1::uuid[]), unnest($2::date[]), unnest($3::bigint[])
+ON CONFLICT (campaign_id, day) DO UPDATE SET shown = catalog.ad_days.shown + EXCLUDED.shown
+`
+
+type AddAdShownParams struct {
+	CampaignIds []uuid.UUID   `json:"campaign_ids"`
+	Days        []pgtype.Date `json:"days"`
+	Shown       []int64       `json:"shown"`
+}
+
+func (q *Queries) AddAdShown(ctx context.Context, arg AddAdShownParams) error {
+	_, err := q.db.Exec(ctx, addAdShown, arg.CampaignIds, arg.Days, arg.Shown)
+	return err
+}
+
 const addFavouriteItem = `-- name: AddFavouriteItem :execrows
 INSERT INTO catalog.favourites (user_id, restaurant_id, item_id)
 SELECT $1, i.restaurant_id, i.id FROM catalog.menu_items i WHERE i.id = $2
@@ -70,6 +147,91 @@ func (q *Queries) AddToFavouriteList(ctx context.Context, arg AddToFavouriteList
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const adminAds = `-- name: AdminAds :many
+SELECT c.id, c.restaurant_id, c.bid_paise, c.daily_budget_paise, c.in_home, c.in_search, c.starts_on, c.ends_on, c.status, c.note, c.created_by, c.decided_by, c.decided_at, c.created_at, c.updated_at, r.name, r.area, r.rating, r.rating_count,
+       coalesce(d.shown, 0)::bigint AS shown, coalesce(d.clicks, 0)::bigint AS clicks, coalesce(d.spend_paise, 0)::bigint AS spend_paise,
+       coalesce(d.orders, 0)::bigint AS orders, coalesce(d.sales_paise, 0)::bigint AS sales_paise
+FROM catalog.ad_campaigns c
+JOIN catalog.restaurants r ON r.id = c.restaurant_id
+LEFT JOIN LATERAL (
+    SELECT sum(x.shown) AS shown, sum(x.clicks) AS clicks, sum(x.spend_paise) AS spend_paise, sum(x.orders) AS orders, sum(x.sales_paise) AS sales_paise
+    FROM catalog.ad_days x WHERE x.campaign_id = c.id AND x.day >= $1
+) d ON true
+WHERE ($2::text IS NULL OR c.status = $2::text)
+ORDER BY c.created_at DESC, c.id
+LIMIT $4 OFFSET $3
+`
+
+type AdminAdsParams struct {
+	Since    pgtype.Date `json:"since"`
+	Status   pgtype.Text `json:"status"`
+	SkipRows int32       `json:"skip_rows"`
+	MaxRows  int32       `json:"max_rows"`
+}
+
+type AdminAdsRow struct {
+	CatalogAdCampaign CatalogAdCampaign `json:"catalog_ad_campaign"`
+	Name              string            `json:"name"`
+	Area              string            `json:"area"`
+	Rating            float64           `json:"rating"`
+	RatingCount       int32             `json:"rating_count"`
+	Shown             int64             `json:"shown"`
+	Clicks            int64             `json:"clicks"`
+	SpendPaise        int64             `json:"spend_paise"`
+	Orders            int64             `json:"orders"`
+	SalesPaise        int64             `json:"sales_paise"`
+}
+
+func (q *Queries) AdminAds(ctx context.Context, arg AdminAdsParams) ([]AdminAdsRow, error) {
+	rows, err := q.db.Query(ctx, adminAds,
+		arg.Since,
+		arg.Status,
+		arg.SkipRows,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AdminAdsRow{}
+	for rows.Next() {
+		var i AdminAdsRow
+		if err := rows.Scan(
+			&i.CatalogAdCampaign.ID,
+			&i.CatalogAdCampaign.RestaurantID,
+			&i.CatalogAdCampaign.BidPaise,
+			&i.CatalogAdCampaign.DailyBudgetPaise,
+			&i.CatalogAdCampaign.InHome,
+			&i.CatalogAdCampaign.InSearch,
+			&i.CatalogAdCampaign.StartsOn,
+			&i.CatalogAdCampaign.EndsOn,
+			&i.CatalogAdCampaign.Status,
+			&i.CatalogAdCampaign.Note,
+			&i.CatalogAdCampaign.CreatedBy,
+			&i.CatalogAdCampaign.DecidedBy,
+			&i.CatalogAdCampaign.DecidedAt,
+			&i.CatalogAdCampaign.CreatedAt,
+			&i.CatalogAdCampaign.UpdatedAt,
+			&i.Name,
+			&i.Area,
+			&i.Rating,
+			&i.RatingCount,
+			&i.Shown,
+			&i.Clicks,
+			&i.SpendPaise,
+			&i.Orders,
+			&i.SalesPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const adminListRestaurants = `-- name: AdminListRestaurants :many
@@ -193,6 +355,77 @@ func (q *Queries) CategoryExists(ctx context.Context, arg CategoryExistsParams) 
 	return ok, err
 }
 
+const changeAd = `-- name: ChangeAd :one
+UPDATE catalog.ad_campaigns
+SET bid_paise = $1, daily_budget_paise = $2, in_home = $3, in_search = $4,
+    ends_on = $5, status = $6, updated_at = now()
+WHERE id = $7
+RETURNING id, restaurant_id, bid_paise, daily_budget_paise, in_home, in_search, starts_on, ends_on, status, note, created_by, decided_by, decided_at, created_at, updated_at
+`
+
+type ChangeAdParams struct {
+	BidPaise         int64       `json:"bid_paise"`
+	DailyBudgetPaise int64       `json:"daily_budget_paise"`
+	InHome           bool        `json:"in_home"`
+	InSearch         bool        `json:"in_search"`
+	EndsOn           pgtype.Date `json:"ends_on"`
+	Status           string      `json:"status"`
+	ID               uuid.UUID   `json:"id"`
+}
+
+func (q *Queries) ChangeAd(ctx context.Context, arg ChangeAdParams) (CatalogAdCampaign, error) {
+	row := q.db.QueryRow(ctx, changeAd,
+		arg.BidPaise,
+		arg.DailyBudgetPaise,
+		arg.InHome,
+		arg.InSearch,
+		arg.EndsOn,
+		arg.Status,
+		arg.ID,
+	)
+	var i CatalogAdCampaign
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.BidPaise,
+		&i.DailyBudgetPaise,
+		&i.InHome,
+		&i.InSearch,
+		&i.StartsOn,
+		&i.EndsOn,
+		&i.Status,
+		&i.Note,
+		&i.CreatedBy,
+		&i.DecidedBy,
+		&i.DecidedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const chargeAdClick = `-- name: ChargeAdClick :execrows
+UPDATE catalog.ad_days d SET clicks = clicks + 1, spend_paise = d.spend_paise + $1
+FROM catalog.ad_campaigns c
+WHERE d.campaign_id = $2 AND d.day = $3 AND d.billed_at IS NULL AND c.id = d.campaign_id AND c.status = 'running'
+  AND d.spend_paise + $1 <= c.daily_budget_paise
+`
+
+type ChargeAdClickParams struct {
+	PricePaise int64       `json:"price_paise"`
+	CampaignID uuid.UUID   `json:"campaign_id"`
+	Day        pgtype.Date `json:"day"`
+}
+
+// Adds one click only while the ad runs and the day still has budget for it.
+func (q *Queries) ChargeAdClick(ctx context.Context, arg ChargeAdClickParams) (int64, error) {
+	result, err := q.db.Exec(ctx, chargeAdClick, arg.PricePaise, arg.CampaignID, arg.Day)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countApplications = `-- name: CountApplications :many
 SELECT status, count(*)::bigint AS n FROM catalog.applications GROUP BY status
 `
@@ -253,6 +486,55 @@ func (q *Queries) CountZones(ctx context.Context) (int64, error) {
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const createAd = `-- name: CreateAd :one
+INSERT INTO catalog.ad_campaigns (restaurant_id, bid_paise, daily_budget_paise, in_home, in_search, starts_on, ends_on, created_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, restaurant_id, bid_paise, daily_budget_paise, in_home, in_search, starts_on, ends_on, status, note, created_by, decided_by, decided_at, created_at, updated_at
+`
+
+type CreateAdParams struct {
+	RestaurantID     uuid.UUID   `json:"restaurant_id"`
+	BidPaise         int64       `json:"bid_paise"`
+	DailyBudgetPaise int64       `json:"daily_budget_paise"`
+	InHome           bool        `json:"in_home"`
+	InSearch         bool        `json:"in_search"`
+	StartsOn         pgtype.Date `json:"starts_on"`
+	EndsOn           pgtype.Date `json:"ends_on"`
+	CreatedBy        pgtype.UUID `json:"created_by"`
+}
+
+func (q *Queries) CreateAd(ctx context.Context, arg CreateAdParams) (CatalogAdCampaign, error) {
+	row := q.db.QueryRow(ctx, createAd,
+		arg.RestaurantID,
+		arg.BidPaise,
+		arg.DailyBudgetPaise,
+		arg.InHome,
+		arg.InSearch,
+		arg.StartsOn,
+		arg.EndsOn,
+		arg.CreatedBy,
+	)
+	var i CatalogAdCampaign
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.BidPaise,
+		&i.DailyBudgetPaise,
+		&i.InHome,
+		&i.InSearch,
+		&i.StartsOn,
+		&i.EndsOn,
+		&i.Status,
+		&i.Note,
+		&i.CreatedBy,
+		&i.DecidedBy,
+		&i.DecidedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const createApplication = `-- name: CreateApplication :one
@@ -435,6 +717,84 @@ func (q *Queries) CreateZone(ctx context.Context, arg CreateZoneParams) (uuid.UU
 	return id, err
 }
 
+const creditAdOrder = `-- name: CreditAdOrder :exec
+WITH hit AS (
+    UPDATE catalog.ad_clicks SET order_id = $2
+    WHERE id = (SELECT a.id FROM catalog.ad_clicks a
+                WHERE a.user_id = $3::uuid AND a.restaurant_id = $4 AND a.created_at <= $5 AND a.created_at > $6
+                ORDER BY a.created_at DESC LIMIT 1)
+      AND order_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM catalog.ad_clicks b WHERE b.order_id = $2)
+    RETURNING campaign_id, day
+)
+UPDATE catalog.ad_days d SET orders = d.orders + 1, sales_paise = d.sales_paise + $1
+FROM hit WHERE d.campaign_id = hit.campaign_id AND d.day = hit.day
+`
+
+type CreditAdOrderParams struct {
+	SalesPaise   int64              `json:"sales_paise"`
+	OrderID      pgtype.UUID        `json:"order_id"`
+	UserID       uuid.UUID          `json:"user_id"`
+	RestaurantID uuid.UUID          `json:"restaurant_id"`
+	At           pgtype.Timestamptz `json:"at"`
+	Since        pgtype.Timestamptz `json:"since"`
+}
+
+// Ties a delivered order to the last ad click by that customer in the day
+// before it. A repeat of the same event changes nothing.
+func (q *Queries) CreditAdOrder(ctx context.Context, arg CreditAdOrderParams) error {
+	_, err := q.db.Exec(ctx, creditAdOrder,
+		arg.SalesPaise,
+		arg.OrderID,
+		arg.UserID,
+		arg.RestaurantID,
+		arg.At,
+		arg.Since,
+	)
+	return err
+}
+
+const decideAd = `-- name: DecideAd :one
+UPDATE catalog.ad_campaigns SET status = $1, note = $2, decided_by = $3, decided_at = now(), updated_at = now()
+WHERE id = $4
+RETURNING id, restaurant_id, bid_paise, daily_budget_paise, in_home, in_search, starts_on, ends_on, status, note, created_by, decided_by, decided_at, created_at, updated_at
+`
+
+type DecideAdParams struct {
+	Status    string      `json:"status"`
+	Note      string      `json:"note"`
+	DecidedBy pgtype.UUID `json:"decided_by"`
+	ID        uuid.UUID   `json:"id"`
+}
+
+func (q *Queries) DecideAd(ctx context.Context, arg DecideAdParams) (CatalogAdCampaign, error) {
+	row := q.db.QueryRow(ctx, decideAd,
+		arg.Status,
+		arg.Note,
+		arg.DecidedBy,
+		arg.ID,
+	)
+	var i CatalogAdCampaign
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.BidPaise,
+		&i.DailyBudgetPaise,
+		&i.InHome,
+		&i.InSearch,
+		&i.StartsOn,
+		&i.EndsOn,
+		&i.Status,
+		&i.Note,
+		&i.CreatedBy,
+		&i.DecidedBy,
+		&i.DecidedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const decideApplication = `-- name: DecideApplication :execrows
 UPDATE catalog.applications SET
     status = $1, reviewed_by = $2, reviewed_at = now(), decision_reason = $3, updated_at = now()
@@ -571,6 +931,18 @@ func (q *Queries) DeleteMenuForRestaurant(ctx context.Context, restaurantID uuid
 	return err
 }
 
+const deleteOldAdClicks = `-- name: DeleteOldAdClicks :execrows
+DELETE FROM catalog.ad_clicks WHERE created_at < $1
+`
+
+func (q *Queries) DeleteOldAdClicks(ctx context.Context, before pgtype.Timestamptz) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldAdClicks, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteVariantsExcept = `-- name: DeleteVariantsExcept :exec
 
 DELETE FROM catalog.menu_variants WHERE item_id = $1 AND NOT (id = ANY($2::uuid[]))
@@ -598,6 +970,62 @@ func (q *Queries) DeleteZone(ctx context.Context, id uuid.UUID) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const endOldAds = `-- name: EndOldAds :exec
+UPDATE catalog.ad_campaigns SET status = 'ended', updated_at = now()
+WHERE restaurant_id = $1 AND status IN ('review', 'running', 'paused') AND ends_on < $2
+`
+
+type EndOldAdsParams struct {
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
+	Day          pgtype.Date `json:"day"`
+}
+
+func (q *Queries) EndOldAds(ctx context.Context, arg EndOldAdsParams) error {
+	_, err := q.db.Exec(ctx, endOldAds, arg.RestaurantID, arg.Day)
+	return err
+}
+
+const ensureAdDay = `-- name: EnsureAdDay :exec
+INSERT INTO catalog.ad_days (campaign_id, day) VALUES ($1, $2) ON CONFLICT DO NOTHING
+`
+
+type EnsureAdDayParams struct {
+	CampaignID uuid.UUID   `json:"campaign_id"`
+	Day        pgtype.Date `json:"day"`
+}
+
+func (q *Queries) EnsureAdDay(ctx context.Context, arg EnsureAdDayParams) error {
+	_, err := q.db.Exec(ctx, ensureAdDay, arg.CampaignID, arg.Day)
+	return err
+}
+
+const getAd = `-- name: GetAd :one
+SELECT id, restaurant_id, bid_paise, daily_budget_paise, in_home, in_search, starts_on, ends_on, status, note, created_by, decided_by, decided_at, created_at, updated_at FROM catalog.ad_campaigns WHERE id = $1
+`
+
+func (q *Queries) GetAd(ctx context.Context, id uuid.UUID) (CatalogAdCampaign, error) {
+	row := q.db.QueryRow(ctx, getAd, id)
+	var i CatalogAdCampaign
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.BidPaise,
+		&i.DailyBudgetPaise,
+		&i.InHome,
+		&i.InSearch,
+		&i.StartsOn,
+		&i.EndsOn,
+		&i.Status,
+		&i.Note,
+		&i.CreatedBy,
+		&i.DecidedBy,
+		&i.DecidedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const getApplication = `-- name: GetApplication :one
@@ -881,6 +1309,49 @@ func (q *Queries) GetRestaurantIDBySlug(ctx context.Context, slug string) (uuid.
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const getSetting = `-- name: GetSetting :one
+
+SELECT value FROM catalog.settings WHERE key = $1
+`
+
+// Sponsored listings (#46)
+func (q *Queries) GetSetting(ctx context.Context, key string) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getSetting, key)
+	var value []byte
+	err := row.Scan(&value)
+	return value, err
+}
+
+const insertAdClick = `-- name: InsertAdClick :exec
+INSERT INTO catalog.ad_clicks (campaign_id, restaurant_id, placement, visitor, address, user_id, price_paise, day, created_at)
+SELECT c.id, c.restaurant_id, $1, $2, $3, $4, $5, $6, $7 FROM catalog.ad_campaigns c WHERE c.id = $8
+`
+
+type InsertAdClickParams struct {
+	Placement  string             `json:"placement"`
+	Visitor    []byte             `json:"visitor"`
+	Address    []byte             `json:"address"`
+	UserID     pgtype.UUID        `json:"user_id"`
+	PricePaise int64              `json:"price_paise"`
+	Day        pgtype.Date        `json:"day"`
+	At         pgtype.Timestamptz `json:"at"`
+	CampaignID uuid.UUID          `json:"campaign_id"`
+}
+
+func (q *Queries) InsertAdClick(ctx context.Context, arg InsertAdClickParams) error {
+	_, err := q.db.Exec(ctx, insertAdClick,
+		arg.Placement,
+		arg.Visitor,
+		arg.Address,
+		arg.UserID,
+		arg.PricePaise,
+		arg.Day,
+		arg.At,
+		arg.CampaignID,
+	)
+	return err
 }
 
 const insertMenuCategory = `-- name: InsertMenuCategory :one
@@ -1805,6 +2276,105 @@ func (q *Queries) ListZones(ctx context.Context) ([]ListZonesRow, error) {
 	return items, nil
 }
 
+const liveAds = `-- name: LiveAds :many
+SELECT c.id, c.restaurant_id, c.bid_paise, c.daily_budget_paise, c.in_home, c.in_search,
+       coalesce(d.spend_paise, 0)::bigint AS spend_paise
+FROM catalog.ad_campaigns c
+LEFT JOIN catalog.ad_days d ON d.campaign_id = c.id AND d.day = $1
+WHERE c.status = 'running' AND c.starts_on <= $1 AND (c.ends_on IS NULL OR c.ends_on >= $1)
+`
+
+type LiveAdsRow struct {
+	ID               uuid.UUID `json:"id"`
+	RestaurantID     uuid.UUID `json:"restaurant_id"`
+	BidPaise         int64     `json:"bid_paise"`
+	DailyBudgetPaise int64     `json:"daily_budget_paise"`
+	InHome           bool      `json:"in_home"`
+	InSearch         bool      `json:"in_search"`
+	SpendPaise       int64     `json:"spend_paise"`
+}
+
+// Ads that may show on a day, with what the day has cost so far.
+func (q *Queries) LiveAds(ctx context.Context, day pgtype.Date) ([]LiveAdsRow, error) {
+	rows, err := q.db.Query(ctx, liveAds, day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LiveAdsRow{}
+	for rows.Next() {
+		var i LiveAdsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.BidPaise,
+			&i.DailyBudgetPaise,
+			&i.InHome,
+			&i.InSearch,
+			&i.SpendPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockAd = `-- name: LockAd :one
+SELECT id, restaurant_id, bid_paise, daily_budget_paise, in_home, in_search, starts_on, ends_on, status, note, created_by, decided_by, decided_at, created_at, updated_at FROM catalog.ad_campaigns WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockAd(ctx context.Context, id uuid.UUID) (CatalogAdCampaign, error) {
+	row := q.db.QueryRow(ctx, lockAd, id)
+	var i CatalogAdCampaign
+	err := row.Scan(
+		&i.ID,
+		&i.RestaurantID,
+		&i.BidPaise,
+		&i.DailyBudgetPaise,
+		&i.InHome,
+		&i.InSearch,
+		&i.StartsOn,
+		&i.EndsOn,
+		&i.Status,
+		&i.Note,
+		&i.CreatedBy,
+		&i.DecidedBy,
+		&i.DecidedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const lockAdVisitor = `-- name: LockAdVisitor :exec
+SELECT pg_advisory_xact_lock(hashtextextended(encode($1::bytea, 'hex'), 46))
+`
+
+func (q *Queries) LockAdVisitor(ctx context.Context, visitor []byte) error {
+	_, err := q.db.Exec(ctx, lockAdVisitor, visitor)
+	return err
+}
+
+const markAdDaysBilled = `-- name: MarkAdDaysBilled :exec
+UPDATE catalog.ad_days d SET billed_at = now()
+FROM (SELECT unnest($1::uuid[]) AS campaign_id, unnest($2::date[]) AS day) x
+WHERE d.campaign_id = x.campaign_id AND d.day = x.day AND d.billed_at IS NULL
+`
+
+type MarkAdDaysBilledParams struct {
+	CampaignIds []uuid.UUID   `json:"campaign_ids"`
+	Days        []pgtype.Date `json:"days"`
+}
+
+func (q *Queries) MarkAdDaysBilled(ctx context.Context, arg MarkAdDaysBilledParams) error {
+	_, err := q.db.Exec(ctx, markAdDaysBilled, arg.CampaignIds, arg.Days)
+	return err
+}
+
 const markRoleGranted = `-- name: MarkRoleGranted :exec
 UPDATE catalog.applications SET role_granted = true, updated_at = now() WHERE id = $1
 `
@@ -1884,6 +2454,22 @@ func (q *Queries) PauseZone(ctx context.Context, arg PauseZoneParams) (int64, er
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const putSetting = `-- name: PutSetting :exec
+INSERT INTO catalog.settings (key, value, updated_by, updated_at) VALUES ($1, $2, $3, now())
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()
+`
+
+type PutSettingParams struct {
+	Key       string      `json:"key"`
+	Value     []byte      `json:"value"`
+	UpdatedBy pgtype.UUID `json:"updated_by"`
+}
+
+func (q *Queries) PutSetting(ctx context.Context, arg PutSettingParams) error {
+	_, err := q.db.Exec(ctx, putSetting, arg.Key, arg.Value, arg.UpdatedBy)
+	return err
 }
 
 const removeFavouriteItem = `-- name: RemoveFavouriteItem :exec
@@ -1978,6 +2564,95 @@ func (q *Queries) ReplaceHours(ctx context.Context, arg ReplaceHoursParams) erro
 		arg.Closes,
 	)
 	return err
+}
+
+const restaurantAdDays = `-- name: RestaurantAdDays :many
+SELECT d.day, sum(d.shown)::bigint AS shown, sum(d.clicks)::bigint AS clicks, sum(d.spend_paise)::bigint AS spend_paise,
+       sum(d.orders)::bigint AS orders, sum(d.sales_paise)::bigint AS sales_paise
+FROM catalog.ad_days d JOIN catalog.ad_campaigns c ON c.id = d.campaign_id
+WHERE c.restaurant_id = $1 AND d.day >= $2
+GROUP BY d.day ORDER BY d.day DESC
+`
+
+type RestaurantAdDaysParams struct {
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
+	Since        pgtype.Date `json:"since"`
+}
+
+type RestaurantAdDaysRow struct {
+	Day        pgtype.Date `json:"day"`
+	Shown      int64       `json:"shown"`
+	Clicks     int64       `json:"clicks"`
+	SpendPaise int64       `json:"spend_paise"`
+	Orders     int64       `json:"orders"`
+	SalesPaise int64       `json:"sales_paise"`
+}
+
+func (q *Queries) RestaurantAdDays(ctx context.Context, arg RestaurantAdDaysParams) ([]RestaurantAdDaysRow, error) {
+	rows, err := q.db.Query(ctx, restaurantAdDays, arg.RestaurantID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RestaurantAdDaysRow{}
+	for rows.Next() {
+		var i RestaurantAdDaysRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.Shown,
+			&i.Clicks,
+			&i.SpendPaise,
+			&i.Orders,
+			&i.SalesPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const restaurantAds = `-- name: RestaurantAds :many
+SELECT id, restaurant_id, bid_paise, daily_budget_paise, in_home, in_search, starts_on, ends_on, status, note, created_by, decided_by, decided_at, created_at, updated_at FROM catalog.ad_campaigns WHERE restaurant_id = $1 ORDER BY created_at DESC LIMIT 20
+`
+
+func (q *Queries) RestaurantAds(ctx context.Context, restaurantID uuid.UUID) ([]CatalogAdCampaign, error) {
+	rows, err := q.db.Query(ctx, restaurantAds, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CatalogAdCampaign{}
+	for rows.Next() {
+		var i CatalogAdCampaign
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.BidPaise,
+			&i.DailyBudgetPaise,
+			&i.InHome,
+			&i.InSearch,
+			&i.StartsOn,
+			&i.EndsOn,
+			&i.Status,
+			&i.Note,
+			&i.CreatedBy,
+			&i.DecidedBy,
+			&i.DecidedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const restaurantBilling = `-- name: RestaurantBilling :many
@@ -2512,6 +3187,47 @@ func (q *Queries) SubmitApplication(ctx context.Context, arg SubmitApplicationPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const unbilledAdDays = `-- name: UnbilledAdDays :many
+SELECT d.campaign_id, c.restaurant_id, d.day, d.clicks, d.spend_paise
+FROM catalog.ad_days d JOIN catalog.ad_campaigns c ON c.id = d.campaign_id
+WHERE d.billed_at IS NULL AND d.spend_paise > 0 AND d.day < $1
+ORDER BY d.day, d.campaign_id LIMIT 500
+`
+
+type UnbilledAdDaysRow struct {
+	CampaignID   uuid.UUID   `json:"campaign_id"`
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
+	Day          pgtype.Date `json:"day"`
+	Clicks       int32       `json:"clicks"`
+	SpendPaise   int64       `json:"spend_paise"`
+}
+
+func (q *Queries) UnbilledAdDays(ctx context.Context, before pgtype.Date) ([]UnbilledAdDaysRow, error) {
+	rows, err := q.db.Query(ctx, unbilledAdDays, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UnbilledAdDaysRow{}
+	for rows.Next() {
+		var i UnbilledAdDaysRow
+		if err := rows.Scan(
+			&i.CampaignID,
+			&i.RestaurantID,
+			&i.Day,
+			&i.Clicks,
+			&i.SpendPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateBanner = `-- name: UpdateBanner :execrows

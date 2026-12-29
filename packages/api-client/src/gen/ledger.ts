@@ -426,6 +426,13 @@ export interface components {
             commission_gst_paise: number;
             /**
              * Format: int64
+             * @description Sponsored listings, before GST
+             */
+            ads_paise: number;
+            /** Format: int64 */
+            ads_gst_paise: number;
+            /**
+             * Format: int64
              * @description Food paid for on failed orders, less penalties
              */
             adjustments_paise: number;
@@ -459,6 +466,13 @@ export interface components {
             commission_paise: number;
             /** Format: int64 */
             commission_gst_paise: number;
+            /**
+             * Format: int64
+             * @description Sponsored listings, before GST
+             */
+            ads_paise: number;
+            /** Format: int64 */
+            ads_gst_paise: number;
             /** Format: int64 */
             adjustments_paise: number;
             /** Format: int64 */
@@ -506,6 +520,13 @@ export interface components {
             commission_paise: number;
             /** Format: int64 */
             commission_gst_paise: number;
+            /**
+             * Format: int64
+             * @description Sponsored listings, before GST
+             */
+            ads_paise: number;
+            /** Format: int64 */
+            ads_gst_paise: number;
             /** Format: int64 */
             tds_paise: number;
             /** Format: int64 */

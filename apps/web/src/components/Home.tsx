@@ -21,14 +21,26 @@ import { useSession } from "@/lib/session";
 import { CartBar } from "./CartBar";
 import { DietChips } from "./DietChips";
 import { Plate } from "./Plate";
-import { RestaurantCard } from "./RestaurantCard";
+import { AdCard, RestaurantCard } from "./RestaurantCard";
 import { Button, Retry, Spinner, VegMark } from "./ui";
 
 const greeting = (hour: number): MessageKey =>
   hour >= 5 && hour < 11 ? "web.hero.morning" : hour >= 11 && hour < 16 ? "web.hero.lunch" : hour >= 16 && hour < 19 ? "web.hero.evening" : "web.hero.dinner";
 
 /** Home: the hour's greeting, plates to pick a cuisine from, then every restaurant with filters. */
-export function Home({ at, feed: feed0, list: list0, offers, hour }: { at: { lat: number; lng: number }; feed: HomeFeed | null; list: RestaurantList | null; offers: OfferBadges | null; hour: number }) {
+export function Home({
+  at,
+  feed: feed0,
+  list: list0,
+  offers,
+  hour,
+}: {
+  at: { lat: number; lng: number };
+  feed: HomeFeed | null;
+  list: RestaurantList | null;
+  offers: OfferBadges | null;
+  hour: number;
+}) {
   const { t } = useI18n();
   const { api } = useSession();
   const { place, setPicking } = usePlace();
@@ -174,9 +186,7 @@ export function Home({ at, feed: feed0, list: list0, offers, hour }: { at: { lat
             ) : null}
 
             <section className="stack" ref={listTop} aria-busy={list.isPlaceholderData}>
-              <h2>
-                {filters.collection ? t(`collection.${filters.collection}` as MessageKey) : filters.cuisine ? cuisineLabel(t, filters.cuisine) : t("home.allRestaurants")}
-              </h2>
+              <h2>{filters.collection ? t(`collection.${filters.collection}` as MessageKey) : filters.cuisine ? cuisineLabel(t, filters.cuisine) : t("home.allRestaurants")}</h2>
               <div className="filters">
                 <select className="chip" aria-label={t("filter.sortBy")} value={filters.sort} onChange={(e) => set({ sort: e.target.value as ListFilters["sort"] })}>
                   {SORTS.map((s) => (
@@ -217,6 +227,9 @@ export function Home({ at, feed: feed0, list: list0, offers, hour }: { at: { lat
               </p>
               {shown.length ? (
                 <div className="grid">
+                  {(filtering ? [] : (feed.data?.ads ?? [])).map((a) => (
+                    <AdCard key={`ad-${a.restaurant.id}`} ad={a} eager />
+                  ))}
                   {shown.map((r, i) => (
                     <RestaurantCard key={r.id} r={r} eager={i < 4} />
                   ))}

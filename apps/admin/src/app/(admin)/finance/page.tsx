@@ -149,6 +149,7 @@ function PayoutsTab() {
               <th className="num">Orders</th>
               <th className="num">Food sold</th>
               <th className="num">Commission + GST</th>
+              <th className="num">Ads + GST</th>
               <th className="num">Adjustments</th>
               <th className="num">TDS</th>
               <th className="num">Pay</th>
@@ -166,6 +167,7 @@ function PayoutsTab() {
                 <td className="num">{p.orders}</td>
                 <td className="num">{rupees(p.food_paise)}</td>
                 <td className="num">{rupees(p.commission_paise + p.commission_gst_paise)}</td>
+                <td className="num">{p.ads_paise ? rupees(p.ads_paise + p.ads_gst_paise) : "—"}</td>
                 <td className="num">{p.adjustments_paise ? rupees(p.adjustments_paise) : "—"}</td>
                 <td className="num">
                   {rupees(p.tds_paise)}
@@ -204,6 +206,7 @@ function PayoutsTab() {
                 <th className="num">{total("orders")}</th>
                 <th className="num">{rupees(total("food_paise"))}</th>
                 <th className="num">{rupees(total("commission_paise") + total("commission_gst_paise"))}</th>
+                <th className="num">{rupees(total("ads_paise") + total("ads_gst_paise"))}</th>
                 <th className="num">{rupees(total("adjustments_paise"))}</th>
                 <th className="num">{rupees(total("tds_paise"))}</th>
                 <th className="num">{rupees(total("pay_paise"))}</th>
@@ -300,6 +303,8 @@ function TaxTab() {
     ["GST on our delivery and platform fees", s?.fees_gst_paise, "18%"],
     ["Commission charged to restaurants", s?.commission_paise],
     ["GST on commission", s?.commission_gst_paise, "18%; on the commission invoices"],
+    ["Ads charged to restaurants", s?.ads_paise],
+    ["GST on ads", s?.ads_gst_paise, "18%; on the same invoices"],
     ["All GST to pay", s?.total_gst_paise],
     ["TDS withheld from payouts (income tax)", s?.tds_paise, `${s?.payouts ?? 0} payouts this month; deposit by the 7th of next month`],
     ["TCS withheld (GST)", s?.tcs_paise],

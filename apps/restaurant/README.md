@@ -64,6 +64,8 @@ page reloads for 30 days through an httpOnly cookie.
   On tablets the board shows two columns upright and three on its side, with bigger buttons.
 - **Offers** (#45, owners only, `src/app/(dash)/offers/`): make a discount your outlet pays for, starting from a goal; see orders, food sold,
   cost and new customers for each; pause it or move its last day. The rules are in `src/lib/offers.ts`.
+- **Ads** (#46, owners only, `src/app/(dash)/ads/`): pay per tap for a place marked "Ad" on home and in search. Set the most for a tap, a budget a day
+  and dates; pause, change or end it; see views, paid taps, spend, orders and food sold for 30 days.
 - **Team** (#44, owners only, `src/app/(dash)/team/`): invite people with a link, pick **Kitchen** or **Manager** for each outlet,
   remove them, and add another outlet. The invited person opens `/invite`. Who sees which page is `PAGE_ACCESS` in `src/lib/board.ts`.
 - **Several outlets** (#44): the menu at the top left switches between them.

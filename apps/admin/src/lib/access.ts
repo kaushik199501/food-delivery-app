@@ -24,6 +24,7 @@ export const PAGE_ROLES: Record<string, StaffRoleName[]> = {
   "/applications": ["staff_catalog"],
   "/zones": ["staff_ops", "staff_catalog", "staff_marketing"],
   "/banners": ["staff_marketing", "staff_catalog"],
+  "/ads": ["staff_marketing", "staff_finance", "staff_support"],
   "/coupons": ["staff_marketing", "staff_support"],
   "/membership": ["staff_marketing", "staff_finance", "staff_support"],
   "/referrals": ["staff_marketing", "staff_finance", "staff_support"],

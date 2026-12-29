@@ -22,6 +22,49 @@ type AuditEvent struct {
 	Ip      string             `json:"ip"`
 }
 
+type CatalogAdCampaign struct {
+	ID               uuid.UUID          `json:"id"`
+	RestaurantID     uuid.UUID          `json:"restaurant_id"`
+	BidPaise         int64              `json:"bid_paise"`
+	DailyBudgetPaise int64              `json:"daily_budget_paise"`
+	InHome           bool               `json:"in_home"`
+	InSearch         bool               `json:"in_search"`
+	StartsOn         pgtype.Date        `json:"starts_on"`
+	EndsOn           pgtype.Date        `json:"ends_on"`
+	Status           string             `json:"status"`
+	Note             string             `json:"note"`
+	CreatedBy        uuid.NullUUID      `json:"created_by"`
+	DecidedBy        uuid.NullUUID      `json:"decided_by"`
+	DecidedAt        pgtype.Timestamptz `json:"decided_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CatalogAdClick struct {
+	ID           int64              `json:"id"`
+	CampaignID   uuid.UUID          `json:"campaign_id"`
+	RestaurantID uuid.UUID          `json:"restaurant_id"`
+	Placement    string             `json:"placement"`
+	Visitor      []byte             `json:"visitor"`
+	Address      []byte             `json:"address"`
+	UserID       uuid.NullUUID      `json:"user_id"`
+	PricePaise   int64              `json:"price_paise"`
+	OrderID      uuid.NullUUID      `json:"order_id"`
+	Day          pgtype.Date        `json:"day"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type CatalogAdDay struct {
+	CampaignID uuid.UUID          `json:"campaign_id"`
+	Day        pgtype.Date        `json:"day"`
+	Shown      int64              `json:"shown"`
+	Clicks     int32              `json:"clicks"`
+	SpendPaise int64              `json:"spend_paise"`
+	Orders     int32              `json:"orders"`
+	SalesPaise int64              `json:"sales_paise"`
+	BilledAt   pgtype.Timestamptz `json:"billed_at"`
+}
+
 type CatalogAddon struct {
 	ID          uuid.UUID `json:"id"`
 	GroupID     uuid.UUID `json:"group_id"`
@@ -191,6 +234,13 @@ type CatalogRestaurantHour struct {
 	DayOfWeek    int16       `json:"day_of_week"`
 	Opens        pgtype.Time `json:"opens"`
 	Closes       pgtype.Time `json:"closes"`
+}
+
+type CatalogSetting struct {
+	Key       string             `json:"key"`
+	Value     []byte             `json:"value"`
+	UpdatedBy uuid.NullUUID      `json:"updated_by"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
 type CatalogZone struct {
@@ -434,6 +484,8 @@ type LedgerPayout struct {
 	InvoiceDate        pgtype.Date        `json:"invoice_date"`
 	Billing            []byte             `json:"billing"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	AdsPaise           int64              `json:"ads_paise"`
+	AdsGstPaise        int64              `json:"ads_gst_paise"`
 }
 
 type LedgerPayoutRun struct {

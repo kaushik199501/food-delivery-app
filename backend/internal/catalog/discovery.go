@@ -183,6 +183,8 @@ type SearchResult struct {
 	Restaurants []NearbyRestaurant `json:"restaurants"`
 	Dishes      []DishGroup        `json:"dishes"`
 	Zone        ZoneInfo           `json:"zone"`
+	// Ads are paid places among what was found (#46), to show marked as such.
+	Ads []Ad `json:"ads"`
 }
 
 const (
@@ -209,7 +211,7 @@ func (s *Service) withDiet(ctx context.Context, list []NearbyRestaurant, d DietF
 // that fit; then query may be empty, which lists every such dish nearby.
 // At most seven queries whatever the size.
 func (s *Service) Search(ctx context.Context, lat, lng float64, query string, diet DietFilter) (SearchResult, error) {
-	out := SearchResult{Query: query, Restaurants: []NearbyRestaurant{}, Dishes: []DishGroup{}}
+	out := SearchResult{Query: query, Restaurants: []NearbyRestaurant{}, Dishes: []DishGroup{}, Ads: []Ad{}}
 	all, zone, err := s.candidates(ctx, lat, lng, defaultRadiusM, "", maxCandidates)
 	out.Zone = zone
 	if err != nil || len(all) == 0 {
@@ -237,6 +239,7 @@ func (s *Service) Search(ctx context.Context, lat, lng float64, query string, di
 			}
 			return relevance(a) > relevance(b)
 		})
+		out.Ads = s.ads.searchAds(ctx, out)
 		return out, nil
 	}
 
@@ -262,6 +265,7 @@ func (s *Service) Search(ctx context.Context, lat, lng float64, query string, di
 
 	words := prefixQuery(query)
 	if words == "" {
+		out.Ads = s.ads.searchAds(ctx, out)
 		return out, nil
 	}
 	hits, err := s.searchDishes(ctx, ids, query, words, diet)
@@ -269,6 +273,7 @@ func (s *Service) Search(ctx context.Context, lat, lng float64, query string, di
 		return out, err
 	}
 	out.Dishes = groupDishes(hits, byID)
+	out.Ads = s.ads.searchAds(ctx, out)
 	return out, nil
 }
 
@@ -388,6 +393,7 @@ type HomeFeed struct {
 	Banners     []Banner       `json:"banners"`
 	Cuisines    []CuisineCount `json:"cuisines"`
 	Collections []Collection   `json:"collections"`
+	Ads         []Ad           `json:"ads"` // paid places (#46), to show marked as such
 }
 
 const (
@@ -401,11 +407,12 @@ const (
 // Home builds the feed from the nearby candidates and the cached banners.
 func (s *Service) Home(ctx context.Context, lat, lng float64) (HomeFeed, error) {
 	all, zone, err := s.candidates(ctx, lat, lng, defaultRadiusM, "", maxCandidates)
-	feed := HomeFeed{Zone: zone, Banners: []Banner{}, Cuisines: []CuisineCount{}, Collections: []Collection{}}
+	feed := HomeFeed{Zone: zone, Banners: []Banner{}, Cuisines: []CuisineCount{}, Collections: []Collection{}, Ads: []Ad{}}
 	if err != nil || len(all) == 0 {
 		return feed, err
 	}
 	feed.Cuisines = countCuisines(all)
+	feed.Ads = s.ads.homeAds(ctx, all)
 	for _, key := range Collections {
 		f := collectionFilters[key]
 		var row []NearbyRestaurant

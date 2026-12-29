@@ -15,7 +15,7 @@ import { restaurantPath } from "@/lib/urls";
 import { CartBar } from "./CartBar";
 import { DietChips } from "./DietChips";
 import { Icon } from "./icons";
-import { ClosedNote, Rating, RestaurantCard } from "./RestaurantCard";
+import { AdCard, ClosedNote, Rating, RestaurantCard } from "./RestaurantCard";
 import { Button, Retry, Spinner, VegMark } from "./ui";
 
 // Recent searches stay in this browser only.
@@ -145,6 +145,13 @@ export function Search({ initial, initialDiets }: { initial: string; initialDiet
         <p role="status">{diet ? t("diet.none") : t("home.searchEmpty", { query: q })}</p>
       ) : (
         <>
+          {data.ads.length ? (
+            <div className="grid">
+              {data.ads.map((a) => (
+                <AdCard key={a.restaurant.id} ad={a} onOpen={remember} />
+              ))}
+            </div>
+          ) : null}
           {data.restaurants.length ? (
             <section className="stack">
               <h2>{t("search.restaurants")}</h2>
@@ -177,9 +184,15 @@ export function Search({ initial, initialDiets }: { initial: string; initialDiet
                           <Link className="between" style={{ minHeight: 48, textDecoration: "none" }} href={restaurantPath(g.restaurant, d.id)} onClick={remember}>
                             <span className="grow">
                               <VegMark veg={d.is_veg} /> {d.name}
-                              {diet && dietFacts(t, d).length ? <span className="muted small" style={{ display: "block" }}>{dietFacts(t, d).join(", ")}</span> : null}
+                              {diet && dietFacts(t, d).length ? (
+                                <span className="muted small" style={{ display: "block" }}>
+                                  {dietFacts(t, d).join(", ")}
+                                </span>
+                              ) : null}
                             </span>
-                            <span className={d.is_available ? "" : "muted"}>{d.is_available ? `${d.has_options ? `${t("dish.from")} ` : ""}${money(d.price_paise)}` : t("restaurant.unavailable")}</span>
+                            <span className={d.is_available ? "" : "muted"}>
+                              {d.is_available ? `${d.has_options ? `${t("dish.from")} ` : ""}${money(d.price_paise)}` : t("restaurant.unavailable")}
+                            </span>
                           </Link>
                         </li>
                       ))}

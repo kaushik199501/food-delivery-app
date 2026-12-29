@@ -411,6 +411,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ads/click": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say that an ad was tapped (anyone; a token that is old, repeated or made up is ignored) */
+        post: operations["clickAd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{id}/ads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** The outlet's ad, earlier ones and 30 days of results (owner) */
+        get: operations["getRestaurantAds"];
+        put?: never;
+        /** Ask for an ad; our team looks at it before it shows (owner) */
+        post: operations["createRestaurantAd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{id}/ads/{adID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change, pause, resume or end an ad (owner) */
+        put: operations["changeRestaurantAd"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/ads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Restaurants' ads, newest first, with 30-day results (marketing; finance and support can look) */
+        get: operations["adminListAds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/ads/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Prices, budgets and places for ads */
+        get: operations["adminGetAdRules"];
+        /** Change the rules (marketing) */
+        put: operations["adminPutAdRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/ads/{adID}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or reject an ad in review, or stop a running one for good (marketing) */
+        post: operations["adminDecideAd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/banners": {
         parameters: {
             query?: never;
@@ -1035,6 +1141,8 @@ export interface components {
         HomeFeed: {
             zone: components["schemas"]["ZoneInfo"];
             banners: components["schemas"]["Banner"][];
+            /** @description Paid places, best first; always show them marked as ads */
+            ads: components["schemas"]["Ad"][];
             cuisines: {
                 name: string;
                 count: number;
@@ -1080,6 +1188,8 @@ export interface components {
         };
         SearchResult: {
             query: string;
+            /** @description Paid places among what was found; always show them marked as ads */
+            ads: components["schemas"]["Ad"][];
             restaurants: components["schemas"]["RestaurantSummary"][];
             /** @description Grouped by restaurant, best match first, orderable restaurants first; up to 5 dishes each */
             dishes: {
@@ -1352,6 +1462,126 @@ export interface components {
         ZoneInput: {
             name: string;
             polygon: number[][];
+        };
+        Ad: {
+            restaurant: components["schemas"]["RestaurantSummary"];
+            /** @description Send it to /v1/ads/click when the ad is tapped; good for an hour */
+            token: string;
+        };
+        /** @enum {string} */
+        AdStatus: "review" | "running" | "paused" | "rejected" | "stopped" | "ended";
+        AdRules: {
+            enabled: boolean;
+            /** Format: int64 */
+            min_bid_paise: number;
+            /** Format: int64 */
+            max_bid_paise: number;
+            /**
+             * Format: int64
+             * @description A day
+             */
+            min_budget_paise: number;
+            /** Format: int64 */
+            max_budget_paise: number;
+            home_slots: number;
+            search_slots: number;
+        };
+        AdInput: {
+            /**
+             * Format: int64
+             * @description Most for one click, before GST
+             */
+            bid_paise: number;
+            /**
+             * Format: int64
+             * @description Before GST; covers at least 5 clicks
+             */
+            daily_budget_paise: number;
+            in_home: boolean;
+            in_search: boolean;
+            /** @description 2027-01-31 (India); empty = today */
+            starts_on?: string;
+            /** @description Last day; empty = until stopped */
+            ends_on?: string;
+        };
+        /** @description Amounts, places and the last day are read only with status running */
+        AdChange: {
+            /** @enum {string} */
+            status: "running" | "paused" | "ended";
+            /** Format: int64 */
+            bid_paise?: number;
+            /** Format: int64 */
+            daily_budget_paise?: number;
+            in_home?: boolean;
+            in_search?: boolean;
+            ends_on?: string;
+        };
+        AdCampaign: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            restaurant_id: string;
+            status: components["schemas"]["AdStatus"];
+            /** @description Why our team rejected or stopped it */
+            note: string;
+            /** Format: int64 */
+            bid_paise: number;
+            /** Format: int64 */
+            daily_budget_paise: number;
+            in_home: boolean;
+            in_search: boolean;
+            /** Format: date */
+            starts_on: string;
+            /** Format: date */
+            ends_on: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdResults: {
+            /** Format: int64 */
+            shown: number;
+            /**
+             * Format: int64
+             * @description Paid ones
+             */
+            clicks: number;
+            /**
+             * Format: int64
+             * @description Before GST
+             */
+            spend_paise: number;
+            /**
+             * Format: int64
+             * @description Delivered, by signed-in customers within a day of tapping
+             */
+            orders: number;
+            /** Format: int64 */
+            sales_paise: number;
+        };
+        AdDayResults: components["schemas"]["AdResults"] & {
+            /** Format: date */
+            day: string;
+        };
+        RestaurantAds: {
+            rules: components["schemas"]["AdRules"];
+            current: components["schemas"]["AdCampaign"] | null;
+            past: components["schemas"]["AdCampaign"][];
+            /** @description Days with results in the last 30, newest first */
+            days: components["schemas"]["AdDayResults"][];
+        };
+        AdminAd: components["schemas"]["AdCampaign"] & {
+            restaurant_name: string;
+            area: string;
+            rating: number;
+            rating_count: number;
+            results: components["schemas"]["AdResults"];
+        };
+        AdminAds: {
+            totals: components["schemas"]["AdResults"];
+            /** Format: int64 */
+            waiting: number;
+            ads: components["schemas"]["AdminAd"][];
+            has_more: boolean;
         };
     };
     responses: {
@@ -2200,6 +2430,222 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["Error"];
+        };
+    };
+    clickAd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Noted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    getRestaurantAds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ads */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestaurantAds"];
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    createRestaurantAd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdInput"];
+            };
+        };
+        responses: {
+            /** @description Waiting for review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdCampaign"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    changeRestaurantAd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                adID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdChange"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdCampaign"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    adminListAds: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["AdStatus"];
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ads */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAds"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    adminGetAdRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdRules"];
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    adminPutAdRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdRules"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdRules"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    adminDecideAd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                adID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    decision: "approve" | "reject" | "stop";
+                    /** @description Why; the owner reads it. Needed to reject or stop */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Decided */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdCampaign"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     adminListBanners: {

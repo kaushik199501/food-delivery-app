@@ -80,9 +80,11 @@ SELECT restaurant_id,
        count(*) FILTER (WHERE kind = 'sale')::int AS orders,
        coalesce(sum(food_paise), 0)::bigint AS food_paise,
        coalesce(sum(food_gst_paise), 0)::bigint AS food_gst_paise,
-       coalesce(sum(commission_paise), 0)::bigint AS commission_paise,
-       coalesce(sum(commission_gst_paise), 0)::bigint AS commission_gst_paise,
-       coalesce(sum(net_paise) FILTER (WHERE kind <> 'sale'), 0)::bigint AS adjustments_paise,
+       coalesce(sum(commission_paise) FILTER (WHERE kind <> 'ads'), 0)::bigint AS commission_paise,
+       coalesce(sum(commission_gst_paise) FILTER (WHERE kind <> 'ads'), 0)::bigint AS commission_gst_paise,
+       coalesce(sum(commission_paise) FILTER (WHERE kind = 'ads'), 0)::bigint AS ads_paise,
+       coalesce(sum(commission_gst_paise) FILTER (WHERE kind = 'ads'), 0)::bigint AS ads_gst_paise,
+       coalesce(sum(net_paise) FILTER (WHERE kind NOT IN ('sale', 'ads')), 0)::bigint AS adjustments_paise,
        coalesce(sum(net_paise), 0)::bigint AS net_paise,
        min(at)::timestamptz AS first_at
 FROM ledger.restaurant_lines
@@ -98,9 +100,9 @@ RETURNING last;
 
 -- name: InsertPayout :one
 INSERT INTO ledger.payouts (id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise,
-    adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, invoice_no, invoice_date, billing)
+    ads_paise, ads_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, invoice_no, invoice_date, billing)
 VALUES (@id, @restaurant_id, @period_start, @period_end, @orders, @food_paise, @food_gst_paise, @commission_paise, @commission_gst_paise,
-    @adjustments_paise, @net_paise, @tds_paise, @tcs_paise, @pay_paise, @invoice_no, @invoice_date, @billing)
+    @ads_paise, @ads_gst_paise, @adjustments_paise, @net_paise, @tds_paise, @tcs_paise, @pay_paise, @invoice_no, @invoice_date, @billing)
 ON CONFLICT (restaurant_id, period_start) DO NOTHING
 RETURNING id;
 
@@ -115,9 +117,11 @@ WITH s AS (
 SELECT count(*) FILTER (WHERE kind = 'sale')::int AS orders,
        coalesce(sum(food_paise), 0)::bigint AS food_paise,
        coalesce(sum(food_gst_paise), 0)::bigint AS food_gst_paise,
-       coalesce(sum(commission_paise), 0)::bigint AS commission_paise,
-       coalesce(sum(commission_gst_paise), 0)::bigint AS commission_gst_paise,
-       coalesce(sum(net_paise) FILTER (WHERE kind <> 'sale'), 0)::bigint AS adjustments_paise,
+       coalesce(sum(commission_paise) FILTER (WHERE kind <> 'ads'), 0)::bigint AS commission_paise,
+       coalesce(sum(commission_gst_paise) FILTER (WHERE kind <> 'ads'), 0)::bigint AS commission_gst_paise,
+       coalesce(sum(commission_paise) FILTER (WHERE kind = 'ads'), 0)::bigint AS ads_paise,
+       coalesce(sum(commission_gst_paise) FILTER (WHERE kind = 'ads'), 0)::bigint AS ads_gst_paise,
+       coalesce(sum(net_paise) FILTER (WHERE kind NOT IN ('sale', 'ads')), 0)::bigint AS adjustments_paise,
        coalesce(sum(net_paise), 0)::bigint AS net_paise,
        count(*)::int AS lines
 FROM s;
@@ -182,8 +186,10 @@ SELECT * FROM ledger.payouts WHERE invoice_date >= @from_date AND invoice_date <
 SELECT coalesce(sum(food_paise) FILTER (WHERE kind = 'sale'), 0)::bigint AS food_paise,
        coalesce(sum(food_gst_paise), 0)::bigint AS food_gst_paise,
        coalesce(sum(fees_gst_paise), 0)::bigint AS fees_gst_paise,
-       coalesce(sum(commission_paise), 0)::bigint AS commission_paise,
-       coalesce(sum(commission_gst_paise), 0)::bigint AS commission_gst_paise,
+       coalesce(sum(commission_paise) FILTER (WHERE kind <> 'ads'), 0)::bigint AS commission_paise,
+       coalesce(sum(commission_gst_paise) FILTER (WHERE kind <> 'ads'), 0)::bigint AS commission_gst_paise,
+       coalesce(sum(commission_paise) FILTER (WHERE kind = 'ads'), 0)::bigint AS ads_paise,
+       coalesce(sum(commission_gst_paise) FILTER (WHERE kind = 'ads'), 0)::bigint AS ads_gst_paise,
        count(*) FILTER (WHERE kind = 'sale')::int AS orders
 FROM ledger.restaurant_lines WHERE at >= @from_at AND at < @to_at;
 

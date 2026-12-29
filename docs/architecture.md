@@ -78,6 +78,22 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   look at it and pay it at `/referrals` in the admin panel. Checks by device and phone come with #53.
 - Past the monthly limit the friend is still paid and the referrer isn't. Rules are the settings row `referral`, edited at `/referrals`.
 
+### Sponsored listings (#46)
+
+- An owner asks for an ad (`catalog.ad_campaigns`, one open per outlet): the most for a tap, a budget a day, home and/or search. Our team
+  approves it at `/ads` in the admin panel; later changes of amounts need no review. Code: `catalog/ads.go`, `ledger/ads.go`.
+- `/v1/home` and `/v1/search` answer with `ads`. Only restaurants the customer could order from now compete, in search only among what was
+  found, and never the one already first. Winners have the best bid × rating and pay just enough to stay ahead of the next, never more than their bid.
+  Apps must show ads with the "Ad" label; the restaurant's ordinary place in the list stays.
+- Each ad carries a signed token (campaign, price, place, good for an hour). A tap sends it to `POST /v1/ads/click`. A visitor is charged for once
+  in 24 hours per ad, an address for at most 20 taps, and the budget is checked in the same update that adds the spend, so a day never goes over.
+  Visitors and addresses are stored only as keyed hashes; taps are deleted after 90 days, and a deleted account is untied from them.
+- `catalog.ad_days` holds a day's results. An order counts when a signed-in customer had tapped the ad within the 24 hours before it was delivered
+  (from Kafka `order.status_changed`), so guests' orders are missing from it. Views are counted in memory and saved every 15 seconds.
+- Ten minutes after midnight in India the ledger pulls finished days (`/internal/v1/ads/unbilled`), books `ad_spend` (owed to restaurant → sponsored
+  listings + 18% GST) and an `ads` line for the next payout, then tells catalog. The entry id is made from campaign and day, so a repeat books nothing.
+  The weekly invoice lists ads under SAC 998365. Rules are the catalog settings row `ads`.
+
 ### Offers restaurants make themselves (#45)
 
 - An owner's offer is an ordinary row in `orders.coupons` with `self_serve = true`, so the cart checks, the use limits and the ledger

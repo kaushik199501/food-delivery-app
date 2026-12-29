@@ -217,7 +217,9 @@ const favouritesDataSQL = `SELECT json_build_object(
       FROM catalog.favourites f JOIN catalog.restaurants r ON r.id = f.restaurant_id LEFT JOIN catalog.menu_items i ON i.id = f.item_id
       WHERE f.user_id = $1), '[]'),
   'collections', coalesce((SELECT json_agg(json_build_object('name', l.name, 'created_at', l.created_at) ORDER BY l.created_at)
-      FROM catalog.favourite_lists l WHERE l.user_id = $1), '[]'))`
+      FROM catalog.favourite_lists l WHERE l.user_id = $1), '[]'),
+  'ads_opened', coalesce((SELECT json_agg(json_build_object('restaurant', r.name, 'at', a.created_at) ORDER BY a.created_at DESC)
+      FROM catalog.ad_clicks a JOIN catalog.restaurants r ON r.id = a.restaurant_id WHERE a.user_id = $1), '[]'))`
 
 // MyData is the catalog part of "Download my data" as JSON.
 func (s *Favourites) MyData(ctx context.Context, user uuid.UUID) (json.RawMessage, error) {
@@ -226,9 +228,10 @@ func (s *Favourites) MyData(ctx context.Context, user uuid.UUID) (json.RawMessag
 	return out, err
 }
 
-// EraseCustomer removes a deleted account's favourites (privacy.RunErasures).
+// EraseCustomer removes a deleted account's favourites and unties its ad taps (privacy.RunErasures).
 func EraseCustomer(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
-	for _, q := range []string{`DELETE FROM catalog.favourites WHERE user_id = $1`, `DELETE FROM catalog.favourite_lists WHERE user_id = $1`} {
+	for _, q := range []string{`DELETE FROM catalog.favourites WHERE user_id = $1`, `DELETE FROM catalog.favourite_lists WHERE user_id = $1`,
+		`UPDATE catalog.ad_clicks SET user_id = NULL WHERE user_id = $1`} {
 		if _, err := tx.Exec(ctx, q, id); err != nil {
 			return err
 		}

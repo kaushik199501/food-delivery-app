@@ -1,12 +1,13 @@
 "use client";
 
-import type { RestaurantSummary } from "@fd/api-client";
+import type { Ad, RestaurantSummary } from "@fd/api-client";
 import { cuisineLabel } from "@fd/customer-core/discovery";
 import { badgeFor, offerText } from "@fd/customer-core/offers";
 import Link from "next/link";
 
 import { useI18n } from "@/lib/i18n";
 import { useOfferBadges } from "@/lib/offers";
+import { useSession } from "@/lib/session";
 import { restaurantPath } from "@/lib/urls";
 
 import { Heart } from "./Heart";
@@ -15,14 +16,38 @@ import { VegMark } from "./ui";
 
 export const isOpen = (r: Pick<RestaurantSummary, "is_accepting_orders" | "open_now">) => r.is_accepting_orders && r.open_now;
 
-export function RestaurantCard({ r, eager, small, onOpen }: { r: RestaurantSummary; eager?: boolean; small?: boolean; onOpen?: () => void }) {
+/** A paid place, always marked "Ad"; the tap is reported so the restaurant is charged. */
+export function AdCard({ ad, eager, onOpen }: { ad: Ad; eager?: boolean; onOpen?: () => void }) {
+  const { api } = useSession();
+  return (
+    <RestaurantCard
+      r={ad.restaurant}
+      eager={eager}
+      ad
+      onOpen={() => {
+        // Never in the way of opening the restaurant.
+        api.catalog.POST("/v1/ads/click", { body: { token: ad.token }, keepalive: true }).catch(() => undefined);
+        onOpen?.();
+      }}
+    />
+  );
+}
+
+export function RestaurantCard({ r, eager, small, ad, onOpen }: { r: RestaurantSummary; eager?: boolean; small?: boolean; ad?: boolean; onOpen?: () => void }) {
   const { t, locale, money, distance } = useI18n();
   const badges = useOfferBadges().data;
   const offer = small ? badges?.by_restaurant[r.id] : badgeFor(badges, r.id);
   return (
     <div className="rcard-box">
       <Link href={restaurantPath(r)} className={isOpen(r) ? "rcard" : "rcard shut"} onClick={onOpen} prefetch={false}>
-        <div className="pic">{r.image_url ? <img src={r.image_url} alt="" loading={eager ? "eager" : "lazy"} decoding="async" /> : <Plate cuisines={r.cuisines} />}</div>
+        <div className="pic">
+          {r.image_url ? <img src={r.image_url} alt="" loading={eager ? "eager" : "lazy"} decoding="async" /> : <Plate cuisines={r.cuisines} />}
+          {ad ? (
+            <span className="ad-mark" title={t("ad.about")}>
+              {t("ad.label")}
+            </span>
+          ) : null}
+        </div>
         <div className="between">
           <h3 className="clip">{r.name}</h3>
           <Rating value={r.rating} />

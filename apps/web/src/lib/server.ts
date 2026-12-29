@@ -35,9 +35,9 @@ export async function getSpot() {
  * Public data for the first render. A slow or failing service must not take
  * the page down: null lets the browser try again and show its own message.
  */
-async function read<T>(url: string, revalidate: number): Promise<{ data: T | null; status: number }> {
+async function read<T>(url: string, revalidate: number | false): Promise<{ data: T | null; status: number }> {
   try {
-    const res = await fetch(url, { next: { revalidate }, signal: AbortSignal.timeout(4000) });
+    const res = await fetch(url, { ...(revalidate === false ? { cache: "no-store" as const } : { next: { revalidate } }), signal: AbortSignal.timeout(4000) });
     return { data: res.ok ? ((await res.json()) as T) : null, status: res.status };
   } catch {
     return { data: null, status: 0 };
@@ -46,7 +46,8 @@ async function read<T>(url: string, revalidate: number): Promise<{ data: T | nul
 
 export type RestaurantList = { restaurants: RestaurantSummary[]; total: number; zone: ZoneInfo };
 
-export const fetchHome = async (lat: number, lng: number) => (await read<HomeFeed>(`${CATALOG}/v1/home?lat=${lat}&lng=${lng}`, 30)).data;
+/** Not cached: it carries paid places (#46), which must be current, counted per view, and good for an hour. */
+export const fetchHome = async (lat: number, lng: number) => (await read<HomeFeed>(`${CATALOG}/v1/home?lat=${lat}&lng=${lng}`, false)).data;
 export const fetchRestaurants = async (lat: number, lng: number, query = "") =>
   (await read<RestaurantList>(`${CATALOG}/v1/restaurants?lat=${lat}&lng=${lng}${query}`, 30)).data;
 export const fetchOffers = async () => (await read<OfferBadges>(`${ORDERS}/v1/offers`, 60)).data;

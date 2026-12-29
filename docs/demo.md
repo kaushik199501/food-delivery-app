@@ -80,6 +80,14 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
 2. **Account, Gift cards**: buy one with a test payment and press **Send**. Open the link in the other window and add it to the wallet.
 3. In the admin panel, **Invites** changes the rewards and **Gift cards** shows what unused cards still owe.
 
+### Sponsored listings
+
+1. In the restaurant dashboard, as an owner, open **Ads** and press **Make an ad**. Set the most for a tap and a budget a day, then **Send for review**.
+2. In the admin panel open **Ads** and press **Approve**. It shows within 30 seconds.
+3. Open the website or app at an address where that restaurant is open but isn't first in the list. It appears at the top of **All restaurants**, marked **Ad**.
+4. Tap it. Within 15 seconds **Ads** in the dashboard shows the view and the paid tap. Tapping again the same day is free.
+5. After midnight in India the day's total, with GST, appears in **Payouts** as **Ads, with GST**.
+
 ### A restaurant's own offer
 
 1. In the restaurant dashboard open **Offers**, press **New offer** and pick what you want: new customers, bigger orders or more orders.

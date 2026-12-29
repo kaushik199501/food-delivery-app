@@ -73,7 +73,9 @@ const (
 	KindPartyDepositRefund = "party_deposit_refund"
 	KindPartyBalanceRefund = "party_balance_refund"
 	KindPartyDepositKept   = "party_deposit_kept"
-	KindPartyStarted       = "party_started"
+	KindAdSpend            = "ad_spend" // #46: a day of paid clicks
+
+	KindPartyStarted = "party_started"
 )
 
 // Rules hold the commission terms. Launch defaults; a restaurant's own
@@ -168,6 +170,7 @@ func owned(ownerType string, id uuid.UUID, suffix, kind, name string) Account {
 
 var (
 	accGateway      = platform("gateway", "asset", "Payment gateway")
+	accAds          = platform("ads", "revenue", "Sponsored listings")
 	accCommission   = platform("commission", "revenue", "Commission")
 	accDeliveryFees = platform("delivery_fees", "revenue", "Delivery fees")
 	accPlatformFees = platform("platform_fees", "revenue", "Platform fees")

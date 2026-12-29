@@ -20,7 +20,7 @@ WHERE id IN (
     WHERE status = ANY($1::text[]) AND ($2::uuid IS NULL OR id = $2::uuid)
     ORDER BY created_at LIMIT 200 FOR UPDATE SKIP LOCKED
 )
-RETURNING id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, reference, failure, attempts, paid_at, invoice_no, invoice_date, billing, created_at
+RETURNING id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, reference, failure, attempts, paid_at, invoice_no, invoice_date, billing, created_at, ads_paise, ads_gst_paise
 `
 
 type ClaimPayoutsParams struct {
@@ -62,6 +62,8 @@ func (q *Queries) ClaimPayouts(ctx context.Context, arg ClaimPayoutsParams) ([]L
 			&i.InvoiceDate,
 			&i.Billing,
 			&i.CreatedAt,
+			&i.AdsPaise,
+			&i.AdsGstPaise,
 		); err != nil {
 			return nil, err
 		}
@@ -98,8 +100,10 @@ const gSTSummary = `-- name: GSTSummary :one
 SELECT coalesce(sum(food_paise) FILTER (WHERE kind = 'sale'), 0)::bigint AS food_paise,
        coalesce(sum(food_gst_paise), 0)::bigint AS food_gst_paise,
        coalesce(sum(fees_gst_paise), 0)::bigint AS fees_gst_paise,
-       coalesce(sum(commission_paise), 0)::bigint AS commission_paise,
-       coalesce(sum(commission_gst_paise), 0)::bigint AS commission_gst_paise,
+       coalesce(sum(commission_paise) FILTER (WHERE kind <> 'ads'), 0)::bigint AS commission_paise,
+       coalesce(sum(commission_gst_paise) FILTER (WHERE kind <> 'ads'), 0)::bigint AS commission_gst_paise,
+       coalesce(sum(commission_paise) FILTER (WHERE kind = 'ads'), 0)::bigint AS ads_paise,
+       coalesce(sum(commission_gst_paise) FILTER (WHERE kind = 'ads'), 0)::bigint AS ads_gst_paise,
        count(*) FILTER (WHERE kind = 'sale')::int AS orders
 FROM ledger.restaurant_lines WHERE at >= $1 AND at < $2
 `
@@ -115,6 +119,8 @@ type GSTSummaryRow struct {
 	FeesGstPaise       int64 `json:"fees_gst_paise"`
 	CommissionPaise    int64 `json:"commission_paise"`
 	CommissionGstPaise int64 `json:"commission_gst_paise"`
+	AdsPaise           int64 `json:"ads_paise"`
+	AdsGstPaise        int64 `json:"ads_gst_paise"`
 	Orders             int32 `json:"orders"`
 }
 
@@ -127,6 +133,8 @@ func (q *Queries) GSTSummary(ctx context.Context, arg GSTSummaryParams) (GSTSumm
 		&i.FeesGstPaise,
 		&i.CommissionPaise,
 		&i.CommissionGstPaise,
+		&i.AdsPaise,
+		&i.AdsGstPaise,
 		&i.Orders,
 	)
 	return i, err
@@ -152,7 +160,7 @@ func (q *Queries) GetAccountByID(ctx context.Context, id int64) (LedgerAccount, 
 }
 
 const getPayout = `-- name: GetPayout :one
-SELECT id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, reference, failure, attempts, paid_at, invoice_no, invoice_date, billing, created_at FROM ledger.payouts WHERE id = $1
+SELECT id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, reference, failure, attempts, paid_at, invoice_no, invoice_date, billing, created_at, ads_paise, ads_gst_paise FROM ledger.payouts WHERE id = $1
 `
 
 func (q *Queries) GetPayout(ctx context.Context, id uuid.UUID) (LedgerPayout, error) {
@@ -182,6 +190,8 @@ func (q *Queries) GetPayout(ctx context.Context, id uuid.UUID) (LedgerPayout, er
 		&i.InvoiceDate,
 		&i.Billing,
 		&i.CreatedAt,
+		&i.AdsPaise,
+		&i.AdsGstPaise,
 	)
 	return i, err
 }
@@ -217,9 +227,9 @@ func (q *Queries) GetSetting(ctx context.Context, key string) ([]byte, error) {
 
 const insertPayout = `-- name: InsertPayout :one
 INSERT INTO ledger.payouts (id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise,
-    adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, invoice_no, invoice_date, billing)
+    ads_paise, ads_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, invoice_no, invoice_date, billing)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-    $10, $11, $12, $13, $14, $15, $16, $17)
+    $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 ON CONFLICT (restaurant_id, period_start) DO NOTHING
 RETURNING id
 `
@@ -234,6 +244,8 @@ type InsertPayoutParams struct {
 	FoodGstPaise       int64       `json:"food_gst_paise"`
 	CommissionPaise    int64       `json:"commission_paise"`
 	CommissionGstPaise int64       `json:"commission_gst_paise"`
+	AdsPaise           int64       `json:"ads_paise"`
+	AdsGstPaise        int64       `json:"ads_gst_paise"`
 	AdjustmentsPaise   int64       `json:"adjustments_paise"`
 	NetPaise           int64       `json:"net_paise"`
 	TdsPaise           int64       `json:"tds_paise"`
@@ -255,6 +267,8 @@ func (q *Queries) InsertPayout(ctx context.Context, arg InsertPayoutParams) (uui
 		arg.FoodGstPaise,
 		arg.CommissionPaise,
 		arg.CommissionGstPaise,
+		arg.AdsPaise,
+		arg.AdsGstPaise,
 		arg.AdjustmentsPaise,
 		arg.NetPaise,
 		arg.TdsPaise,
@@ -588,7 +602,7 @@ func (q *Queries) ListOwnerBalances(ctx context.Context, arg ListOwnerBalancesPa
 }
 
 const listPayouts = `-- name: ListPayouts :many
-SELECT id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, reference, failure, attempts, paid_at, invoice_no, invoice_date, billing, created_at FROM ledger.payouts
+SELECT id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, reference, failure, attempts, paid_at, invoice_no, invoice_date, billing, created_at, ads_paise, ads_gst_paise FROM ledger.payouts
 WHERE ($1::date IS NULL OR period_start = $1::date)
   AND ($2::text IS NULL OR status = $2::text)
   AND ($3::uuid IS NULL OR restaurant_id = $3::uuid)
@@ -641,6 +655,8 @@ func (q *Queries) ListPayouts(ctx context.Context, arg ListPayoutsParams) ([]Led
 			&i.InvoiceDate,
 			&i.Billing,
 			&i.CreatedAt,
+			&i.AdsPaise,
+			&i.AdsGstPaise,
 		); err != nil {
 			return nil, err
 		}
@@ -700,7 +716,7 @@ func (q *Queries) MarkPayoutFailed(ctx context.Context, arg MarkPayoutFailedPara
 const markPayoutPaid = `-- name: MarkPayoutPaid :one
 UPDATE ledger.payouts SET status = 'paid', reference = $1, failure = '', paid_at = now()
 WHERE id = $2 AND status IN ('sending', 'ready', 'failed')
-RETURNING id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, reference, failure, attempts, paid_at, invoice_no, invoice_date, billing, created_at
+RETURNING id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, reference, failure, attempts, paid_at, invoice_no, invoice_date, billing, created_at, ads_paise, ads_gst_paise
 `
 
 type MarkPayoutPaidParams struct {
@@ -735,6 +751,8 @@ func (q *Queries) MarkPayoutPaid(ctx context.Context, arg MarkPayoutPaidParams) 
 		&i.InvoiceDate,
 		&i.Billing,
 		&i.CreatedAt,
+		&i.AdsPaise,
+		&i.AdsGstPaise,
 	)
 	return i, err
 }
@@ -795,9 +813,11 @@ SELECT restaurant_id,
        count(*) FILTER (WHERE kind = 'sale')::int AS orders,
        coalesce(sum(food_paise), 0)::bigint AS food_paise,
        coalesce(sum(food_gst_paise), 0)::bigint AS food_gst_paise,
-       coalesce(sum(commission_paise), 0)::bigint AS commission_paise,
-       coalesce(sum(commission_gst_paise), 0)::bigint AS commission_gst_paise,
-       coalesce(sum(net_paise) FILTER (WHERE kind <> 'sale'), 0)::bigint AS adjustments_paise,
+       coalesce(sum(commission_paise) FILTER (WHERE kind <> 'ads'), 0)::bigint AS commission_paise,
+       coalesce(sum(commission_gst_paise) FILTER (WHERE kind <> 'ads'), 0)::bigint AS commission_gst_paise,
+       coalesce(sum(commission_paise) FILTER (WHERE kind = 'ads'), 0)::bigint AS ads_paise,
+       coalesce(sum(commission_gst_paise) FILTER (WHERE kind = 'ads'), 0)::bigint AS ads_gst_paise,
+       coalesce(sum(net_paise) FILTER (WHERE kind NOT IN ('sale', 'ads')), 0)::bigint AS adjustments_paise,
        coalesce(sum(net_paise), 0)::bigint AS net_paise,
        min(at)::timestamptz AS first_at
 FROM ledger.restaurant_lines
@@ -819,6 +839,8 @@ type OpenTotalsRow struct {
 	FoodGstPaise       int64     `json:"food_gst_paise"`
 	CommissionPaise    int64     `json:"commission_paise"`
 	CommissionGstPaise int64     `json:"commission_gst_paise"`
+	AdsPaise           int64     `json:"ads_paise"`
+	AdsGstPaise        int64     `json:"ads_gst_paise"`
 	AdjustmentsPaise   int64     `json:"adjustments_paise"`
 	NetPaise           int64     `json:"net_paise"`
 	FirstAt            time.Time `json:"first_at"`
@@ -841,6 +863,8 @@ func (q *Queries) OpenTotals(ctx context.Context, arg OpenTotalsParams) ([]OpenT
 			&i.FoodGstPaise,
 			&i.CommissionPaise,
 			&i.CommissionGstPaise,
+			&i.AdsPaise,
+			&i.AdsGstPaise,
 			&i.AdjustmentsPaise,
 			&i.NetPaise,
 			&i.FirstAt,
@@ -894,7 +918,7 @@ func (q *Queries) PayoutLines(ctx context.Context, payoutID uuid.NullUUID) ([]Le
 }
 
 const payoutsBetween = `-- name: PayoutsBetween :many
-SELECT id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, reference, failure, attempts, paid_at, invoice_no, invoice_date, billing, created_at FROM ledger.payouts WHERE invoice_date >= $1 AND invoice_date <= $2 ORDER BY invoice_no
+SELECT id, restaurant_id, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, reference, failure, attempts, paid_at, invoice_no, invoice_date, billing, created_at, ads_paise, ads_gst_paise FROM ledger.payouts WHERE invoice_date >= $1 AND invoice_date <= $2 ORDER BY invoice_no
 `
 
 type PayoutsBetweenParams struct {
@@ -935,6 +959,8 @@ func (q *Queries) PayoutsBetween(ctx context.Context, arg PayoutsBetweenParams) 
 			&i.InvoiceDate,
 			&i.Billing,
 			&i.CreatedAt,
+			&i.AdsPaise,
+			&i.AdsGstPaise,
 		); err != nil {
 			return nil, err
 		}
@@ -986,9 +1012,11 @@ WITH s AS (
 SELECT count(*) FILTER (WHERE kind = 'sale')::int AS orders,
        coalesce(sum(food_paise), 0)::bigint AS food_paise,
        coalesce(sum(food_gst_paise), 0)::bigint AS food_gst_paise,
-       coalesce(sum(commission_paise), 0)::bigint AS commission_paise,
-       coalesce(sum(commission_gst_paise), 0)::bigint AS commission_gst_paise,
-       coalesce(sum(net_paise) FILTER (WHERE kind <> 'sale'), 0)::bigint AS adjustments_paise,
+       coalesce(sum(commission_paise) FILTER (WHERE kind <> 'ads'), 0)::bigint AS commission_paise,
+       coalesce(sum(commission_gst_paise) FILTER (WHERE kind <> 'ads'), 0)::bigint AS commission_gst_paise,
+       coalesce(sum(commission_paise) FILTER (WHERE kind = 'ads'), 0)::bigint AS ads_paise,
+       coalesce(sum(commission_gst_paise) FILTER (WHERE kind = 'ads'), 0)::bigint AS ads_gst_paise,
+       coalesce(sum(net_paise) FILTER (WHERE kind NOT IN ('sale', 'ads')), 0)::bigint AS adjustments_paise,
        coalesce(sum(net_paise), 0)::bigint AS net_paise,
        count(*)::int AS lines
 FROM s
@@ -1006,6 +1034,8 @@ type SettleLinesRow struct {
 	FoodGstPaise       int64 `json:"food_gst_paise"`
 	CommissionPaise    int64 `json:"commission_paise"`
 	CommissionGstPaise int64 `json:"commission_gst_paise"`
+	AdsPaise           int64 `json:"ads_paise"`
+	AdsGstPaise        int64 `json:"ads_gst_paise"`
 	AdjustmentsPaise   int64 `json:"adjustments_paise"`
 	NetPaise           int64 `json:"net_paise"`
 	Lines              int32 `json:"lines"`
@@ -1022,6 +1052,8 @@ func (q *Queries) SettleLines(ctx context.Context, arg SettleLinesParams) (Settl
 		&i.FoodGstPaise,
 		&i.CommissionPaise,
 		&i.CommissionGstPaise,
+		&i.AdsPaise,
+		&i.AdsGstPaise,
 		&i.AdjustmentsPaise,
 		&i.NetPaise,
 		&i.Lines,

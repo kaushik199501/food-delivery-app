@@ -71,6 +71,22 @@ func (s *Service) HandleMissed(ctx context.Context, value []byte) error {
 	return err
 }
 
+// TopicOrder carries every order change; delivered ones count towards ads (#46).
+const TopicOrder = "order.status_changed"
+
+// HandleOrder credits a delivered order to the ad that led to it.
+func (s *Service) HandleOrder(ctx context.Context, value []byte) error {
+	var e orderEvent
+	if err := json.Unmarshal(value, &e); err != nil {
+		s.log.Warn("catalog: bad order event", "err", err)
+		return nil
+	}
+	if s.ads == nil {
+		return nil
+	}
+	return s.ads.Delivered(ctx, e)
+}
+
 // HandleEvent routes a Kafka record from the catalog's topics.
 func (s *Service) HandleEvent(ctx context.Context, topic string, value []byte) error {
 	switch topic {
@@ -78,6 +94,8 @@ func (s *Service) HandleEvent(ctx context.Context, topic string, value []byte) e
 		return s.HandleRated(ctx, value)
 	case TopicMissed:
 		return s.HandleMissed(ctx, value)
+	case TopicOrder:
+		return s.HandleOrder(ctx, value)
 	}
 	return nil
 }

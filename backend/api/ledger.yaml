@@ -296,7 +296,7 @@ components:
     PayoutStatus: { type: string, enum: [ready, sending, paid, failed] }
     Payout:
       type: object
-      required: [id, restaurant_id, restaurant_name, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, invoice_no, invoice_date, has_pan]
+      required: [id, restaurant_id, restaurant_name, period_start, period_end, orders, food_paise, food_gst_paise, commission_paise, commission_gst_paise, ads_paise, ads_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, status, invoice_no, invoice_date, has_pan]
       properties:
         id: { type: string, format: uuid }
         restaurant_id: { type: string, format: uuid }
@@ -308,6 +308,8 @@ components:
         food_gst_paise: { type: integer, format: int64 }
         commission_paise: { type: integer, format: int64 }
         commission_gst_paise: { type: integer, format: int64 }
+        ads_paise: { type: integer, format: int64, description: "Sponsored listings, before GST" }
+        ads_gst_paise: { type: integer, format: int64 }
         adjustments_paise: { type: integer, format: int64, description: "Food paid for on failed orders, less penalties" }
         net_paise: { type: integer, format: int64 }
         tds_paise: { type: integer, format: int64 }
@@ -323,13 +325,15 @@ components:
         has_pan: { type: boolean }
     UpcomingPayout:
       type: object
-      required: [orders, food_paise, commission_paise, commission_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, next_run_on, has_pan]
+      required: [orders, food_paise, commission_paise, commission_gst_paise, ads_paise, ads_gst_paise, adjustments_paise, net_paise, tds_paise, tcs_paise, pay_paise, next_run_on, has_pan]
       properties:
         since: { type: string, format: date-time }
         orders: { type: integer }
         food_paise: { type: integer, format: int64 }
         commission_paise: { type: integer, format: int64 }
         commission_gst_paise: { type: integer, format: int64 }
+        ads_paise: { type: integer, format: int64, description: "Sponsored listings, before GST" }
+        ads_gst_paise: { type: integer, format: int64 }
         adjustments_paise: { type: integer, format: int64 }
         net_paise: { type: integer, format: int64 }
         tds_paise: { type: integer, format: int64 }
@@ -361,7 +365,7 @@ components:
         paid_paise: { type: integer, format: int64 }
     FinanceSummary:
       type: object
-      required: [month, orders, food_paise, food_gst_paise, fees_gst_paise, commission_paise, commission_gst_paise, tds_paise, tcs_paise, payouts, paid_paise, total_gst_paise]
+      required: [month, orders, food_paise, food_gst_paise, fees_gst_paise, commission_paise, commission_gst_paise, ads_paise, ads_gst_paise, tds_paise, tcs_paise, payouts, paid_paise, total_gst_paise]
       properties:
         month: { type: string }
         orders: { type: integer }
@@ -370,6 +374,8 @@ components:
         fees_gst_paise: { type: integer, format: int64 }
         commission_paise: { type: integer, format: int64 }
         commission_gst_paise: { type: integer, format: int64 }
+        ads_paise: { type: integer, format: int64, description: "Sponsored listings, before GST" }
+        ads_gst_paise: { type: integer, format: int64 }
         tds_paise: { type: integer, format: int64 }
         tcs_paise: { type: integer, format: int64 }
         payouts: { type: integer }

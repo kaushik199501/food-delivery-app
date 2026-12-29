@@ -17,6 +17,7 @@ const NAV = [
   { href: "/zones", label: "Delivery zones" },
   { href: "/banners", label: "Home banners" },
   { href: "/coupons", label: "Coupons" },
+  { href: "/ads", label: "Ads" },
   { href: "/membership", label: "Membership" },
   { href: "/referrals", label: "Invites" },
   { href: "/gift-cards", label: "Gift cards" },

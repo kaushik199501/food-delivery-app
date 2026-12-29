@@ -406,6 +406,103 @@ paths:
       responses:
         "204": { description: Done }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/ads/click:
+    post:
+      operationId: clickAd
+      summary: Say that an ad was tapped (anyone; a token that is old, repeated or made up is ignored)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [token], additionalProperties: false, properties: { token: { type: string, maxLength: 200 } } } } }
+      responses:
+        "204": { description: Noted }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}/ads:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      operationId: getRestaurantAds
+      summary: The outlet's ad, earlier ones and 30 days of results (owner)
+      security: [{ bearer: [] }]
+      responses:
+        "200": { description: Ads, content: { application/json: { schema: { $ref: "#/components/schemas/RestaurantAds" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createRestaurantAd
+      summary: Ask for an ad; our team looks at it before it shows (owner)
+      security: [{ bearer: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdInput" } } } }
+      responses:
+        "200": { description: Waiting for review, content: { application/json: { schema: { $ref: "#/components/schemas/AdCampaign" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}/ads/{adID}:
+    put:
+      operationId: changeRestaurantAd
+      summary: Change, pause, resume or end an ad (owner)
+      security: [{ bearer: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: adID, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdChange" } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/AdCampaign" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/admin/ads:
+    get:
+      operationId: adminListAds
+      summary: Restaurants' ads, newest first, with 30-day results (marketing; finance and support can look)
+      security: [{ bearer: [] }]
+      parameters:
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/AdStatus" } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200": { description: Ads, content: { application/json: { schema: { $ref: "#/components/schemas/AdminAds" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/admin/ads/rules:
+    get:
+      operationId: adminGetAdRules
+      summary: Prices, budgets and places for ads
+      security: [{ bearer: [] }]
+      responses:
+        "200": { description: Rules, content: { application/json: { schema: { $ref: "#/components/schemas/AdRules" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: adminPutAdRules
+      summary: Change the rules (marketing)
+      security: [{ bearer: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdRules" } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/AdRules" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /v1/admin/ads/{adID}/decision:
+    post:
+      operationId: adminDecideAd
+      summary: Approve or reject an ad in review, or stop a running one for good (marketing)
+      security: [{ bearer: [] }]
+      parameters: [{ name: adID, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              additionalProperties: false
+              properties:
+                decision: { type: string, enum: [approve, reject, stop] }
+                note: { type: string, maxLength: 200, description: "Why; the owner reads it. Needed to reject or stop" }
+      responses:
+        "200": { description: Decided, content: { application/json: { schema: { $ref: "#/components/schemas/AdCampaign" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /v1/admin/banners:
     get:
       operationId: adminListBanners
@@ -1035,10 +1132,11 @@ components:
         is_active: { type: boolean }
     HomeFeed:
       type: object
-      required: [zone, banners, cuisines, collections]
+      required: [zone, banners, cuisines, collections, ads]
       properties:
         zone: { $ref: "#/components/schemas/ZoneInfo" }
         banners: { type: array, items: { $ref: "#/components/schemas/Banner" } }
+        ads: { type: array, items: { $ref: "#/components/schemas/Ad" }, description: "Paid places, best first; always show them marked as ads" }
         cuisines:
           type: array
           items: { type: object, required: [name, count], properties: { name: { type: string }, count: { type: integer } } }
@@ -1090,9 +1188,10 @@ components:
         lists: { type: array, items: { $ref: "#/components/schemas/FavouriteList" } }
     SearchResult:
       type: object
-      required: [query, restaurants, dishes, zone]
+      required: [query, restaurants, dishes, zone, ads]
       properties:
         query: { type: string }
+        ads: { type: array, items: { $ref: "#/components/schemas/Ad" }, description: "Paid places among what was found; always show them marked as ads" }
         restaurants: { type: array, items: { $ref: "#/components/schemas/RestaurantSummary" } }
         dishes:
           type: array
@@ -1368,3 +1467,100 @@ components:
       properties:
         name: { type: string, minLength: 2, maxLength: 60 }
         polygon: { type: array, minItems: 3, maxItems: 200, items: { type: array, items: { type: number }, minItems: 2, maxItems: 2 } }
+    Ad:
+      type: object
+      required: [restaurant, token]
+      properties:
+        restaurant: { $ref: "#/components/schemas/RestaurantSummary" }
+        token: { type: string, description: "Send it to /v1/ads/click when the ad is tapped; good for an hour" }
+    AdStatus: { type: string, enum: [review, running, paused, rejected, stopped, ended] }
+    AdRules:
+      type: object
+      required: [enabled, min_bid_paise, max_bid_paise, min_budget_paise, max_budget_paise, home_slots, search_slots]
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
+        min_bid_paise: { type: integer, format: int64 }
+        max_bid_paise: { type: integer, format: int64 }
+        min_budget_paise: { type: integer, format: int64, description: A day }
+        max_budget_paise: { type: integer, format: int64 }
+        home_slots: { type: integer, minimum: 0, maximum: 4 }
+        search_slots: { type: integer, minimum: 0, maximum: 3 }
+    AdInput:
+      type: object
+      required: [bid_paise, daily_budget_paise, in_home, in_search]
+      additionalProperties: false
+      properties:
+        bid_paise: { type: integer, format: int64, description: "Most for one click, before GST" }
+        daily_budget_paise: { type: integer, format: int64, description: "Before GST; covers at least 5 clicks" }
+        in_home: { type: boolean }
+        in_search: { type: boolean }
+        starts_on: { type: string, description: "2027-01-31 (India); empty = today" }
+        ends_on: { type: string, description: "Last day; empty = until stopped" }
+    AdChange:
+      type: object
+      required: [status]
+      additionalProperties: false
+      description: Amounts, places and the last day are read only with status running
+      properties:
+        status: { type: string, enum: [running, paused, ended] }
+        bid_paise: { type: integer, format: int64 }
+        daily_budget_paise: { type: integer, format: int64 }
+        in_home: { type: boolean }
+        in_search: { type: boolean }
+        ends_on: { type: string }
+    AdCampaign:
+      type: object
+      required: [id, restaurant_id, status, note, bid_paise, daily_budget_paise, in_home, in_search, starts_on, ends_on, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        restaurant_id: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/AdStatus" }
+        note: { type: string, description: Why our team rejected or stopped it }
+        bid_paise: { type: integer, format: int64 }
+        daily_budget_paise: { type: integer, format: int64 }
+        in_home: { type: boolean }
+        in_search: { type: boolean }
+        starts_on: { type: string, format: date }
+        ends_on: { type: string, format: date, nullable: true }
+        created_at: { type: string, format: date-time }
+    AdResults:
+      type: object
+      required: [shown, clicks, spend_paise, orders, sales_paise]
+      properties:
+        shown: { type: integer, format: int64 }
+        clicks: { type: integer, format: int64, description: Paid ones }
+        spend_paise: { type: integer, format: int64, description: Before GST }
+        orders: { type: integer, format: int64, description: "Delivered, by signed-in customers within a day of tapping" }
+        sales_paise: { type: integer, format: int64 }
+    AdDayResults:
+      allOf:
+        - $ref: "#/components/schemas/AdResults"
+        - { type: object, required: [day], properties: { day: { type: string, format: date } } }
+    RestaurantAds:
+      type: object
+      required: [rules, current, past, days]
+      properties:
+        rules: { $ref: "#/components/schemas/AdRules" }
+        current: { nullable: true, allOf: [{ $ref: "#/components/schemas/AdCampaign" }] }
+        past: { type: array, items: { $ref: "#/components/schemas/AdCampaign" } }
+        days: { type: array, items: { $ref: "#/components/schemas/AdDayResults" }, description: "Days with results in the last 30, newest first" }
+    AdminAd:
+      allOf:
+        - $ref: "#/components/schemas/AdCampaign"
+        - type: object
+          required: [restaurant_name, area, rating, rating_count, results]
+          properties:
+            restaurant_name: { type: string }
+            area: { type: string }
+            rating: { type: number }
+            rating_count: { type: integer }
+            results: { $ref: "#/components/schemas/AdResults" }
+    AdminAds:
+      type: object
+      required: [totals, waiting, ads, has_more]
+      properties:
+        totals: { $ref: "#/components/schemas/AdResults" }
+        waiting: { type: integer, format: int64 }
+        ads: { type: array, items: { $ref: "#/components/schemas/AdminAd" } }
+        has_more: { type: boolean }

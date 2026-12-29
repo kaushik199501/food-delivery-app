@@ -73,7 +73,8 @@ func run(log *slog.Logger) error {
 	// payouts go through the simulated bank until a payout provider is chosen.
 	svc.SetSettlements(&ledger.HTTPRestaurants{BaseURL: config.Env("CATALOG_INTERNAL_URL", "http://localhost:8081"), InternalKey: config.Env("INTERNAL_API_KEY", "")}, nil)
 	go svc.RunScheduler(ctx)
-	go privacy.RunErasures(ctx, pool, "ledger", 15*time.Second, svc.Erase, log) // wallet balances given up (#31)
+	go svc.RunAdBilling(ctx, &ledger.HTTPAds{BaseURL: config.Env("CATALOG_INTERNAL_URL", "http://localhost:8081"), InternalKey: config.Env("INTERNAL_API_KEY", "")}) // #46
+	go privacy.RunErasures(ctx, pool, "ledger", 15*time.Second, svc.Erase, log)                                                                                      // wallet balances given up (#31)
 
 	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "ledger", "order.placed", "order.status_changed", ledger.TopicRiderMoney, ledger.TopicTicket, ledger.TopicTip, ledger.TopicPurchase)
 	if err != nil {

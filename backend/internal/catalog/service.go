@@ -74,6 +74,7 @@ type Service struct {
 	log     *slog.Logger
 	zoning  zoning
 	now     func() time.Time
+	ads     *Ads // sponsored listings (#46); nil = none
 }
 
 // NewService wires a Service. menuTTL controls how long a restaurant page is cached.

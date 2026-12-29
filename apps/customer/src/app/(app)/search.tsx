@@ -7,7 +7,7 @@ import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, TextInput,
 
 import { DietChips } from "@/components/DietChips";
 import { CartBar, VegMark } from "@/components/food";
-import { ClosedNote, isOpen, openRestaurant, RestaurantCard } from "@/components/RestaurantCard";
+import { AdCard, ClosedNote, isOpen, openRestaurant, RestaurantCard } from "@/components/RestaurantCard";
 import { Button, Screen, T } from "@/components/ui";
 import { useDeliveryPlace } from "@/lib/addresses";
 import { dietFacts, dietParam } from "@fd/customer-core/diet";
@@ -130,6 +130,11 @@ export default function SearchScreen() {
           <T style={styles.hint}>{diet ? t("diet.none") : t("home.searchEmpty", { query: q })}</T>
         ) : data ? (
           <>
+            {data.ads.map((a) => (
+              <Pressable key={a.restaurant.id} onPressIn={() => remember(q)}>
+                <AdCard ad={a} />
+              </Pressable>
+            ))}
             {data.restaurants.length ? (
               <>
                 <T style={[styles.heading, semibold]}>{t("search.restaurants")}</T>

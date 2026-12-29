@@ -618,3 +618,133 @@ ON CONFLICT (list_id, favourite_id) DO UPDATE SET added_at = catalog.favourite_l
 -- name: RemoveFromFavouriteList :exec
 DELETE FROM catalog.favourite_list_entries e USING catalog.favourite_lists l
 WHERE e.list_id = l.id AND l.id = @list_id AND l.user_id = @user_id AND e.favourite_id = @favourite_id;
+
+-- Sponsored listings (#46)
+
+-- name: GetSetting :one
+SELECT value FROM catalog.settings WHERE key = $1;
+
+-- name: PutSetting :exec
+INSERT INTO catalog.settings (key, value, updated_by, updated_at) VALUES (@key, @value, @updated_by, now())
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now();
+
+-- name: LiveAds :many
+-- Ads that may show on a day, with what the day has cost so far.
+SELECT c.id, c.restaurant_id, c.bid_paise, c.daily_budget_paise, c.in_home, c.in_search,
+       coalesce(d.spend_paise, 0)::bigint AS spend_paise
+FROM catalog.ad_campaigns c
+LEFT JOIN catalog.ad_days d ON d.campaign_id = c.id AND d.day = @day
+WHERE c.status = 'running' AND c.starts_on <= @day AND (c.ends_on IS NULL OR c.ends_on >= @day);
+
+-- name: EndOldAds :exec
+UPDATE catalog.ad_campaigns SET status = 'ended', updated_at = now()
+WHERE restaurant_id = @restaurant_id AND status IN ('review', 'running', 'paused') AND ends_on < @day;
+
+-- name: CreateAd :one
+INSERT INTO catalog.ad_campaigns (restaurant_id, bid_paise, daily_budget_paise, in_home, in_search, starts_on, ends_on, created_by)
+VALUES (@restaurant_id, @bid_paise, @daily_budget_paise, @in_home, @in_search, @starts_on, @ends_on, @created_by)
+RETURNING *;
+
+-- name: LockAd :one
+SELECT * FROM catalog.ad_campaigns WHERE id = $1 FOR UPDATE;
+
+-- name: ChangeAd :one
+UPDATE catalog.ad_campaigns
+SET bid_paise = @bid_paise, daily_budget_paise = @daily_budget_paise, in_home = @in_home, in_search = @in_search,
+    ends_on = @ends_on, status = @status, updated_at = now()
+WHERE id = @id
+RETURNING *;
+
+-- name: DecideAd :one
+UPDATE catalog.ad_campaigns SET status = @status, note = @note, decided_by = @decided_by, decided_at = now(), updated_at = now()
+WHERE id = @id
+RETURNING *;
+
+-- name: RestaurantAds :many
+SELECT * FROM catalog.ad_campaigns WHERE restaurant_id = @restaurant_id ORDER BY created_at DESC LIMIT 20;
+
+-- name: RestaurantAdDays :many
+SELECT d.day, sum(d.shown)::bigint AS shown, sum(d.clicks)::bigint AS clicks, sum(d.spend_paise)::bigint AS spend_paise,
+       sum(d.orders)::bigint AS orders, sum(d.sales_paise)::bigint AS sales_paise
+FROM catalog.ad_days d JOIN catalog.ad_campaigns c ON c.id = d.campaign_id
+WHERE c.restaurant_id = @restaurant_id AND d.day >= @since
+GROUP BY d.day ORDER BY d.day DESC;
+
+-- name: AdminAds :many
+SELECT sqlc.embed(c), r.name, r.area, r.rating, r.rating_count,
+       coalesce(d.shown, 0)::bigint AS shown, coalesce(d.clicks, 0)::bigint AS clicks, coalesce(d.spend_paise, 0)::bigint AS spend_paise,
+       coalesce(d.orders, 0)::bigint AS orders, coalesce(d.sales_paise, 0)::bigint AS sales_paise
+FROM catalog.ad_campaigns c
+JOIN catalog.restaurants r ON r.id = c.restaurant_id
+LEFT JOIN LATERAL (
+    SELECT sum(x.shown) AS shown, sum(x.clicks) AS clicks, sum(x.spend_paise) AS spend_paise, sum(x.orders) AS orders, sum(x.sales_paise) AS sales_paise
+    FROM catalog.ad_days x WHERE x.campaign_id = c.id AND x.day >= @since
+) d ON true
+WHERE (sqlc.narg(status)::text IS NULL OR c.status = sqlc.narg(status)::text)
+ORDER BY c.created_at DESC, c.id
+LIMIT @max_rows OFFSET @skip_rows;
+
+-- name: AdTotals :one
+SELECT coalesce(sum(shown), 0)::bigint AS shown, coalesce(sum(clicks), 0)::bigint AS clicks, coalesce(sum(spend_paise), 0)::bigint AS spend_paise,
+       coalesce(sum(orders), 0)::bigint AS orders, coalesce(sum(sales_paise), 0)::bigint AS sales_paise,
+       (SELECT count(*) FROM catalog.ad_campaigns WHERE status = 'review')::bigint AS waiting
+FROM catalog.ad_days WHERE day >= @since;
+
+-- name: LockAdVisitor :exec
+SELECT pg_advisory_xact_lock(hashtextextended(encode(@visitor::bytea, 'hex'), 46));
+
+-- name: AdClicksBefore :one
+-- Whether this visitor was already charged for, and how many paid clicks came from the address.
+SELECT EXISTS (SELECT 1 FROM catalog.ad_clicks a WHERE a.campaign_id = @campaign_id AND a.visitor = @visitor AND a.price_paise > 0 AND a.created_at > @since) AS seen,
+       (SELECT count(*) FROM catalog.ad_clicks b WHERE b.address = @address AND b.price_paise > 0 AND b.created_at > @since)::bigint AS from_address;
+
+-- name: EnsureAdDay :exec
+INSERT INTO catalog.ad_days (campaign_id, day) VALUES (@campaign_id, @day) ON CONFLICT DO NOTHING;
+
+-- name: ChargeAdClick :execrows
+-- Adds one click only while the ad runs and the day still has budget for it.
+UPDATE catalog.ad_days d SET clicks = clicks + 1, spend_paise = d.spend_paise + @price_paise
+FROM catalog.ad_campaigns c
+WHERE d.campaign_id = @campaign_id AND d.day = @day AND d.billed_at IS NULL AND c.id = d.campaign_id AND c.status = 'running'
+  AND d.spend_paise + @price_paise <= c.daily_budget_paise;
+
+-- name: InsertAdClick :exec
+INSERT INTO catalog.ad_clicks (campaign_id, restaurant_id, placement, visitor, address, user_id, price_paise, day, created_at)
+SELECT c.id, c.restaurant_id, @placement, @visitor, @address, @user_id, @price_paise, @day, @at FROM catalog.ad_campaigns c WHERE c.id = @campaign_id;
+
+-- name: GetAd :one
+SELECT * FROM catalog.ad_campaigns WHERE id = $1;
+
+-- name: AddAdShown :exec
+INSERT INTO catalog.ad_days (campaign_id, day, shown)
+SELECT unnest(@campaign_ids::uuid[]), unnest(@days::date[]), unnest(@shown::bigint[])
+ON CONFLICT (campaign_id, day) DO UPDATE SET shown = catalog.ad_days.shown + EXCLUDED.shown;
+
+-- name: CreditAdOrder :exec
+-- Ties a delivered order to the last ad click by that customer in the day
+-- before it. A repeat of the same event changes nothing.
+WITH hit AS (
+    UPDATE catalog.ad_clicks SET order_id = @order_id
+    WHERE id = (SELECT a.id FROM catalog.ad_clicks a
+                WHERE a.user_id = @user_id::uuid AND a.restaurant_id = @restaurant_id AND a.created_at <= @at AND a.created_at > @since
+                ORDER BY a.created_at DESC LIMIT 1)
+      AND order_id IS NULL
+      AND NOT EXISTS (SELECT 1 FROM catalog.ad_clicks b WHERE b.order_id = @order_id)
+    RETURNING campaign_id, day
+)
+UPDATE catalog.ad_days d SET orders = d.orders + 1, sales_paise = d.sales_paise + @sales_paise
+FROM hit WHERE d.campaign_id = hit.campaign_id AND d.day = hit.day;
+
+-- name: UnbilledAdDays :many
+SELECT d.campaign_id, c.restaurant_id, d.day, d.clicks, d.spend_paise
+FROM catalog.ad_days d JOIN catalog.ad_campaigns c ON c.id = d.campaign_id
+WHERE d.billed_at IS NULL AND d.spend_paise > 0 AND d.day < @before
+ORDER BY d.day, d.campaign_id LIMIT 500;
+
+-- name: MarkAdDaysBilled :exec
+UPDATE catalog.ad_days d SET billed_at = now()
+FROM (SELECT unnest(@campaign_ids::uuid[]) AS campaign_id, unnest(@days::date[]) AS day) x
+WHERE d.campaign_id = x.campaign_id AND d.day = x.day AND d.billed_at IS NULL;
+
+-- name: DeleteOldAdClicks :execrows
+DELETE FROM catalog.ad_clicks WHERE created_at < @before;

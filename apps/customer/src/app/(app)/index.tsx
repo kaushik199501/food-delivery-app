@@ -10,7 +10,7 @@ import { Chip } from "@/components/Chip";
 import { DietChips } from "@/components/DietChips";
 import { CartBar } from "@/components/food";
 import { LanguagePicker } from "@/components/LanguagePicker";
-import { MiniCard, openRestaurant, RestaurantCard } from "@/components/RestaurantCard";
+import { AdCard, MiniCard, openRestaurant, RestaurantCard } from "@/components/RestaurantCard";
 import { Button, Screen, T } from "@/components/ui";
 import { labelOf } from "@fd/customer-core/addresses";
 import { useDeliveryPlace } from "@/lib/addresses";
@@ -183,6 +183,12 @@ export default function Home() {
         {filtering ? <Chip label={t("filter.clear", { count: activeCount(filters) })} onPress={() => setFilters(NO_FILTERS)} /> : null}
       </ScrollView>
       {dieting || filters.diets.length ? <DietChips value={filters.diets} onChange={(diets) => set({ diets })} choices={DIETS.slice(1)} /> : null}
+      {(filtering ? [] : (feed.data?.ads ?? [])).map((a) => (
+        <View key={a.restaurant.id}>
+          <AdCard ad={a} />
+          <View style={styles.sep} />
+        </View>
+      ))}
     </>
   );
 

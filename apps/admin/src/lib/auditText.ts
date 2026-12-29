@@ -21,6 +21,8 @@ const RULES: [RegExp, string, string][] = [
   [/^\/v1\/admin\/member-plans/, "", "Changed membership plans"],
   [/^\/v1\/admin\/referrals\/rules$/, "PUT", "Changed invite rules"],
   [/^\/v1\/admin\/referrals\/[^/]+\/allow$/, "POST", "Paid a refused invite"],
+  [/^\/v1\/admin\/ads\/rules$/, "PUT", "Changed the rules for ads"],
+  [/^\/v1\/admin\/ads\/[^/]+\/decision$/, "POST", "Decided a restaurant's ad"],
   [/^\/v1\/admin\/coupons/, "", "Changed coupons"],
   [/^\/v1\/admin\/banners/, "", "Changed home banners"],
   [/^\/v1\/admin\/applications\/[^/]+\/(approve|reject)/, "POST", "Decided a restaurant sign-up"],
@@ -31,6 +33,7 @@ const RULES: [RegExp, string, string][] = [
   [/^\/v1\/admin\/users\/[^/]+\/status$/, "PUT", "Changed an account's status"],
   [/^\/v1\/dispatch\/admin\/riders\/[^/]+\/deposits$/, "POST", "Recorded a rider's cash deposit"],
   [/^\/v1\/(dispatch\/)?admin\/riders/, "", "Changed a rider"],
+  [/^\/v1\/restaurants\/[^/]+\/ads/, "", "Changed a restaurant's ad"],
   [/^\/v1\/restaurants\/[^/]+\/menu/, "", "Edited a menu"],
   [/^\/v1\/restaurants\/[^/]+/, "", "Changed a restaurant"],
 ];

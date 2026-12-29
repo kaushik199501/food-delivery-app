@@ -72,11 +72,15 @@ func run(ctx context.Context, log *slog.Logger) error {
 
 	svc := catalog.NewService(catalogdb.New(pool), c, config.Duration("CATALOG_MENU_TTL", 5*time.Minute), log)
 
+	// Sponsored listings (#46). The key only signs ad links and hashes visitors.
+	internalKey := config.Env("INTERNAL_API_KEY", "")
+	ads := catalog.NewAds(pool, svc, internalKey, log)
+
 	// Ratings from orders keep each restaurant's average current (#28);
 	// restaurants that keep missing orders are paused (#29).
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "catalog", catalog.TopicRated, catalog.TopicMissed)
+	consumer, err := events.NewConsumer(config.Env("KAFKA_BROKERS", "localhost:9092"), "catalog", catalog.TopicRated, catalog.TopicMissed, catalog.TopicOrder)
 	if err != nil {
 		return err
 	}
@@ -112,7 +116,11 @@ func run(ctx context.Context, log *slog.Logger) error {
 	h := catalog.NewHandler(svc, verifier, log)
 	h.Routes(r)
 	h.FavouriteRoutes(r, catalog.NewFavourites(pool, svc))
+	adsDone := make(chan struct{})
+	go func() { defer close(adsDone); ads.Run(ctx) }()
+	defer func() { stop(); <-adsDone }()                                                     // save the last views before the pool closes
 	go privacy.RunErasures(ctx, pool, "catalog", 15*time.Second, catalog.EraseCustomer, log) // deleted accounts (#31)
+	h.AdRoutes(r, ads)
 	h.FlagRoutes(r, catalog.NewFlags(pool, svc, log))
 
 	onboarding, err := newOnboarding(ctx, pool, svc, log)
@@ -127,8 +135,9 @@ func run(ctx context.Context, log *slog.Logger) error {
 	catalog.NewMenuHandler(catalog.NewMenuEditor(pool, svc, media, mediaBase, log), verifier, log).Routes(r)
 	catalog.NewBannerHandler(catalog.NewBannerAdmin(pool, svc, media, mediaBase, log), verifier, log).Routes(r)
 	r.Group(func(r chi.Router) {
-		r.Use(auth.InternalOnly(config.Env("INTERNAL_API_KEY", "")))
+		r.Use(auth.InternalOnly(internalKey))
 		h.InternalRoutes(r)
+		h.AdInternalRoutes(r, ads)
 	})
 
 	return httpx.Serve(ctx, log, config.Env("CATALOG_HTTP_ADDR", ":8081"), r)
