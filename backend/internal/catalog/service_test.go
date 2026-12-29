@@ -360,6 +360,10 @@ func (noMenuExtras) ListAddonsByItems(context.Context, []uuid.UUID) ([]catalogdb
 // noDiscovery: no dish matches, no banners.
 type noDiscovery struct{}
 
+func (noDiscovery) RestaurantsWithDiet(context.Context, catalogdb.RestaurantsWithDietParams) ([]uuid.UUID, error) {
+	return nil, nil
+}
+
 func (noDiscovery) SearchDishes(context.Context, catalogdb.SearchDishesParams) ([]catalogdb.SearchDishesRow, error) {
 	return nil, nil
 }

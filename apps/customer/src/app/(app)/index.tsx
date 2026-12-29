@@ -1,3 +1,4 @@
+import { DIETS } from "@fd/customer-core/diet";
 import type { Banner, HomeFeed } from "@fd/api-client";
 import type { MessageKey } from "@fd/i18n";
 import { useQuery } from "@tanstack/react-query";
@@ -5,7 +6,9 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, FlatList, Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 
-import { CartBar, VegMark } from "@/components/food";
+import { Chip } from "@/components/Chip";
+import { DietChips } from "@/components/DietChips";
+import { CartBar } from "@/components/food";
 import { LanguagePicker } from "@/components/LanguagePicker";
 import { MiniCard, openRestaurant, RestaurantCard } from "@/components/RestaurantCard";
 import { Button, Screen, T } from "@/components/ui";
@@ -64,6 +67,7 @@ export default function Home() {
   // The server's filters run there; "Offers" is checked here against the offer list.
   const shown = filters.offers ? (list.data?.restaurants ?? []).filter((r) => hasOwnOffer(badges.data, r.id)) : (list.data?.restaurants ?? []);
   const filtering = activeCount(filters) > 0;
+  const [dieting, setDieting] = useState(false);
   const set = (patch: Partial<ListFilters>) => setFilters((f) => ({ ...f, ...patch }));
 
   function tapBanner(b: Banner) {
@@ -172,11 +176,13 @@ export default function Home() {
         <Chip label={t("filter.fast")} on={filters.fast} onPress={() => set({ fast: !filters.fast })} />
         <Chip label={t("home.vegOnly")} on={filters.veg} veg onPress={() => set({ veg: !filters.veg })} />
         <Chip label={t("filter.budget")} on={filters.budget} onPress={() => set({ budget: !filters.budget })} />
+        <Chip label={`${t("diet.title")} ▾`} on={dieting || filters.diets.length > 0} onPress={() => setDieting(!dieting)} />
         {badges.data && Object.keys(badges.data.by_restaurant).length ? (
           <Chip label={`🏷 ${t("offer.filter")}`} on={filters.offers} onPress={() => set({ offers: !filters.offers })} />
         ) : null}
         {filtering ? <Chip label={t("filter.clear", { count: activeCount(filters) })} onPress={() => setFilters(NO_FILTERS)} /> : null}
       </ScrollView>
+      {dieting || filters.diets.length ? <DietChips value={filters.diets} onChange={(diets) => set({ diets })} choices={DIETS.slice(1)} /> : null}
     </>
   );
 
@@ -278,15 +284,6 @@ export default function Home() {
   );
 }
 
-function Chip({ label, on, veg, onPress }: { label: string; on?: boolean; veg?: boolean; onPress: () => void }) {
-  return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: !!on }} onPress={onPress} style={[styles.chip, on && styles.chipOn]}>
-      {veg ? <VegMark veg /> : null}
-      <T style={on ? styles.chipTextOn : undefined}>{label}</T>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   header: { flexDirection: "row", alignItems: "center", paddingTop: space.sm, gap: space.sm },
@@ -299,9 +296,6 @@ const styles = StyleSheet.create({
   bannerShade: { backgroundColor: "rgba(0,0,0,0.38)" },
   bannerTitle: { color: "#fff", fontSize: fontSize.lg },
   bannerSub: { color: "#fff" },
-  chip: { flexDirection: "row", alignItems: "center", gap: space.xs, minHeight: 40, paddingHorizontal: space.md, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border },
-  chipOn: { borderColor: colors.brand, backgroundColor: "#FDECEE" },
-  chipTextOn: { color: colors.brandDark },
   loader: { marginTop: space.xl },
   center: { alignItems: "center", marginTop: space.xl, gap: space.sm },
   centerText: { textAlign: "center" },

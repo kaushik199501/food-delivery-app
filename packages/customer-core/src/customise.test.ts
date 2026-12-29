@@ -5,7 +5,7 @@ import { groupRule, initialPicks, missingGroups, needsSheet, type Picks, summari
 
 const item: MenuItem = {
   id: "b", name: "Biryani", description: "", price_paise: 22000, is_veg: true, is_available: true, image_url: "",
-  contains_egg: false, spice_level: 2, allergens: [], serves: null, served_now: true,
+  contains_egg: false, spice_level: 2, allergens: [], calories: null, protein_g: null, diet_tags: [], serves: null, served_now: true,
   variants: [{ id: "half", name: "Half", price_paise: 22000 }, { id: "full", name: "Full", price_paise: 38000 }],
   addon_groups: [
     { id: "base", name: "Rice", min: 1, max: 1, addons: [

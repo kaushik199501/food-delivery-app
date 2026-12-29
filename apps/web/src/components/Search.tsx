@@ -1,6 +1,7 @@
 "use client";
 
-import type { SearchResult } from "@fd/api-client";
+import type { DietFilter, SearchResult } from "@fd/api-client";
+import { dietFacts, dietParam } from "@fd/customer-core/diet";
 import { addRecent, parseRecent } from "@fd/customer-core/discovery";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
@@ -12,6 +13,7 @@ import { useSession } from "@/lib/session";
 import { restaurantPath } from "@/lib/urls";
 
 import { CartBar } from "./CartBar";
+import { DietChips } from "./DietChips";
 import { Icon } from "./icons";
 import { ClosedNote, Rating, RestaurantCard } from "./RestaurantCard";
 import { Button, Retry, Spinner, VegMark } from "./ui";
@@ -43,12 +45,14 @@ const recentStore = {
 };
 
 /** Dishes and restaurants as you type. A dish opens its restaurant at that dish. */
-export function Search({ initial }: { initial: string }) {
+export function Search({ initial, initialDiets }: { initial: string; initialDiets: DietFilter[] }) {
   const { t, money } = useI18n();
   const { api } = useSession();
   const { place } = usePlace();
   const [text, setText] = useState(initial);
   const [q, setQ] = useState(initial.trim());
+  const [diets, setDiets] = useState(initialDiets);
+  const diet = dietParam(diets);
   const recent = parseRecent(useSyncExternalStore(recentStore.subscribe, recentStore.read, () => ""));
   const lat = Number(place.lat.toFixed(3));
   const lng = Number(place.lng.toFixed(3));
@@ -57,26 +61,29 @@ export function Search({ initial }: { initial: string }) {
     const id = setTimeout(() => {
       const next = text.trim();
       setQ(next);
+      const params = new URLSearchParams({ ...(next ? { q: next } : {}), ...(diet ? { diet } : {}) }).toString();
       // The address keeps the search, so Back from a restaurant returns here.
-      window.history.replaceState(null, "", next ? `/search?q=${encodeURIComponent(next)}` : "/search");
+      window.history.replaceState(null, "", params ? `/search?${params}` : "/search");
     }, 300);
     return () => clearTimeout(id);
-  }, [text]);
+  }, [text, diet]);
 
   const remember = () => recentStore.write(addRecent(recent, q));
 
+  // With a diet chosen, nothing needs to be typed: it lists what fits nearby.
+  const active = q.length >= 2 || (!q && diet !== "");
   const res = useQuery({
-    queryKey: ["search", lat, lng, q.toLowerCase()],
-    enabled: q.length >= 2,
+    queryKey: ["search", lat, lng, q.toLowerCase(), diet],
+    enabled: active,
     staleTime: 60_000,
     placeholderData: (prev) => prev,
     queryFn: async (): Promise<SearchResult> => {
-      const { data } = await api.catalog.GET("/v1/search", { params: { query: { lat, lng, q } } });
+      const { data } = await api.catalog.GET("/v1/search", { params: { query: { lat, lng, ...(q ? { q } : {}), ...(diet ? { diet } : {}) } } });
       if (!data) throw new Error("search");
       return data;
     },
   });
-  const data = q.length >= 2 ? res.data : undefined;
+  const data = active ? res.data : undefined;
 
   return (
     <div className="wrap page stack-lg">
@@ -103,8 +110,9 @@ export function Search({ initial }: { initial: string }) {
           />
         </label>
       </form>
+      <DietChips value={diets} onChange={setDiets} />
 
-      {q.length < 2 ? (
+      {!active ? (
         recent.length ? (
           <section className="stack">
             <div className="between">
@@ -134,7 +142,7 @@ export function Search({ initial }: { initial: string }) {
       ) : !data ? (
         <Spinner />
       ) : !data.restaurants.length && !data.dishes.length ? (
-        <p role="status">{t("home.searchEmpty", { query: q })}</p>
+        <p role="status">{diet ? t("diet.none") : t("home.searchEmpty", { query: q })}</p>
       ) : (
         <>
           {data.restaurants.length ? (
@@ -169,6 +177,7 @@ export function Search({ initial }: { initial: string }) {
                           <Link className="between" style={{ minHeight: 48, textDecoration: "none" }} href={restaurantPath(g.restaurant, d.id)} onClick={remember}>
                             <span className="grow">
                               <VegMark veg={d.is_veg} /> {d.name}
+                              {diet && dietFacts(t, d).length ? <span className="muted small" style={{ display: "block" }}>{dietFacts(t, d).join(", ")}</span> : null}
                             </span>
                             <span className={d.is_available ? "" : "muted"}>{d.is_available ? `${d.has_options ? `${t("dish.from")} ` : ""}${money(d.price_paise)}` : t("restaurant.unavailable")}</span>
                           </Link>

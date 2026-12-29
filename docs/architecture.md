@@ -68,6 +68,16 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   `PAYMENTS_RETURN_ORIGINS`, so a forged return address can't send a customer elsewhere.
 - `GET /v1/offers` is public: the restaurant page shows offers before login.
 
+### Healthy and diet filters (#39)
+
+- `catalog.menu_items` has optional `calories` and `protein_g` (one serving) and `diet_tags` (vegan, jain, no_onion_garlic,
+  high_protein, low_oil). Rules are in `catalog/diet.go`: a vegan or Jain mark that the food type or allergens contradict is
+  refused, Jain adds no_onion_garlic, and high_protein is only ever set from the grams (20 or more).
+- `diet=jain,light` on `/v1/search` and `/v1/restaurants` (`veg` and `light`, 500 kcal or less, are filters but not tags). A dish must
+  fit all of them. Search with a diet and no words lists what fits nearby, at most 5 dishes a restaurant.
+- Inside a menu the filter runs on the device (`@fd/customer-core/diet`) and offers only filters that would change the list.
+- A dish without stated calories is never "light": not stated is not the same as low.
+
 ### Scheduled, pickup and gift orders (#35 to #37)
 
 - **Scheduled.** An order for later has the status `scheduled` before `placed`. Slots are half an hour,

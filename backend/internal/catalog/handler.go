@@ -299,7 +299,7 @@ func parseNearby(r *http.Request) (NearbyParams, string) {
 }
 
 // parseFilters reads the list filters: min_rating, max_eta, max_cost_paise,
-// veg, cuisine, sort, or collection (a named set of the others).
+// veg, cuisine, diet, sort, or collection (a named set of the others).
 func parseFilters(q url.Values) (Filters, string) {
 	var f Filters
 	if c := q.Get("collection"); c != "" {
@@ -339,6 +339,11 @@ func parseFilters(q url.Values) (Filters, string) {
 		}
 		f.Cuisine = v
 	}
+	d, ok := ParseDiet(q.Get("diet"))
+	if !ok {
+		return f, "unknown diet"
+	}
+	f.Diet = d
 	if v := q.Get("sort"); v != "" {
 		if !slices.Contains(SortOrders, v) {
 			return f, "sort must be one of " + strings.Join(SortOrders, ", ")
@@ -380,8 +385,12 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	lat, lng, msg := latLng(q)
 	query := strings.Join(strings.Fields(q.Get("q")), " ")
+	diet, known := ParseDiet(q.Get("diet"))
 	switch {
 	case msg != "":
+	case !known:
+		msg = "unknown diet"
+	case query == "" && diet.on(): // browse a diet
 	case len([]rune(query)) < 2:
 		msg = "q needs at least 2 letters"
 	case len(query) > maxQueryLen:
@@ -391,7 +400,7 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, http.StatusBadRequest, "invalid_request", msg)
 		return
 	}
-	res, err := h.svc.Search(r.Context(), lat, lng, query)
+	res, err := h.svc.Search(r.Context(), lat, lng, query, diet)
 	if err != nil {
 		h.log.Error("catalog: search", "err", err)
 		httpx.Fail(w, http.StatusInternalServerError, "internal", "could not search")

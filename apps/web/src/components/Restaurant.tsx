@@ -1,8 +1,9 @@
 "use client";
 
-import type { MenuItem, OfferBadges, RestaurantPage } from "@fd/api-client";
+import type { DietFilter, MenuItem, OfferBadges, RestaurantPage } from "@fd/api-client";
 import { cartRules } from "@fd/customer-core/cart";
 import { needsSheet } from "@fd/customer-core/customise";
+import { fitsAll, usefulDiets } from "@fd/customer-core/diet";
 import { cuisineLabel } from "@fd/customer-core/discovery";
 import { offerText } from "@fd/customer-core/offers";
 import { useQuery } from "@tanstack/react-query";
@@ -17,6 +18,7 @@ import { useCartActions } from "@/lib/useCartActions";
 
 import { CartBar } from "./CartBar";
 import { CartLines } from "./CartLines";
+import { DietChips } from "./DietChips";
 import { GroupNotice } from "./GroupView";
 import { Heart } from "./Heart";
 import { Plate } from "./Plate";
@@ -46,14 +48,15 @@ export function Restaurant({ initial, offers, dish }: { initial: RestaurantPage;
   const own = badges?.by_restaurant[id];
   const deals = [...(own ? [own] : []), ...(badges?.everywhere ?? [])].slice(0, 4);
   const [find, setFind] = useState("");
-  const [vegOnly, setVegOnly] = useState(false);
+  const [diets, setDiets] = useState<DietFilter[]>([]);
+  const choices = useMemo(() => usefulDiets(page.menu.flatMap((c) => c.items)), [page.menu]);
 
   const menu = useMemo(() => {
     const words = find.trim().toLocaleLowerCase();
     return page.menu
-      .map((c) => ({ ...c, items: c.items.filter((i) => (!vegOnly || i.is_veg) && (!words || `${i.name} ${i.description}`.toLocaleLowerCase().includes(words))) }))
+      .map((c) => ({ ...c, items: c.items.filter((i) => fitsAll(i, diets) && (!words || `${i.name} ${i.description}`.toLocaleLowerCase().includes(words))) }))
       .filter((c) => c.items.length);
-  }, [page.menu, find, vegOnly]);
+  }, [page.menu, find, diets]);
   const active = useActiveSection(menu.map((c) => c.id));
 
   // Opened from search: bring that dish into view.
@@ -148,12 +151,8 @@ export function Restaurant({ initial, offers, dish }: { initial: RestaurantPage;
               <div className="grow">
                 <Field type="search" label={t("web.searchMenu")} value={find} maxLength={60} onChange={(e) => setFind(e.target.value)} />
               </div>
-              {r.is_pure_veg ? null : (
-                <button type="button" className="chip" style={{ minHeight: 50 }} aria-pressed={vegOnly} onClick={() => setVegOnly(!vegOnly)}>
-                  <VegMark veg /> {t("web.vegOnly")}
-                </button>
-              )}
             </div>
+            {choices.length ? <DietChips value={diets} onChange={setDiets} choices={choices} /> : null}
             {menu.length ? null : <p role="status">{t("web.menuEmpty")}</p>}
             {menu.map((c) => (
               <section key={c.id} id={`c-${c.id}`}>

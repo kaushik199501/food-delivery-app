@@ -162,21 +162,22 @@ func seedMenuDepth(ctx context.Context, q *catalogdb.Queries, rid uuid.UUID, slu
 		}
 	}
 	extras := seedExtras[slug]
-	if len(extras) == 0 {
-		return nil
-	}
 	items, err := q.ListMenuItems(ctx, rid)
 	if err != nil {
 		return err
 	}
 	for _, it := range items {
 		x, ok := extras[it.Name]
-		if !ok {
+		health, healthy := seedHealths[it.Name]
+		if !ok && !healthy {
 			continue
 		}
 		in := catalog.ItemInput{
 			CategoryID: it.CategoryID, Name: it.Name, Description: it.Description, PricePaise: it.PricePaise,
 			IsVeg: it.IsVeg, ContainsEgg: x.Egg, SpiceLevel: x.Spice, Allergens: x.Allergens,
+		}
+		if healthy {
+			in.Calories, in.ProteinG, in.DietTags = &health.Calories, &health.Protein, health.Tags
 		}
 		for _, sz := range x.Sizes {
 			p := sz.Rupees * 100

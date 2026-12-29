@@ -219,6 +219,39 @@ var biryaniExtras = seedExtra{
 	}}},
 }
 
+// seedHealth is per serving, for a first look at the diet filters (#39). Example numbers, not lab results.
+type seedHealth struct {
+	Calories, Protein int
+	Tags              []string
+}
+
+var seedHealths = map[string]seedHealth{
+	"Fish Fry":                    {320, 22, nil},
+	"Vegetable Chop":              {210, 4, []string{"vegan"}},
+	"Mochar Chop":                 {190, 5, []string{"vegan"}},
+	"Kosha Mangsho":               {480, 34, nil},
+	"Chingri Malai Curry":         {430, 24, nil},
+	"Shorshe Ilish":               {410, 28, nil},
+	"Dhokar Dalna":                {340, 14, []string{"no_onion_garlic"}},
+	"Shukto":                      {180, 5, []string{"no_onion_garlic", "low_oil"}},
+	"Basanti Pulao":               {390, 6, []string{"jain"}},
+	"Steamed Rice":                {260, 5, []string{"vegan", "jain", "low_oil"}},
+	"Luchi (4 pcs)":               {360, 6, []string{"vegan", "jain"}},
+	"Mishti Doi":                  {220, 6, []string{"jain"}},
+	"Kolkata Mutton Biryani":      {720, 32, nil},
+	"Kolkata Chicken Biryani":     {650, 30, nil},
+	"Chicken Reshmi Kebab":        {380, 36, []string{"low_oil"}},
+	"Paneer Tikka":                {350, 21, []string{"low_oil"}},
+	"Hot and Sour Soup (Veg)":     {110, 4, []string{"vegan", "low_oil"}},
+	"Chilli Garlic Noodles (Veg)": {460, 10, []string{"vegan"}},
+	"Jhalmuri":                    {180, 5, []string{"vegan"}},
+	"Lebu Cha":                    {30, 0, []string{"vegan", "low_oil"}},
+	"Bengali Veg Thali":           {680, 18, []string{"no_onion_garlic"}},
+	"Tandoori Roti":               {120, 4, []string{"vegan", "jain", "low_oil"}},
+	"Aloo Posto":                  {290, 6, []string{"vegan", "no_onion_garlic"}},
+	"Grilled Chicken Sandwich":    {420, 28, []string{"low_oil"}},
+}
+
 var seedExtras = map[string]map[string]seedExtra{
 	"park-street-thakurbari": {
 		"Fish Fry":            {Allergens: []string{"fish", "gluten", "mustard"}, Spice: 1},

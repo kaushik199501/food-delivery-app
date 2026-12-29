@@ -348,9 +348,11 @@ func (q *Queries) CreateFavouriteList(ctx context.Context, arg CreateFavouriteLi
 
 const createItem = `-- name: CreateItem :one
 INSERT INTO catalog.menu_items (restaurant_id, category_id, name, description, price_paise, is_veg,
-                                contains_egg, spice_level, allergens, available_from, available_until, sort_order)
+                                contains_egg, spice_level, allergens, calories, protein_g, diet_tags,
+                                available_from, available_until, sort_order)
 VALUES ($1, $2, $3, $4, $5, $6,
-        $7, $8, $9, $10, $11,
+        $7, $8, $9, $10, $11, $12,
+        $13, $14,
         (SELECT coalesce(max(sort_order), 0) + 1 FROM catalog.menu_items WHERE category_id = $2))
 RETURNING id
 `
@@ -365,6 +367,9 @@ type CreateItemParams struct {
 	ContainsEgg    bool        `json:"contains_egg"`
 	SpiceLevel     int16       `json:"spice_level"`
 	Allergens      []string    `json:"allergens"`
+	Calories       pgtype.Int4 `json:"calories"`
+	ProteinG       pgtype.Int2 `json:"protein_g"`
+	DietTags       []string    `json:"diet_tags"`
 	AvailableFrom  pgtype.Time `json:"available_from"`
 	AvailableUntil pgtype.Time `json:"available_until"`
 }
@@ -380,6 +385,9 @@ func (q *Queries) CreateItem(ctx context.Context, arg CreateItemParams) (uuid.UU
 		arg.ContainsEgg,
 		arg.SpiceLevel,
 		arg.Allergens,
+		arg.Calories,
+		arg.ProteinG,
+		arg.DietTags,
 		arg.AvailableFrom,
 		arg.AvailableUntil,
 	)
@@ -1388,7 +1396,7 @@ func (q *Queries) ListMenuCategories(ctx context.Context, restaurantID uuid.UUID
 
 const listMenuItems = `-- name: ListMenuItems :many
 SELECT id, category_id, name, description, price_paise, is_veg, is_available, image_url, sort_order,
-       contains_egg, spice_level, allergens, available_from, available_until
+       contains_egg, spice_level, allergens, calories, protein_g, diet_tags, available_from, available_until
 FROM catalog.menu_items
 WHERE restaurant_id = $1
 ORDER BY category_id, sort_order, name
@@ -1407,6 +1415,9 @@ type ListMenuItemsRow struct {
 	ContainsEgg    bool        `json:"contains_egg"`
 	SpiceLevel     int16       `json:"spice_level"`
 	Allergens      []string    `json:"allergens"`
+	Calories       pgtype.Int4 `json:"calories"`
+	ProteinG       pgtype.Int2 `json:"protein_g"`
+	DietTags       []string    `json:"diet_tags"`
 	AvailableFrom  pgtype.Time `json:"available_from"`
 	AvailableUntil pgtype.Time `json:"available_until"`
 }
@@ -1434,6 +1445,9 @@ func (q *Queries) ListMenuItems(ctx context.Context, restaurantID uuid.UUID) ([]
 			&i.ContainsEgg,
 			&i.SpiceLevel,
 			&i.Allergens,
+			&i.Calories,
+			&i.ProteinG,
+			&i.DietTags,
 			&i.AvailableFrom,
 			&i.AvailableUntil,
 		); err != nil {
@@ -2049,6 +2063,48 @@ func (q *Queries) RestaurantInZone(ctx context.Context, arg RestaurantInZonePara
 	return exists, err
 }
 
+const restaurantsWithDiet = `-- name: RestaurantsWithDiet :many
+SELECT DISTINCT restaurant_id
+FROM catalog.menu_items
+WHERE restaurant_id = ANY($1::uuid[]) AND is_available
+  AND diet_tags @> $2::text[]
+  AND (NOT $3::bool OR is_veg)
+  AND ($4::int = 0 OR calories <= $4::int)
+`
+
+type RestaurantsWithDietParams struct {
+	RestaurantIds []uuid.UUID `json:"restaurant_ids"`
+	Diet          []string    `json:"diet"`
+	OnlyVeg       bool        `json:"only_veg"`
+	MaxCalories   int32       `json:"max_calories"`
+}
+
+// Which of these restaurants can serve a dish that fits the diet filter now.
+func (q *Queries) RestaurantsWithDiet(ctx context.Context, arg RestaurantsWithDietParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, restaurantsWithDiet,
+		arg.RestaurantIds,
+		arg.Diet,
+		arg.OnlyVeg,
+		arg.MaxCalories,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var restaurant_id uuid.UUID
+		if err := rows.Scan(&restaurant_id); err != nil {
+			return nil, err
+		}
+		items = append(items, restaurant_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const saveApplication = `-- name: SaveApplication :execrows
 UPDATE catalog.applications SET
     outlet_name = $1, contact_phone = $2, address = $3, area = $4,
@@ -2115,50 +2171,75 @@ func (q *Queries) SaveApplication(ctx context.Context, arg SaveApplicationParams
 
 const searchDishes = `-- name: SearchDishes :many
 
-SELECT i.id, i.restaurant_id, i.name, i.description, i.price_paise, i.is_veg, i.image_url, i.is_available,
-       (EXISTS (SELECT 1 FROM catalog.menu_variants v WHERE v.item_id = i.id)
-        OR EXISTS (SELECT 1 FROM catalog.addon_groups g WHERE g.item_id = i.id))::bool AS has_options,
-       (ts_rank(i.search, to_tsquery('simple', $1::text))
-        + word_similarity($2::text, i.name))::float8 AS score
-FROM catalog.menu_items i
-WHERE i.restaurant_id = ANY($3::uuid[])
-  AND (i.search @@ to_tsquery('simple', $1::text)
-       OR i.name ILIKE '%' || $2::text || '%'
-       OR (char_length($2::text) >= 5 AND word_similarity($2::text, i.name) >= 0.45))
-ORDER BY score DESC, i.name
-LIMIT $4::int
+SELECT id, restaurant_id, name, description, price_paise, is_veg, image_url, is_available,
+       calories, protein_g, diet_tags, has_options, score
+FROM (
+    SELECT i.id, i.restaurant_id, i.name, i.description, i.price_paise, i.is_veg, i.image_url, i.is_available,
+           i.calories, i.protein_g, i.diet_tags,
+           (EXISTS (SELECT 1 FROM catalog.menu_variants v WHERE v.item_id = i.id)
+            OR EXISTS (SELECT 1 FROM catalog.addon_groups g WHERE g.item_id = i.id))::bool AS has_options,
+           s.score,
+           row_number() OVER (PARTITION BY i.restaurant_id ORDER BY s.score DESC, i.is_available DESC, i.name) AS place
+    FROM catalog.menu_items i
+    CROSS JOIN LATERAL (SELECT (ts_rank(i.search, to_tsquery('simple', $1::text))
+                                + word_similarity($2::text, i.name))::float8 AS score) s
+    WHERE i.restaurant_id = ANY($3::uuid[])
+      AND ($2::text = ''
+           OR i.search @@ to_tsquery('simple', $1::text)
+           OR i.name ILIKE '%' || $2::text || '%'
+           OR (char_length($2::text) >= 5 AND word_similarity($2::text, i.name) >= 0.45))
+      AND i.diet_tags @> $4::text[]
+      AND (NOT $5::bool OR i.is_veg)
+      AND ($6::int = 0 OR i.calories <= $6::int)
+) d
+WHERE d.place <= $7::int
+ORDER BY d.score DESC, d.name
+LIMIT $8::int
 `
 
 type SearchDishesParams struct {
 	Words         string      `json:"words"`
 	Query         string      `json:"query"`
 	RestaurantIds []uuid.UUID `json:"restaurant_ids"`
+	Diet          []string    `json:"diet"`
+	OnlyVeg       bool        `json:"only_veg"`
+	MaxCalories   int32       `json:"max_calories"`
+	PerRestaurant int32       `json:"per_restaurant"`
 	MaxResults    int32       `json:"max_results"`
 }
 
 type SearchDishesRow struct {
-	ID           uuid.UUID `json:"id"`
-	RestaurantID uuid.UUID `json:"restaurant_id"`
-	Name         string    `json:"name"`
-	Description  string    `json:"description"`
-	PricePaise   int64     `json:"price_paise"`
-	IsVeg        bool      `json:"is_veg"`
-	ImageUrl     string    `json:"image_url"`
-	IsAvailable  bool      `json:"is_available"`
-	HasOptions   bool      `json:"has_options"`
-	Score        float64   `json:"score"`
+	ID           uuid.UUID   `json:"id"`
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
+	Name         string      `json:"name"`
+	Description  string      `json:"description"`
+	PricePaise   int64       `json:"price_paise"`
+	IsVeg        bool        `json:"is_veg"`
+	ImageUrl     string      `json:"image_url"`
+	IsAvailable  bool        `json:"is_available"`
+	Calories     pgtype.Int4 `json:"calories"`
+	ProteinG     pgtype.Int2 `json:"protein_g"`
+	DietTags     []string    `json:"diet_tags"`
+	HasOptions   bool        `json:"has_options"`
+	Score        float64     `json:"score"`
 }
 
 // ---------- Search and discovery (#20) ----------
 // Dishes at the restaurants given (the customer's nearby list) whose words
 // start with what was typed (@words, a prefix tsquery such as "biry:*"), that
 // contain it, or, for 5+ letters, that are a near spelling ("biriyani").
+// With nothing typed, every dish that fits the diet filter. The best few per
+// restaurant, so one long menu can't fill the list.
 // Bounded by restaurant_id; menu_items_search and menu_items_name_trgm help.
 func (q *Queries) SearchDishes(ctx context.Context, arg SearchDishesParams) ([]SearchDishesRow, error) {
 	rows, err := q.db.Query(ctx, searchDishes,
 		arg.Words,
 		arg.Query,
 		arg.RestaurantIds,
+		arg.Diet,
+		arg.OnlyVeg,
+		arg.MaxCalories,
+		arg.PerRestaurant,
 		arg.MaxResults,
 	)
 	if err != nil {
@@ -2177,6 +2258,9 @@ func (q *Queries) SearchDishes(ctx context.Context, arg SearchDishesParams) ([]S
 			&i.IsVeg,
 			&i.ImageUrl,
 			&i.IsAvailable,
+			&i.Calories,
+			&i.ProteinG,
+			&i.DietTags,
 			&i.HasOptions,
 			&i.Score,
 		); err != nil {
@@ -2496,8 +2580,9 @@ const updateItem = `-- name: UpdateItem :execrows
 UPDATE catalog.menu_items SET
     category_id = $1, name = $2, description = $3, price_paise = $4,
     is_veg = $5, contains_egg = $6, spice_level = $7, allergens = $8,
-    available_from = $9, available_until = $10
-WHERE id = $11 AND restaurant_id = $12
+    calories = $9, protein_g = $10, diet_tags = $11,
+    available_from = $12, available_until = $13
+WHERE id = $14 AND restaurant_id = $15
 `
 
 type UpdateItemParams struct {
@@ -2509,6 +2594,9 @@ type UpdateItemParams struct {
 	ContainsEgg    bool        `json:"contains_egg"`
 	SpiceLevel     int16       `json:"spice_level"`
 	Allergens      []string    `json:"allergens"`
+	Calories       pgtype.Int4 `json:"calories"`
+	ProteinG       pgtype.Int2 `json:"protein_g"`
+	DietTags       []string    `json:"diet_tags"`
 	AvailableFrom  pgtype.Time `json:"available_from"`
 	AvailableUntil pgtype.Time `json:"available_until"`
 	ID             uuid.UUID   `json:"id"`
@@ -2525,6 +2613,9 @@ func (q *Queries) UpdateItem(ctx context.Context, arg UpdateItemParams) (int64, 
 		arg.ContainsEgg,
 		arg.SpiceLevel,
 		arg.Allergens,
+		arg.Calories,
+		arg.ProteinG,
+		arg.DietTags,
 		arg.AvailableFrom,
 		arg.AvailableUntil,
 		arg.ID,

@@ -25,6 +25,7 @@ paths:
         - { name: max_cost_paise, in: query, description: Cost for two, schema: { type: integer, minimum: 100, maximum: 1000000 } }
         - { name: veg, in: query, description: "1 = pure veg only", schema: { type: string, enum: ["0", "1", "true", "false"] } }
         - { name: cuisine, in: query, schema: { type: string, maxLength: 40 } }
+        - { name: diet, in: query, description: "Comma-separated DietFilter values. Keeps restaurants with an available dish that fits all of them", schema: { type: string, maxLength: 100, example: "jain,light" } }
         - { name: collection, in: query, description: "A home collection's filters (top_rated, fast, pure_veg, budget); other filters add to it", schema: { $ref: "#/components/schemas/CollectionKey" } }
       responses:
         "200":
@@ -293,7 +294,8 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/Lat" }
         - { $ref: "#/components/parameters/Lng" }
-        - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 60 } }
+        - { name: q, in: query, description: "At least 2 letters; may be left out when diet is given, which lists every dish that fits", schema: { type: string, maxLength: 60 } }
+        - { name: diet, in: query, description: "Comma-separated DietFilter values; a dish must fit all of them", schema: { type: string, maxLength: 100, example: "jain,light" } }
       responses:
         "200":
           description: Results
@@ -1043,7 +1045,7 @@ components:
               restaurants: { type: array, items: { $ref: "#/components/schemas/RestaurantSummary" } }
     DishHit:
       type: object
-      required: [id, name, description, price_paise, is_veg, is_available, image_url, has_options]
+      required: [id, name, description, price_paise, is_veg, is_available, image_url, has_options, calories, protein_g, diet_tags]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -1053,6 +1055,9 @@ components:
         is_available: { type: boolean }
         image_url: { type: string }
         has_options: { type: boolean, description: Has sizes or add-ons }
+        calories: { type: integer, nullable: true }
+        protein_g: { type: integer, nullable: true }
+        diet_tags: { type: array, items: { $ref: "#/components/schemas/DietTag" } }
     Favourite:
       type: object
       description: A saved restaurant, or a saved dish when dish is present
@@ -1183,9 +1188,11 @@ components:
         min: { type: integer, description: "0 = optional" }
         max: { type: integer }
         addons: { type: array, items: { $ref: "#/components/schemas/Addon" } }
+    DietTag: { type: string, enum: [vegan, jain, no_onion_garlic, high_protein, low_oil] }
+    DietFilter: { type: string, description: "A tag, veg, or light (500 kcal or less)", enum: [veg, vegan, jain, no_onion_garlic, high_protein, low_oil, light] }
     MenuItem:
       type: object
-      required: [id, name, description, price_paise, is_veg, is_available, image_url, contains_egg, spice_level, allergens, serves, variants, addon_groups, served_now]
+      required: [id, name, description, price_paise, is_veg, is_available, image_url, contains_egg, spice_level, allergens, calories, protein_g, diet_tags, serves, variants, addon_groups, served_now]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -1197,6 +1204,9 @@ components:
         contains_egg: { type: boolean }
         spice_level: { type: integer, minimum: 0, maximum: 3 }
         allergens: { type: array, items: { $ref: "#/components/schemas/Allergen" } }
+        calories: { type: integer, nullable: true, minimum: 0, maximum: 5000, description: "kcal in a serving (with sizes: the smallest); null = not stated" }
+        protein_g: { type: integer, nullable: true, minimum: 0, maximum: 300 }
+        diet_tags: { type: array, description: "high_protein is set by the server from protein_g (20 g or more)", items: { $ref: "#/components/schemas/DietTag" } }
         serves: { $ref: "#/components/schemas/Window" }
         variants: { type: array, items: { $ref: "#/components/schemas/Variant" } }
         addon_groups: { type: array, items: { $ref: "#/components/schemas/AddonGroup" } }
@@ -1228,6 +1238,9 @@ components:
         contains_egg: { type: boolean }
         spice_level: { type: integer, minimum: 0, maximum: 3 }
         allergens: { type: array, items: { $ref: "#/components/schemas/Allergen" } }
+        calories: { type: integer, nullable: true, minimum: 0, maximum: 5000, description: "kcal in a serving (with sizes: the smallest); null = not stated" }
+        protein_g: { type: integer, nullable: true, minimum: 0, maximum: 300 }
+        diet_tags: { type: array, description: "high_protein is set by the server from protein_g (20 g or more)", items: { $ref: "#/components/schemas/DietTag" } }
         serves: { $ref: "#/components/schemas/Window" }
         variants:
           type: array

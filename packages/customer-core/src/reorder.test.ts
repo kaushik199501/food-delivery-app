@@ -7,7 +7,7 @@ import { reorderLines } from "./reorder";
 
 const plain = (id: string, name: string, price: number, more: Partial<MenuItem> = {}): MenuItem => ({
   id, name, description: "", price_paise: price, is_veg: true, is_available: true, image_url: "",
-  contains_egg: false, spice_level: 0, allergens: [], serves: null, served_now: true, variants: [], addon_groups: [], ...more,
+  contains_egg: false, spice_level: 0, allergens: [], calories: null, protein_g: null, diet_tags: [], serves: null, served_now: true, variants: [], addon_groups: [], ...more,
 });
 const biryani = plain("b", "Biryani", 22000, {
   is_veg: false,

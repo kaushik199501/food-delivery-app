@@ -152,6 +152,9 @@ type CatalogMenuItem struct {
 	AvailableUntil pgtype.Time `json:"available_until"`
 	CreatedAt      time.Time   `json:"created_at"`
 	Search         interface{} `json:"search"`
+	Calories       pgtype.Int4 `json:"calories"`
+	ProteinG       pgtype.Int2 `json:"protein_g"`
+	DietTags       []string    `json:"diet_tags"`
 }
 
 type CatalogMenuVariant struct {

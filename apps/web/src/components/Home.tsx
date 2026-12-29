@@ -2,6 +2,7 @@
 
 import type { Banner, HomeFeed, OfferBadges } from "@fd/api-client";
 import { zoneDelayText } from "@fd/customer-core/delays";
+import { DIETS } from "@fd/customer-core/diet";
 import { activeCount, bannerAction, cuisineLabel, filterQuery, type ListFilters, NO_FILTERS, SORTS } from "@fd/customer-core/discovery";
 import { homeRow } from "@fd/customer-core/favourites";
 import { hasOwnOffer } from "@fd/customer-core/offers";
@@ -18,6 +19,7 @@ import type { RestaurantList } from "@/lib/server";
 import { useSession } from "@/lib/session";
 
 import { CartBar } from "./CartBar";
+import { DietChips } from "./DietChips";
 import { Plate } from "./Plate";
 import { RestaurantCard } from "./RestaurantCard";
 import { Button, Retry, Spinner, VegMark } from "./ui";
@@ -69,6 +71,7 @@ export function Home({ at, feed: feed0, list: list0, offers, hour }: { at: { lat
   // The server's filters run there; "Offers" is checked here against the offer list.
   const shown = filters.offers ? all.filter((r) => hasOwnOffer(badges, r.id)) : all;
   const filtering = activeCount(filters) > 0;
+  const [dieting, setDieting] = useState(false);
   const set = (patch: Partial<ListFilters>) => setFilters((f) => ({ ...f, ...patch }));
   const jump = (f: ListFilters) => {
     setFilters(f);
@@ -194,6 +197,9 @@ export function Home({ at, feed: feed0, list: list0, offers, hour }: { at: { lat
                 <Chip on={filters.budget} onClick={() => set({ budget: !filters.budget })}>
                   {t("filter.budget")}
                 </Chip>
+                <Chip on={dieting || filters.diets.length > 0} onClick={() => setDieting(!dieting)}>
+                  {t("diet.title")}
+                </Chip>
                 {badges && Object.keys(badges.by_restaurant).length ? (
                   <Chip on={filters.offers} onClick={() => set({ offers: !filters.offers })}>
                     {t("offer.filter")}
@@ -205,6 +211,7 @@ export function Home({ at, feed: feed0, list: list0, offers, hour }: { at: { lat
                   </Button>
                 ) : null}
               </div>
+              {dieting || filters.diets.length ? <DietChips value={filters.diets} onChange={(diets) => set({ diets })} choices={DIETS.slice(1)} /> : null}
               <p className="sr" role="status">
                 {t("home.restaurantsNearby", { count: shown.length })}
               </p>

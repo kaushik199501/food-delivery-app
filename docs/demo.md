@@ -64,7 +64,8 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
    A scheduled order reaches the kitchen shortly before its time.
 6. Tap **Order together**, send the link to a second login, and add dishes on both. The host locks it and
    pays; both see who had what.
-7. Accept the order on the restaurant dashboard. The order page changes on its own.
+7. In search, tap **Vegan** or **Under 500 kcal** without typing: every dish nearby that fits is listed. Menus have the same filters.
+8. Accept the order on the restaurant dashboard. The order page changes on its own.
 
 ## 3. Put the apps on Android phones
 

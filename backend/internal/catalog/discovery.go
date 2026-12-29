@@ -48,6 +48,8 @@ type Filters struct {
 	PureVeg      bool
 	Cuisine      string
 	Sort         string
+	// Diet keeps restaurants with at least one dish that fits.
+	Diet DietFilter
 }
 
 func (f Filters) keep(r NearbyRestaurant) bool {
@@ -166,6 +168,7 @@ type DishHit struct {
 	ImageURL    string    `json:"image_url"`
 	// HasOptions: sizes or add-ons, so adding it opens the customise sheet.
 	HasOptions bool `json:"has_options"`
+	Nutrition
 }
 
 // DishGroup is the dishes found at one restaurant.
@@ -188,9 +191,24 @@ const (
 	maxDishesPerShop = 5
 )
 
+// withDiet says which restaurants have a dish that fits, in one query.
+func (s *Service) withDiet(ctx context.Context, list []NearbyRestaurant, d DietFilter) (func(uuid.UUID) bool, error) {
+	if !d.on() || len(list) == 0 {
+		return func(uuid.UUID) bool { return true }, nil
+	}
+	ids := make([]uuid.UUID, len(list))
+	for i, r := range list {
+		ids[i] = r.ID
+	}
+	rows, err := s.q.RestaurantsWithDiet(ctx, catalogdb.RestaurantsWithDietParams{RestaurantIds: ids, Diet: d.tags(), OnlyVeg: d.Veg, MaxCalories: d.MaxCalories})
+	return func(id uuid.UUID) bool { return slices.Contains(rows, id) }, err
+}
+
 // Search finds restaurants (name or cuisine) and dishes (words, partial
-// words, near spellings) near the customer. Six queries whatever the size.
-func (s *Service) Search(ctx context.Context, lat, lng float64, query string) (SearchResult, error) {
+// words, near spellings) near the customer. With a diet filter only dishes
+// that fit; then query may be empty, which lists every such dish nearby.
+// At most seven queries whatever the size.
+func (s *Service) Search(ctx context.Context, lat, lng float64, query string, diet DietFilter) (SearchResult, error) {
 	out := SearchResult{Query: query, Restaurants: []NearbyRestaurant{}, Dishes: []DishGroup{}}
 	all, zone, err := s.candidates(ctx, lat, lng, defaultRadiusM, "", maxCandidates)
 	out.Zone = zone
@@ -201,6 +219,25 @@ func (s *Service) Search(ctx context.Context, lat, lng float64, query string) (S
 	ids := make([]uuid.UUID, len(all))
 	for i, r := range all {
 		byID[r.ID], ids[i] = r, r.ID
+	}
+
+	if query == "" {
+		if !diet.on() {
+			return out, nil
+		}
+		hits, err := s.searchDishes(ctx, ids, query, "", diet)
+		if err != nil {
+			return out, err
+		}
+		out.Dishes = groupDishes(hits, byID)
+		sort.SliceStable(out.Dishes, func(i, j int) bool {
+			a, b := out.Dishes[i].Restaurant, out.Dishes[j].Restaurant
+			if a.orderable() != b.orderable() {
+				return a.orderable()
+			}
+			return relevance(a) > relevance(b)
+		})
+		return out, nil
 	}
 
 	// Restaurants by name or cuisine. The zone filter already ran above, so
@@ -216,18 +253,30 @@ func (s *Service) Search(ctx context.Context, lat, lng float64, query string) (S
 			out.Restaurants = append(out.Restaurants, c)
 		}
 	}
+	fits, err := s.withDiet(ctx, out.Restaurants, diet)
+	if err != nil {
+		return out, err
+	}
+	out.Restaurants = slices.DeleteFunc(out.Restaurants, func(r NearbyRestaurant) bool { return !fits(r.ID) })
 	rank(out.Restaurants, SortRelevance)
 
 	words := prefixQuery(query)
 	if words == "" {
 		return out, nil
 	}
-	hits, err := s.q.SearchDishes(ctx, catalogdb.SearchDishesParams{Query: query, Words: words, RestaurantIds: ids, MaxResults: maxDishHits})
+	hits, err := s.searchDishes(ctx, ids, query, words, diet)
 	if err != nil {
 		return out, err
 	}
 	out.Dishes = groupDishes(hits, byID)
 	return out, nil
+}
+
+func (s *Service) searchDishes(ctx context.Context, restaurants []uuid.UUID, query, words string, d DietFilter) ([]catalogdb.SearchDishesRow, error) {
+	return s.q.SearchDishes(ctx, catalogdb.SearchDishesParams{
+		Query: query, Words: words, RestaurantIds: restaurants, PerRestaurant: maxDishesPerShop, MaxResults: maxDishHits,
+		Diet: d.tags(), OnlyVeg: d.Veg, MaxCalories: d.MaxCalories,
+	})
 }
 
 // prefixQuery turns typed text into a safe tsquery where every word may be
@@ -267,6 +316,7 @@ func groupDishes(hits []catalogdb.SearchDishesRow, byID map[uuid.UUID]NearbyRest
 			groups[i].Dishes = append(groups[i].Dishes, DishHit{
 				ID: h.ID, Name: h.Name, Description: h.Description, PricePaise: h.PricePaise, IsVeg: h.IsVeg,
 				IsAvailable: h.IsAvailable, ImageURL: h.ImageUrl, HasOptions: h.HasOptions,
+				Nutrition: nutrition(h.Calories, h.ProteinG, h.DietTags),
 			})
 		}
 	}

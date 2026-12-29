@@ -1039,6 +1039,9 @@ export interface components {
             image_url: string;
             /** @description Has sizes or add-ons */
             has_options: boolean;
+            calories: number | null;
+            protein_g: number | null;
+            diet_tags: components["schemas"]["DietTag"][];
         };
         /** @description A saved restaurant, or a saved dish when dish is present */
         Favourite: {
@@ -1164,6 +1167,13 @@ export interface components {
             max: number;
             addons: components["schemas"]["Addon"][];
         };
+        /** @enum {string} */
+        DietTag: "vegan" | "jain" | "no_onion_garlic" | "high_protein" | "low_oil";
+        /**
+         * @description A tag, veg, or light (500 kcal or less)
+         * @enum {string}
+         */
+        DietFilter: "veg" | "vegan" | "jain" | "no_onion_garlic" | "high_protein" | "low_oil" | "light";
         MenuItem: {
             /** Format: uuid */
             id: string;
@@ -1177,6 +1187,11 @@ export interface components {
             contains_egg: boolean;
             spice_level: number;
             allergens: components["schemas"]["Allergen"][];
+            /** @description kcal in a serving (with sizes: the smallest); null = not stated */
+            calories: number | null;
+            protein_g: number | null;
+            /** @description high_protein is set by the server from protein_g (20 g or more) */
+            diet_tags: components["schemas"]["DietTag"][];
             serves: components["schemas"]["Window"];
             variants: components["schemas"]["Variant"][];
             addon_groups: components["schemas"]["AddonGroup"][];
@@ -1205,6 +1220,11 @@ export interface components {
             contains_egg?: boolean;
             spice_level?: number;
             allergens?: components["schemas"]["Allergen"][];
+            /** @description kcal in a serving (with sizes: the smallest); null = not stated */
+            calories?: number | null;
+            protein_g?: number | null;
+            /** @description high_protein is set by the server from protein_g (20 g or more) */
+            diet_tags?: components["schemas"]["DietTag"][];
             serves?: components["schemas"]["Window"];
             /** @description None, or 2 to 8 sizes */
             variants?: {
@@ -1414,6 +1434,8 @@ export interface operations {
                 /** @description 1 = pure veg only */
                 veg?: "0" | "1" | "true" | "false";
                 cuisine?: string;
+                /** @description Comma-separated DietFilter values. Keeps restaurants with an available dish that fits all of them */
+                diet?: string;
                 /** @description A home collection's filters (top_rated, fast, pure_veg, budget); other filters add to it */
                 collection?: components["schemas"]["CollectionKey"];
             };
@@ -1886,7 +1908,10 @@ export interface operations {
             query: {
                 lat: components["parameters"]["Lat"];
                 lng: components["parameters"]["Lng"];
-                q: string;
+                /** @description At least 2 letters; may be left out when diet is given, which lists every dish that fits */
+                q?: string;
+                /** @description Comma-separated DietFilter values; a dish must fit all of them */
+                diet?: string;
             };
             header?: never;
             path?: never;

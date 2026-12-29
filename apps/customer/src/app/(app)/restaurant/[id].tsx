@@ -1,11 +1,12 @@
-import type { MenuCategory, MenuItem } from "@fd/api-client";
+import type { DietFilter, MenuCategory, MenuItem } from "@fd/api-client";
 import { formatMoney, formatOpensAt } from "@fd/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Image, SectionList, StyleSheet, View } from "react-native";
 
 import { CustomiseSheet } from "@/components/CustomiseSheet";
+import { DietChips } from "@/components/DietChips";
 import { CartBar, DishMarks, QtyStepper, VegMark } from "@/components/food";
 import { GroupNotice, StartGroup } from "@/components/Group";
 import { Heart } from "@/components/Heart";
@@ -13,6 +14,7 @@ import { OfferStrip } from "@/components/RestaurantCard";
 import { Button, Screen, T } from "@/components/ui";
 import { cartRules, type NewLine } from "@fd/customer-core/cart";
 import { useCart } from "@/lib/cart";
+import { fitsAll, usefulDiets } from "@fd/customer-core/diet";
 import { needsSheet } from "@fd/customer-core/customise";
 import { useI18n } from "@/lib/i18n";
 import { api } from "@/lib/session";
@@ -39,9 +41,11 @@ export default function RestaurantScreen() {
   });
 
   // Opened from search: scroll to that dish once the menu is here.
+  const [diets, setDiets] = useState<DietFilter[]>([]);
+  const choices = useMemo(() => usefulDiets((page.data?.menu ?? []).flatMap((c) => c.items)), [page.data]);
   const sections: Section[] = (page.data?.menu ?? [])
-    .filter((c) => c.items.length > 0)
-    .map((c) => ({ title: c.name, serves: c.serves, servedNow: c.served_now, data: c.items }));
+    .map((c) => ({ title: c.name, serves: c.serves, servedNow: c.served_now, data: c.items.filter((i) => fitsAll(i, diets)) }))
+    .filter((c) => c.data.length > 0);
   useEffect(() => {
     if (!dish || !sections.length) return;
     const sectionIndex = sections.findIndex((s) => s.data.some((i) => i.id === dish));
@@ -50,7 +54,7 @@ export default function RestaurantScreen() {
     const go = () => listRef.current?.scrollToLocation({ sectionIndex, itemIndex: itemIndex + 1, viewOffset: 80, animated: true });
     const timer = setTimeout(go, 300);
     return () => clearTimeout(timer);
-  }, [dish, sections.length]);
+  }, [dish, page.isSuccess]); // not when a filter changes the list
 
   if (page.isPending) {
     return (
@@ -157,6 +161,7 @@ export default function RestaurantScreen() {
             ) : closed ? (
               <T variant="error">{t("restaurant.closed")}</T>
             ) : null}
+            {choices.length ? <DietChips value={diets} onChange={setDiets} choices={choices} /> : null}
           </View>
         }
         renderSectionHeader={({ section }) => (
@@ -199,6 +204,7 @@ export default function RestaurantScreen() {
             </View>
           );
         }}
+        ListEmptyComponent={<T variant="muted">{t("web.menuEmpty")}</T>}
         contentContainerStyle={styles.pad}
         initialNumToRender={12}
       />

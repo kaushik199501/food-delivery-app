@@ -1,5 +1,7 @@
-import type { Banner, CollectionKey } from "@fd/api-client";
+import type { Banner, CollectionKey, DietFilter } from "@fd/api-client";
 import type { MessageKey } from "@fd/i18n";
+
+import { dietParam } from "./diet";
 
 /** The home list's filters, as the user sets them with chips. */
 export type ListFilters = {
@@ -10,11 +12,13 @@ export type ListFilters = {
   budget: boolean;
   /** Only restaurants with an offer of their own. Applied on the device. */
   offers: boolean;
+  /** Only restaurants with a dish that fits all of these. */
+  diets: DietFilter[];
   cuisine?: string;
   collection?: CollectionKey;
 };
 
-export const NO_FILTERS: ListFilters = { sort: "relevance", rating4: false, fast: false, veg: false, budget: false, offers: false };
+export const NO_FILTERS: ListFilters = { sort: "relevance", rating4: false, fast: false, veg: false, budget: false, offers: false, diets: [] };
 
 export const SORTS: ListFilters["sort"][] = ["relevance", "distance", "rating", "eta", "cost_low", "cost_high"];
 
@@ -26,6 +30,7 @@ export function filterQuery(f: ListFilters) {
     ...(f.fast ? { max_eta: 30 } : {}),
     ...(f.veg ? { veg: "1" as const } : {}),
     ...(f.budget ? { max_cost_paise: 300_00 } : {}),
+    ...(f.diets.length ? { diet: dietParam(f.diets) } : {}),
     ...(f.cuisine ? { cuisine: f.cuisine } : {}),
     ...(f.collection ? { collection: f.collection } : {}),
   };
@@ -33,7 +38,7 @@ export function filterQuery(f: ListFilters) {
 
 /** How many filters are on (for "Clear (3)"). */
 export function activeCount(f: ListFilters): number {
-  return [f.sort !== "relevance", f.rating4, f.fast, f.veg, f.budget, f.offers, !!f.cuisine, !!f.collection].filter(Boolean).length;
+  return [f.sort !== "relevance", f.rating4, f.fast, f.veg, f.budget, f.offers, !!f.cuisine, !!f.collection].filter(Boolean).length + f.diets.length;
 }
 
 /** What tapping a banner does. */

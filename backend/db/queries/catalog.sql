@@ -40,7 +40,7 @@ ORDER BY sort_order, name;
 -- name: ListMenuItems :many
 -- All items of a restaurant in one query (no per-category queries).
 SELECT id, category_id, name, description, price_paise, is_veg, is_available, image_url, sort_order,
-       contains_egg, spice_level, allergens, available_from, available_until
+       contains_egg, spice_level, allergens, calories, protein_g, diet_tags, available_from, available_until
 FROM catalog.menu_items
 WHERE restaurant_id = @restaurant_id
 ORDER BY category_id, sort_order, name;
@@ -360,9 +360,11 @@ WHERE i.id = o.id AND i.restaurant_id = @restaurant_id AND i.category_id = @cate
 
 -- name: CreateItem :one
 INSERT INTO catalog.menu_items (restaurant_id, category_id, name, description, price_paise, is_veg,
-                                contains_egg, spice_level, allergens, available_from, available_until, sort_order)
+                                contains_egg, spice_level, allergens, calories, protein_g, diet_tags,
+                                available_from, available_until, sort_order)
 VALUES (@restaurant_id, @category_id, @name, @description, @price_paise, @is_veg,
-        @contains_egg, @spice_level, @allergens, sqlc.narg('available_from'), sqlc.narg('available_until'),
+        @contains_egg, @spice_level, @allergens, sqlc.narg('calories'), sqlc.narg('protein_g'), @diet_tags,
+        sqlc.narg('available_from'), sqlc.narg('available_until'),
         (SELECT coalesce(max(sort_order), 0) + 1 FROM catalog.menu_items WHERE category_id = @category_id))
 RETURNING id;
 
@@ -370,6 +372,7 @@ RETURNING id;
 UPDATE catalog.menu_items SET
     category_id = @category_id, name = @name, description = @description, price_paise = @price_paise,
     is_veg = @is_veg, contains_egg = @contains_egg, spice_level = @spice_level, allergens = @allergens,
+    calories = sqlc.narg('calories'), protein_g = sqlc.narg('protein_g'), diet_tags = @diet_tags,
     available_from = sqlc.narg('available_from'), available_until = sqlc.narg('available_until')
 WHERE id = @id AND restaurant_id = @restaurant_id;
 
@@ -421,19 +424,42 @@ WHERE catalog.addons.group_id = EXCLUDED.group_id;
 -- Dishes at the restaurants given (the customer's nearby list) whose words
 -- start with what was typed (@words, a prefix tsquery such as "biry:*"), that
 -- contain it, or, for 5+ letters, that are a near spelling ("biriyani").
+-- With nothing typed, every dish that fits the diet filter. The best few per
+-- restaurant, so one long menu can't fill the list.
 -- Bounded by restaurant_id; menu_items_search and menu_items_name_trgm help.
-SELECT i.id, i.restaurant_id, i.name, i.description, i.price_paise, i.is_veg, i.image_url, i.is_available,
-       (EXISTS (SELECT 1 FROM catalog.menu_variants v WHERE v.item_id = i.id)
-        OR EXISTS (SELECT 1 FROM catalog.addon_groups g WHERE g.item_id = i.id))::bool AS has_options,
-       (ts_rank(i.search, to_tsquery('simple', @words::text))
-        + word_similarity(@query::text, i.name))::float8 AS score
-FROM catalog.menu_items i
-WHERE i.restaurant_id = ANY(@restaurant_ids::uuid[])
-  AND (i.search @@ to_tsquery('simple', @words::text)
-       OR i.name ILIKE '%' || @query::text || '%'
-       OR (char_length(@query::text) >= 5 AND word_similarity(@query::text, i.name) >= 0.45))
-ORDER BY score DESC, i.name
+SELECT id, restaurant_id, name, description, price_paise, is_veg, image_url, is_available,
+       calories, protein_g, diet_tags, has_options, score
+FROM (
+    SELECT i.id, i.restaurant_id, i.name, i.description, i.price_paise, i.is_veg, i.image_url, i.is_available,
+           i.calories, i.protein_g, i.diet_tags,
+           (EXISTS (SELECT 1 FROM catalog.menu_variants v WHERE v.item_id = i.id)
+            OR EXISTS (SELECT 1 FROM catalog.addon_groups g WHERE g.item_id = i.id))::bool AS has_options,
+           s.score,
+           row_number() OVER (PARTITION BY i.restaurant_id ORDER BY s.score DESC, i.is_available DESC, i.name) AS place
+    FROM catalog.menu_items i
+    CROSS JOIN LATERAL (SELECT (ts_rank(i.search, to_tsquery('simple', @words::text))
+                                + word_similarity(@query::text, i.name))::float8 AS score) s
+    WHERE i.restaurant_id = ANY(@restaurant_ids::uuid[])
+      AND (@query::text = ''
+           OR i.search @@ to_tsquery('simple', @words::text)
+           OR i.name ILIKE '%' || @query::text || '%'
+           OR (char_length(@query::text) >= 5 AND word_similarity(@query::text, i.name) >= 0.45))
+      AND i.diet_tags @> @diet::text[]
+      AND (NOT @only_veg::bool OR i.is_veg)
+      AND (@max_calories::int = 0 OR i.calories <= @max_calories::int)
+) d
+WHERE d.place <= @per_restaurant::int
+ORDER BY d.score DESC, d.name
 LIMIT @max_results::int;
+
+-- name: RestaurantsWithDiet :many
+-- Which of these restaurants can serve a dish that fits the diet filter now.
+SELECT DISTINCT restaurant_id
+FROM catalog.menu_items
+WHERE restaurant_id = ANY(@restaurant_ids::uuid[]) AND is_available
+  AND diet_tags @> @diet::text[]
+  AND (NOT @only_veg::bool OR is_veg)
+  AND (@max_calories::int = 0 OR calories <= @max_calories::int);
 
 -- name: ListBanners :many
 SELECT id, title, subtitle, image_url, target_kind, target, starts_at, ends_at, is_active, sort_order, created_at

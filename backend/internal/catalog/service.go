@@ -58,6 +58,7 @@ type Querier interface {
 	ListAddonsByItems(ctx context.Context, ids []uuid.UUID) ([]catalogdb.CatalogAddon, error)
 	// Search and discovery (#20)
 	SearchDishes(ctx context.Context, arg catalogdb.SearchDishesParams) ([]catalogdb.SearchDishesRow, error)
+	RestaurantsWithDiet(ctx context.Context, arg catalogdb.RestaurantsWithDietParams) ([]uuid.UUID, error)
 	ListLiveBanners(ctx context.Context) ([]catalogdb.ListLiveBannersRow, error)
 	// Pickup (#36)
 	SetRestaurantPickup(ctx context.Context, arg catalogdb.SetRestaurantPickupParams) (int64, error)
@@ -100,8 +101,12 @@ func (s *Service) Nearby(ctx context.Context, p NearbyParams) (NearbyResult, err
 	if err != nil {
 		return out, err
 	}
+	fits, err := s.withDiet(ctx, all, p.Diet)
+	if err != nil {
+		return out, err
+	}
 	for _, r := range all {
-		if p.keep(r) {
+		if p.keep(r) && fits(r.ID) {
 			out.Restaurants = append(out.Restaurants, r)
 		}
 	}
@@ -111,6 +116,29 @@ func (s *Service) Nearby(ctx context.Context, p NearbyParams) (NearbyResult, err
 		out.Restaurants = out.Restaurants[:p.Limit]
 	}
 	return out, nil
+}
+
+// Nutrition is what the restaurant says about a serving; nil = not stated.
+type Nutrition struct {
+	Calories *int     `json:"calories"`
+	ProteinG *int     `json:"protein_g"`
+	DietTags []string `json:"diet_tags"`
+}
+
+func nutrition(kcal pgtype.Int4, protein pgtype.Int2, tags []string) Nutrition {
+	n := Nutrition{DietTags: tags}
+	if kcal.Valid {
+		v := int(kcal.Int32)
+		n.Calories = &v
+	}
+	if protein.Valid {
+		v := int(protein.Int16)
+		n.ProteinG = &v
+	}
+	if n.DietTags == nil {
+		n.DietTags = []string{}
+	}
+	return n
 }
 
 // MenuItem is one dish. Prices are integer paise.
@@ -125,6 +153,7 @@ type MenuItem struct {
 	ContainsEgg bool      `json:"contains_egg"`
 	SpiceLevel  int       `json:"spice_level"` // 0 none, 1 mild, 2 medium, 3 hot
 	Allergens   []string  `json:"allergens"`
+	Nutrition
 	// Serves limits the dish to a time of day; nil = whenever the restaurant is open.
 	Serves      *Window      `json:"serves"`
 	Variants    []Variant    `json:"variants"`
@@ -152,7 +181,7 @@ type RestaurantPage struct {
 }
 
 // PageKey is the cache key of a restaurant page; seed clears it after rewriting menus.
-func PageKey(id uuid.UUID) string { return "catalog:restaurant-page:v3:" + id.String() }
+func PageKey(id uuid.UUID) string { return "catalog:restaurant-page:v4:" + id.String() }
 
 // stamp fills in what depends on the time: open now, and which dishes are served now.
 func (p *RestaurantPage) stamp(now time.Time) {
@@ -261,8 +290,9 @@ func groupMenu(cats []catalogdb.ListMenuCategoriesRow, items []catalogdb.ListMen
 			ID: it.ID, Name: it.Name, Description: it.Description, PricePaise: it.PricePaise,
 			IsVeg: it.IsVeg, IsAvailable: it.IsAvailable, ImageURL: it.ImageUrl,
 			ContainsEgg: it.ContainsEgg, SpiceLevel: int(it.SpiceLevel), Allergens: it.Allergens,
-			Serves:   windowOf(it.AvailableFrom, it.AvailableUntil),
-			Variants: x.variants[it.ID], AddonGroups: x.groups[it.ID],
+			Nutrition: nutrition(it.Calories, it.ProteinG, it.DietTags),
+			Serves:    windowOf(it.AvailableFrom, it.AvailableUntil),
+			Variants:  x.variants[it.ID], AddonGroups: x.groups[it.ID],
 		}
 		if m.Allergens == nil {
 			m.Allergens = []string{}

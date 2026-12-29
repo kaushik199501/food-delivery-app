@@ -44,7 +44,7 @@ page reloads for 30 days through an httpOnly cookie.
   per visit (browsers block audio until you tap).
 - **Menu**: search dishes, switch any dish to Out of stock and back. Owners also add, rename,
   reorder and delete sections, and add or edit dishes in a side panel: name, description, veg or
-  non-veg, egg, spice, allergens, serving times, sizes (half / full), add-on groups (required or
+  non-veg, egg, spice, allergens, diets and calories (#39), serving times, sizes (half / full), add-on groups (required or
   optional, "pick up to N") and a photo. Problems show next to the field in plain words.
 - **Hours**: your opening times for each day, up to 3 periods a day (a period can run past
   midnight). Copy Monday to every day, or set open 24 hours. Outside these hours customers see

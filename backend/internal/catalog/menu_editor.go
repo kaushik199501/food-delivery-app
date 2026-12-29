@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/kaushik199501/food-delivery-app/backend/internal/catalog/catalogdb"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/blob"
@@ -72,14 +73,18 @@ type AddonGroupInput struct {
 
 // ItemInput is a whole dish as the editor sends it.
 type ItemInput struct {
-	CategoryID  uuid.UUID         `json:"category_id"`
-	Name        string            `json:"name"`
-	Description string            `json:"description"`
-	PricePaise  int64             `json:"price_paise"`
-	IsVeg       bool              `json:"is_veg"`
-	ContainsEgg bool              `json:"contains_egg"`
-	SpiceLevel  int               `json:"spice_level"`
-	Allergens   []string          `json:"allergens"`
+	CategoryID  uuid.UUID `json:"category_id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	PricePaise  int64     `json:"price_paise"`
+	IsVeg       bool      `json:"is_veg"`
+	ContainsEgg bool      `json:"contains_egg"`
+	SpiceLevel  int       `json:"spice_level"`
+	Allergens   []string  `json:"allergens"`
+	// Per serving (with sizes: the smallest); nil = not stated.
+	Calories    *int              `json:"calories"`
+	ProteinG    *int              `json:"protein_g"`
+	DietTags    []string          `json:"diet_tags"`
 	Serves      *Window           `json:"serves"`
 	Variants    []VariantInput    `json:"variants"`
 	AddonGroups []AddonGroupInput `json:"addon_groups"`
@@ -131,6 +136,7 @@ func (in *ItemInput) clean() FieldErrors {
 	if in.Allergens == nil {
 		in.Allergens = []string{}
 	}
+	in.cleanDiet(bad)
 	if in.Serves.validate() != nil {
 		bad["serves"] = "format"
 	}
@@ -300,7 +306,7 @@ func (m *MenuEditor) SaveItem(ctx context.Context, rid uuid.UUID, itemID *uuid.U
 			id, err = q.CreateItem(ctx, catalogdb.CreateItemParams{
 				RestaurantID: rid, CategoryID: in.CategoryID, Name: in.Name, Description: in.Description,
 				PricePaise: in.PricePaise, IsVeg: in.IsVeg, ContainsEgg: in.ContainsEgg, SpiceLevel: int16(in.SpiceLevel),
-				Allergens: in.Allergens, AvailableFrom: from, AvailableUntil: until,
+				Allergens: in.Allergens, Calories: int4(in.Calories), ProteinG: int2(in.ProteinG), DietTags: in.DietTags, AvailableFrom: from, AvailableUntil: until,
 			})
 			if err != nil {
 				return err
@@ -327,7 +333,7 @@ func ReplaceDish(ctx context.Context, q *catalogdb.Queries, rid, itemID uuid.UUI
 	n, err := q.UpdateItem(ctx, catalogdb.UpdateItemParams{
 		ID: itemID, RestaurantID: rid, CategoryID: in.CategoryID, Name: in.Name, Description: in.Description,
 		PricePaise: in.PricePaise, IsVeg: in.IsVeg, ContainsEgg: in.ContainsEgg, SpiceLevel: int16(in.SpiceLevel),
-		Allergens: in.Allergens, AvailableFrom: from, AvailableUntil: until,
+		Allergens: in.Allergens, Calories: int4(in.Calories), ProteinG: int2(in.ProteinG), DietTags: in.DietTags, AvailableFrom: from, AvailableUntil: until,
 	})
 	if err != nil {
 		return err
@@ -479,4 +485,18 @@ func (m *MenuEditor) dropPhoto(ctx context.Context, url string) {
 	if err := m.media.Delete(ctx, key); err != nil {
 		m.log.Warn("menu: old photo not deleted", "key", key, "err", err)
 	}
+}
+
+func int4(n *int) pgtype.Int4 {
+	if n == nil {
+		return pgtype.Int4{}
+	}
+	return pgtype.Int4{Int32: int32(*n), Valid: true}
+}
+
+func int2(n *int) pgtype.Int2 {
+	if n == nil {
+		return pgtype.Int2{}
+	}
+	return pgtype.Int2{Int16: int16(*n), Valid: true}
 }

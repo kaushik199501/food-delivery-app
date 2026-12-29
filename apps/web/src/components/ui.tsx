@@ -1,6 +1,7 @@
 "use client";
 
 import type { MenuItem } from "@fd/api-client";
+import { dietFacts } from "@fd/customer-core/diet";
 import type { MessageKey } from "@fd/i18n/format";
 import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ComponentProps, type ReactNode } from "react";
 
@@ -108,12 +109,13 @@ export function VegMark({ veg }: { veg: boolean }) {
 }
 
 /** Small facts under a dish name: egg, spice, allergens. */
-export function DishMarks({ item }: { item: Pick<MenuItem, "contains_egg" | "spice_level" | "allergens"> }) {
+export function DishMarks({ item }: { item: Pick<MenuItem, "contains_egg" | "spice_level" | "allergens" | "is_veg" | "calories" | "protein_g" | "diet_tags"> }) {
   const { t } = useI18n();
   const parts: string[] = [];
   if (item.contains_egg) parts.push(t("dish.egg"));
   if (item.spice_level > 0) parts.push(t(`dish.spice.${item.spice_level}` as MessageKey));
   if (item.allergens.length) parts.push(`${t("dish.contains")} ${item.allergens.map((a) => t(`allergen.${a}` as MessageKey)).join(", ")}`);
+  parts.push(...dietFacts(t, item));
   if (!parts.length) return null;
   return (
     <p className="facts muted small">

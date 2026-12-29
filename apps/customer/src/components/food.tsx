@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { T } from "@/components/ui";
+import { dietFacts } from "@fd/customer-core/diet";
 import { cartRules } from "@fd/customer-core/cart";
 import { useCart } from "@/lib/cart";
 import { useI18n } from "@/lib/i18n";
@@ -29,12 +30,13 @@ export function VegMark({ veg }: { veg: boolean }) {
  * Small facts under a dish name: egg, spice, allergens. Text as well as
  * symbols, so screen readers and first-time users get the meaning.
  */
-export function DishMarks({ item }: { item: Pick<MenuItem, "contains_egg" | "spice_level" | "allergens"> }) {
+export function DishMarks({ item }: { item: Pick<MenuItem, "contains_egg" | "spice_level" | "allergens" | "is_veg" | "calories" | "protein_g" | "diet_tags"> }) {
   const { t } = useI18n();
   const parts: string[] = [];
   if (item.contains_egg) parts.push(`🥚 ${t("dish.egg")}`);
   if (item.spice_level > 0) parts.push(`${"🌶".repeat(item.spice_level)} ${t(`dish.spice.${item.spice_level}` as MessageKey)}`);
   if (item.allergens.length) parts.push(`${t("dish.contains")} ${item.allergens.map((a) => t(`allergen.${a}` as MessageKey)).join(", ")}`);
+  parts.push(...dietFacts(t, item));
   if (!parts.length) return null;
   return <T variant="muted">{parts.join(" · ")}</T>;
 }
