@@ -365,6 +365,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dispatch/admin/risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Riders whose positions look false, latest sign first (operations) */
+        get: operations["listRiderRisk"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/risk/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a rider's case dealt with; new signs open a new one (operations) */
+        post: operations["closeRiderRisk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dispatch/admin/risk/riders/{riderID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Block a rider (offline at once, can't sign in) or let them back (operations) */
+        put: operations["setRiderBlocked"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/dispatch/admin/rider-rules": {
         parameters: {
             query?: never;
@@ -953,6 +1004,32 @@ export interface components {
         Location: {
             lat: number;
             lng: number;
+            /** @description The phone says a fake GPS app made this up; refused with fake_location */
+            mocked?: boolean;
+        };
+        RiderRisk: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            rider_id: string;
+            name: string;
+            phone: string;
+            level: string;
+            blocked: boolean;
+            /** @description Positions from a fake GPS app */
+            mocked: number;
+            /** @description Moves no vehicle can make */
+            jumps: number;
+            worst_kmh: number;
+            /** Format: date-time */
+            first_at: string;
+            /** Format: date-time */
+            last_at: string;
+            /** @enum {string} */
+            status: "open" | "closed";
+            note?: string;
+            /** Format: date-time */
+            decided_at?: string;
         };
         RiderHome: {
             online: boolean;
@@ -1179,6 +1256,11 @@ export interface components {
             at_door_m: number;
             shift_attend_pct: number;
             shift_cancel_minutes: number;
+            refuse_fake_gps: boolean;
+            /** @description The fastest a rider can move between two positions */
+            max_speed_kmh: number;
+            /** @description False-looking positions before ops is asked to check */
+            risk_signs: number;
             insurer_name: string;
             insurance_helpline: string;
             /** Format: int64 */
@@ -1195,6 +1277,9 @@ export interface components {
             at_door_m?: number;
             shift_attend_pct?: number;
             shift_cancel_minutes?: number;
+            refuse_fake_gps?: boolean;
+            max_speed_kmh?: number;
+            risk_signs?: number;
             insurer_name?: string;
             insurance_helpline?: string;
             /** Format: int64 */
@@ -1830,6 +1915,95 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+        };
+    };
+    listRiderRisk: {
+        parameters: {
+            query?: {
+                status?: "open" | "closed";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cases */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cases: components["schemas"]["RiderRisk"][];
+                        has_more: boolean;
+                    };
+                };
+            };
+        };
+    };
+    closeRiderRisk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Closed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        status?: string;
+                    };
+                };
+            };
+            409: components["responses"]["Error"];
+        };
+    };
+    setRiderBlocked: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                riderID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    blocked: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        blocked?: boolean;
+                    };
+                };
+            };
+            404: components["responses"]["Error"];
         };
     };
     getRiderRules: {

@@ -1898,5 +1898,8 @@
   "rider.pay.err.refused": "Your bank refused the transfer, so nothing was taken. Check your bank details with support.",
   "rider.pay.err.changed": "Your balance just changed. Check the amount and try again.",
   "rider.pay.advanceNot.withdraw_first": "You have money to withdraw above. An advance is for when there's nothing left to withdraw.",
-  "rider.pay.advanceNot.cash_first": "You hold more cash than we owe you. Hand it in first, then you can take an advance."
+  "rider.pay.advanceNot.cash_first": "You hold more cash than we owe you. Hand it in first, then you can take an advance.",
+  "offer.problem.used_on_phone": "This coupon was already used from this phone.",
+  "offer.problem.not_allowed": "Coupons aren't available on your account. Contact support to ask why.",
+  "rider.fakeGps": "Your phone is using an app that changes your location. Turn it off, then go online again."
 }

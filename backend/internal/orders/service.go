@@ -27,6 +27,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/blob"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/people"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/settings"
 )
 
@@ -95,6 +96,8 @@ type Service struct {
 	posLimit     posLimiter
 	posCodeCache posCodeCache
 	pay          *payments.Service
+	risk         *settings.Store[RiskRules]
+	people       people.Directory
 	// webURL is the customer website, for tracking links (#37).
 	webURL string
 	log    *slog.Logger
@@ -118,6 +121,7 @@ func NewService(pool *pgxpool.Pool, catalog Catalog, pricing Pricing, pay *payme
 	ratingRules := settings.New("ratings", backend, DefaultRatingRules, 30*time.Second, log)
 	opsRules := settings.New("restaurant_ops", backend, DefaultOpsRules, 30*time.Second, log)
 	svc := &Service{pool: pool, q: q, catalog: catalog, pricing: store, guards: guards, support: support, ratingRules: ratingRules, opsRules: opsRules, pay: pay,
+		risk:      settings.New("risk", backend, DefaultRiskRules, 30*time.Second, log),
 		referral:  settings.New("referral", backend, DefaultReferralRules, 30*time.Second, log),
 		party:     settings.New("party", backend, DefaultPartyRules, 30*time.Second, log),
 		ownOffers: settings.New("restaurant_offers", backend, DefaultOfferLimits, 30*time.Second, log), log: log}
@@ -487,6 +491,12 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 	if id, err := s.q.GetOrderIDByIdempotencyKey(ctx, ordersdb.GetOrderIDByIdempotencyKeyParams{CustomerID: customerID, IdempotencyKey: r.IdempotencyKey}); err == nil {
 		return s.view(ctx, id, ActorCustomer)
 	}
+	// A blocked account's token can work for a few minutes more.
+	if state, err := s.q.RiskState(ctx, customerID); err != nil {
+		return nil, err
+	} else if state == RiskBlocked {
+		return nil, errBlocked
+	}
 	if err := s.fillFromGroup(ctx, customerID, &r.Cart); err != nil {
 		return nil, err
 	}
@@ -522,9 +532,14 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 	var orderID uuid.UUID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		qtx := s.q.WithTx(tx)
+		if d := deviceOf(ctx); d != "" {
+			if err := qtx.SawDevice(ctx, ordersdb.SawDeviceParams{DeviceID: d, CustomerID: customerID}); err != nil {
+				return err
+			}
+		}
 		if q.coupon != nil {
 			// Before the insert, so a first-order coupon doesn't count this order.
-			if err := redeem(ctx, qtx, q.coupon.ID, customerID, r.RestaurantID, q.Bill.ItemsTotalPaise); err != nil {
+			if err := redeem(ctx, qtx, q.coupon.ID, customerID, s.phoneToCheck(ctx), r.RestaurantID, q.Bill.ItemsTotalPaise); err != nil {
 				return err
 			}
 		}

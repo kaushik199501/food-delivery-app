@@ -101,7 +101,8 @@ func setup(t *testing.T) *fixture {
 	}
 	t.Cleanup(pool.Close)
 	if _, err := pool.Exec(ctx, `TRUNCATE orders.orders, orders.outbox, orders.coupons, payments.payments, payments.refunds,
-		payments.wallets, payments.wallet_txns, payments.sim_gateway, payments.recon_runs CASCADE`); err != nil {
+		payments.wallets, payments.wallet_txns, payments.sim_gateway, payments.recon_runs,
+		orders.devices, orders.risk_cases, orders.risk_accounts CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	f := &fixture{restaurant: uuid.New(), biryani: uuid.New(), kebab: uuid.New()}

@@ -5,6 +5,7 @@ import { createWebSession, type WebSession } from "@fd/web-auth/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
+import { deviceId } from "./device";
 import { config } from "./config";
 
 interface SessionValue {
@@ -33,6 +34,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         notifyUrl: config.notifyUrl,
         tokens: session.store,
         refresh: session.refresh,
+        device: deviceId,
       }),
     [session],
   );

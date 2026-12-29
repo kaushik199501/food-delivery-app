@@ -635,6 +635,25 @@ func (q *Queries) CloseRiderOffers(ctx context.Context, riderID uuid.UUID) error
 	return err
 }
 
+const closeRiderRisk = `-- name: CloseRiderRisk :execrows
+UPDATE dispatch.risk_cases SET status = 'closed', note = $1, decided_by = $2, decided_at = now()
+WHERE id = $3 AND status = 'open'
+`
+
+type CloseRiderRiskParams struct {
+	Note      string        `json:"note"`
+	DecidedBy uuid.NullUUID `json:"decided_by"`
+	ID        uuid.UUID     `json:"id"`
+}
+
+func (q *Queries) CloseRiderRisk(ctx context.Context, arg CloseRiderRiskParams) (int64, error) {
+	result, err := q.db.Exec(ctx, closeRiderRisk, arg.Note, arg.DecidedBy, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const closeUnreachable = `-- name: CloseUnreachable :one
 UPDATE dispatch.unreachable SET photo_key = $1, outcome = $2, closed_at = now()
 WHERE order_id = $3 AND rider_id = $4
@@ -1087,6 +1106,34 @@ func (q *Queries) FinishJob(ctx context.Context, arg FinishJobParams) (DispatchJ
 	return i, err
 }
 
+const flagLocation = `-- name: FlagLocation :exec
+INSERT INTO dispatch.risk_cases (rider_id, mocked, jumps, worst_kmh, first_at, last_at)
+VALUES ($1, $2, $3, $4, $5, $5)
+ON CONFLICT (rider_id) WHERE status = 'open' DO UPDATE SET
+    mocked = dispatch.risk_cases.mocked + excluded.mocked, jumps = dispatch.risk_cases.jumps + excluded.jumps,
+    worst_kmh = greatest(dispatch.risk_cases.worst_kmh, excluded.worst_kmh), last_at = excluded.last_at
+`
+
+type FlagLocationParams struct {
+	RiderID  uuid.UUID `json:"rider_id"`
+	Mocked   int32     `json:"mocked"`
+	Jumps    int32     `json:"jumps"`
+	WorstKmh int32     `json:"worst_kmh"`
+	At       time.Time `json:"at"`
+}
+
+// Counts a false-looking position on the rider's open case (#53).
+func (q *Queries) FlagLocation(ctx context.Context, arg FlagLocationParams) error {
+	_, err := q.db.Exec(ctx, flagLocation,
+		arg.RiderID,
+		arg.Mocked,
+		arg.Jumps,
+		arg.WorstKmh,
+		arg.At,
+	)
+	return err
+}
+
 const getJob = `-- name: GetJob :one
 SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise, zone_id, extra_paise, extra_reason, stars FROM dispatch.jobs WHERE order_id = $1
 `
@@ -1366,6 +1413,17 @@ func (q *Queries) InsertSOS(ctx context.Context, arg InsertSOSParams) (DispatchS
 	return i, err
 }
 
+const isRider = `-- name: IsRider :one
+SELECT EXISTS (SELECT 1 FROM dispatch.riders WHERE rider_id = $1)::boolean
+`
+
+func (q *Queries) IsRider(ctx context.Context, riderID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, isRider, riderID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const jobsByIDs = `-- name: JobsByIDs :many
 SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise, zone_id, extra_paise, extra_reason, stars FROM dispatch.jobs WHERE order_id = ANY($1::uuid[])
 `
@@ -1638,6 +1696,75 @@ func (q *Queries) ListRiderOffers(ctx context.Context, riderID uuid.UUID) ([]Lis
 			&i.PayoutPaise,
 			&i.Added,
 			&i.ExtraM,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRiderRisk = `-- name: ListRiderRisk :many
+SELECT c.id, c.rider_id, c.mocked, c.jumps, c.worst_kmh, c.first_at, c.last_at, c.status, c.note, c.decided_at,
+       coalesce(r.full_name, '')::text AS full_name, coalesce(r.level, '')::text AS level
+FROM dispatch.risk_cases c LEFT JOIN dispatch.riders r ON r.rider_id = c.rider_id
+WHERE c.status = $1 AND c.mocked + c.jumps >= $2::int
+ORDER BY c.last_at DESC LIMIT $4 OFFSET $3
+`
+
+type ListRiderRiskParams struct {
+	Status string `json:"status"`
+	Signs  int32  `json:"signs"`
+	Off    int32  `json:"off"`
+	Lim    int32  `json:"lim"`
+}
+
+type ListRiderRiskRow struct {
+	ID        uuid.UUID  `json:"id"`
+	RiderID   uuid.UUID  `json:"rider_id"`
+	Mocked    int32      `json:"mocked"`
+	Jumps     int32      `json:"jumps"`
+	WorstKmh  int32      `json:"worst_kmh"`
+	FirstAt   time.Time  `json:"first_at"`
+	LastAt    time.Time  `json:"last_at"`
+	Status    string     `json:"status"`
+	Note      string     `json:"note"`
+	DecidedAt *time.Time `json:"decided_at"`
+	FullName  string     `json:"full_name"`
+	Level     string     `json:"level"`
+}
+
+// Open cases with enough signs to look at, or closed ones.
+func (q *Queries) ListRiderRisk(ctx context.Context, arg ListRiderRiskParams) ([]ListRiderRiskRow, error) {
+	rows, err := q.db.Query(ctx, listRiderRisk,
+		arg.Status,
+		arg.Signs,
+		arg.Off,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRiderRiskRow{}
+	for rows.Next() {
+		var i ListRiderRiskRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RiderID,
+			&i.Mocked,
+			&i.Jumps,
+			&i.WorstKmh,
+			&i.FirstAt,
+			&i.LastAt,
+			&i.Status,
+			&i.Note,
+			&i.DecidedAt,
+			&i.FullName,
+			&i.Level,
 		); err != nil {
 			return nil, err
 		}

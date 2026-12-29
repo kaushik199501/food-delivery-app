@@ -24,6 +24,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/dispatch/dispatchdb"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/blob"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/people"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/seal"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/settings"
 )
@@ -81,8 +82,9 @@ type Service struct {
 	tuning *settings.Store[Settings] // the admin's changes on top
 	riders *settings.Store[RiderRules]
 	levels *settings.Store[LevelRules]
-	kyc    *seal.Box  // encrypts rider documents; nil until SetKYC
-	blobs  blob.Store // private store for KYC and doorstep photos
+	kyc    *seal.Box        // encrypts rider documents; nil until SetKYC
+	blobs  blob.Store       // private store for KYC and doorstep photos
+	people people.Directory // identity, to block riders (#53)
 	log    *slog.Logger
 	now    func() time.Time
 }
@@ -409,8 +411,17 @@ func (s *Service) DueRounds(ctx context.Context) error {
 // GoOnline records the rider's position and makes them available for offers.
 // The rider app calls it again every few seconds while online.
 func (s *Service) GoOnline(ctx context.Context, riderID uuid.UUID, lat, lng float64) (*RiderHome, error) {
+	return s.Report(ctx, riderID, lat, lng, false)
+}
+
+// Report is GoOnline with what the phone said about the fix: mocked means it
+// came from a fake GPS app (#53).
+func (s *Service) Report(ctx context.Context, riderID uuid.UUID, lat, lng float64, mocked bool) (*RiderHome, error) {
 	if !geo.Valid(lat, lng) {
 		return nil, errBadLocation
+	}
+	if err := s.checkFix(ctx, riderID, lat, lng, mocked); err != nil {
+		return nil, err
 	}
 	// Checked when the rider switches on, not on every 15-second ping.
 	if st, err := s.fleet.State(ctx, riderID); err != nil {

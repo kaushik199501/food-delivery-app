@@ -24,6 +24,7 @@ const NAV = [
   { href: "/payments", label: "Payments" },
   { href: "/finance", label: "Finance" },
   { href: "/support", label: "Support desk" },
+  { href: "/fraud", label: "Fraud checks" },
   { href: "/reviews", label: "Reviews" },
   { href: "/messages", label: "Messages" },
   { href: "/riders", label: "Riders" },

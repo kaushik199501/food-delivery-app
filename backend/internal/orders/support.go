@@ -448,11 +448,17 @@ func (s *Service) OpenTicket(ctx context.Context, customerID, orderID uuid.UUID,
 	if err != nil {
 		return nil, err
 	}
+	flagged, err := s.needsPerson(ctx, customerID)
+	if err != nil {
+		return nil, err
+	}
 	paid := o.PaymentStatus == "paid"
 	reason := ""
 	switch {
 	case !slices.Contains(autoIssues, in.Issue):
 		reason = "needs a person: " + strings.ReplaceAll(in.Issue, "_", " ")
+	case flagged != "":
+		reason = flagged
 	case !rules.AutoRefund:
 		reason = "automatic refunds are off"
 	case !paid:

@@ -217,3 +217,7 @@ WHERE user_id = @user_id AND role = 'restaurant_owner' AND scope_id = ANY(@resta
 -- name: RemoveTeamRoles :execrows
 DELETE FROM identity.user_roles
 WHERE user_id = @user_id AND scope_id = ANY(@restaurant_ids::uuid[]) AND role IN ('restaurant_manager', 'restaurant_staff');
+
+-- name: UserCards :many
+-- Names and status for the fraud queues (#53); disabled users included.
+SELECT id, coalesce(phone, '')::text AS phone, full_name, status FROM identity.users WHERE id = ANY(@ids::uuid[]);

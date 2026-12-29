@@ -367,6 +367,9 @@ const RIDER_RULES: Field[] = [
     unit: "minutes",
     hint: "Before it starts",
   },
+  { key: "refuse_fake_gps", label: "Refuse positions from fake GPS apps", unit: "yesno" },
+  { key: "max_speed_kmh", label: "Fastest possible rider (km/h)", unit: "count", hint: "Faster moves between two positions count as false" },
+  { key: "risk_signs", label: "False positions before ops checks", unit: "count", hint: "The rider then shows in Fraud checks" },
   {
     key: "at_door_m",
     label: "Rider must be this close to the door",
@@ -435,6 +438,14 @@ const RIDER_LEVELS: Field[] = (["silver", "gold"] as const).flatMap((l) => {
   ] satisfies Field[];
 });
 
+const RISK: Field[] = [
+  { key: "phone_check", label: "Count new-customer coupons per phone", unit: "yesno", hint: "A second account on the same phone can't use them" },
+  { key: "phone_accounts", label: "Accounts on one phone", unit: "count", hint: "This many opens a case" },
+  { key: "door_accounts", label: "Accounts at one door using new-customer coupons", unit: "count", hint: "This many in 30 days opens a case" },
+  { key: "refunds", label: "Refunded complaints in 30 days", unit: "count", hint: "This many opens a case, if they are also this share of orders:" },
+  { key: "refund_share_pct", label: "Refunded share of orders", unit: "percent" },
+];
+
 const RIDER_PAY: Field[] = [
   { key: "weekly_on", label: "Pay riders every Monday", unit: "yesno" },
   { key: "weekly_min_paise", label: "Smallest weekly payout", unit: "rupees", hint: "Less than this waits for the next week" },
@@ -462,6 +473,7 @@ function SettingsForm({
     | "rider_rules"
     | "rider_levels"
     | "rider_pay"
+    | "risk"
     | "support"
     | "ratings"
     | "restaurant_ops";
@@ -619,6 +631,12 @@ export default function SettingsPage() {
         title="Rider pay, withdrawals and advances"
         intro="Every Monday from 6 am riders get what we owe them, free. In between they can withdraw for a fee, or take a small advance that their next earnings pay back."
         fields={RIDER_PAY}
+      />
+      <SettingsForm
+        id="risk"
+        title="Fraud checks"
+        intro="When the checks put customers in the Fraud checks queue. They only point: a person decides who is limited or blocked. The rules for riders' positions are under Rider cash, closed doors and insurance."
+        fields={RISK}
       />
     </>
   );

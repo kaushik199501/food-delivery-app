@@ -26,6 +26,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/events"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/observability"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/people"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/privacy"
 )
 
@@ -130,6 +131,8 @@ func run(log *slog.Logger) error {
 	svc.SetGiftSecret(giftSecret)
 	svc.SetWebURL(config.Env("CUSTOMER_WEB_URL", "http://localhost:3002"))
 	svc.SetPosCatalog(catalog, config.Env("APP_ENV", "dev") != "production")
+	svc.SetPeople(&people.HTTP{BaseURL: config.Env("IDENTITY_INTERNAL_URL", "http://localhost:8082"), InternalKey: internalKey})
+	go svc.RunRisk(ctx)        // fraud checks (#53)
 	go svc.RunPosWebhooks(ctx) // orders to restaurants' tills (#48)
 	go pay.Run(ctx)
 	go svc.RunPaymentExpiry(ctx)

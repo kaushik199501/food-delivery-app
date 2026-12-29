@@ -155,6 +155,8 @@ var knownRoles = map[string]bool{auth.RoleCustomer: true, auth.RoleRider: true, 
 func (h *Handler) InternalRoutes(r chi.Router, key string) {
 	r.With(auth.InternalOnly(key)).Post("/internal/v1/users/{id}/grant-owner", h.grantOwner)
 	r.With(auth.InternalOnly(key)).Post("/internal/v1/users/contacts", h.contacts)
+	r.With(auth.InternalOnly(key)).Post("/internal/v1/users/cards", h.cards)
+	r.With(auth.InternalOnly(key)).Put("/internal/v1/users/{id}/blocked", h.setBlocked)
 }
 
 // contacts gives the notification service phone numbers and emails (#26).

@@ -67,6 +67,8 @@ const myDataSQL = `SELECT json_build_object(
       'event_at', y.event_at, 'guests', y.guests, 'address', y.address, 'note', y.note, 'asked', y.lines, 'offered', y.quote_lines,
       'total_paise', y.total_paise, 'refund_paise', y.refund_paise, 'at', y.created_at) ORDER BY y.created_at DESC)
       FROM orders.parties y WHERE y.customer_id = $1), '[]'),
+  'phones', coalesce((SELECT json_agg(json_build_object('id', d.device_id, 'first', d.first_at, 'last', d.last_at))
+      FROM orders.devices d WHERE d.customer_id = $1), '[]'),
   'wallet', json_build_object(
       'balance_paise', coalesce((SELECT balance_paise FROM payments.wallets WHERE customer_id = $1), 0),
       'history', coalesce((SELECT json_agg(json_build_object('amount_paise', w.amount_paise, 'kind', w.kind, 'note', w.note,
@@ -90,6 +92,7 @@ func (s *Service) MyData(ctx context.Context, customerID uuid.UUID) (json.RawMes
 func (s *Service) Erase(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	for _, q := range []string{
 		`UPDATE orders.groups SET status = 'cancelled' WHERE host_id = $1 AND status IN ('open', 'locked')`,
+		`DELETE FROM orders.devices WHERE customer_id = $1`,
 		`DELETE FROM orders.group_members WHERE user_id = $1`,
 		`UPDATE orders.order_items SET for_name = '', member_id = NULL WHERE member_id = $1`,
 		`UPDATE orders.orders SET delivery_address = 'Deleted account', delivery_note = '',

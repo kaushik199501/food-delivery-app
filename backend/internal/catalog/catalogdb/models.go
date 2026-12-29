@@ -379,6 +379,20 @@ type DispatchRider struct {
 	LevelReviewed pgtype.Date        `json:"level_reviewed"`
 }
 
+type DispatchRiskCase struct {
+	ID        uuid.UUID          `json:"id"`
+	RiderID   uuid.UUID          `json:"rider_id"`
+	Mocked    int32              `json:"mocked"`
+	Jumps     int32              `json:"jumps"`
+	WorstKmh  int32              `json:"worst_kmh"`
+	FirstAt   pgtype.Timestamptz `json:"first_at"`
+	LastAt    pgtype.Timestamptz `json:"last_at"`
+	Status    string             `json:"status"`
+	Note      string             `json:"note"`
+	DecidedBy pgtype.UUID        `json:"decided_by"`
+	DecidedAt pgtype.Timestamptz `json:"decided_at"`
+}
+
 type DispatchSetting struct {
 	Key       string             `json:"key"`
 	Value     []byte             `json:"value"`
@@ -740,6 +754,13 @@ type OrdersCouponRedemption struct {
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
+type OrdersDevice struct {
+	DeviceID   string             `json:"device_id"`
+	CustomerID uuid.UUID          `json:"customer_id"`
+	FirstAt    pgtype.Timestamptz `json:"first_at"`
+	LastAt     pgtype.Timestamptz `json:"last_at"`
+}
+
 type OrdersGiftCard struct {
 	ID             uuid.UUID          `json:"id"`
 	BuyerID        uuid.UUID          `json:"buyer_id"`
@@ -1050,6 +1071,28 @@ type OrdersRestaurantAlert struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	ResolvedAt     pgtype.Timestamptz `json:"resolved_at"`
 	ResolvedBy     pgtype.UUID        `json:"resolved_by"`
+}
+
+type OrdersRiskAccount struct {
+	CustomerID uuid.UUID          `json:"customer_id"`
+	State      string             `json:"state"`
+	Note       string             `json:"note"`
+	DecidedBy  pgtype.UUID        `json:"decided_by"`
+	DecidedAt  pgtype.Timestamptz `json:"decided_at"`
+}
+
+type OrdersRiskCase struct {
+	ID        uuid.UUID          `json:"id"`
+	Key       string             `json:"key"`
+	Kind      string             `json:"kind"`
+	Accounts  []uuid.UUID        `json:"accounts"`
+	Strength  int32              `json:"strength"`
+	Detail    []byte             `json:"detail"`
+	Status    string             `json:"status"`
+	Note      string             `json:"note"`
+	OpenedAt  pgtype.Timestamptz `json:"opened_at"`
+	DecidedBy pgtype.UUID        `json:"decided_by"`
+	DecidedAt pgtype.Timestamptz `json:"decided_at"`
 }
 
 type OrdersSetting struct {

@@ -244,10 +244,35 @@ func (s *Service) rewardReferral(ctx context.Context, tx pgx.Tx, o ordersdb.Orde
 		return err
 	}
 	order := uuid.NullUUID{UUID: o.ID, Valid: true}
+	why := ""
 	if same {
-		return q.DecideReferral(ctx, ordersdb.DecideReferralParams{FriendID: r.FriendID, Status: "refused", RefusedFor: "same_address", OrderID: order})
+		why = "same_address"
+	} else if why, err = s.sameHands(ctx, q, r); err != nil {
+		return err
+	}
+	if why != "" {
+		return q.DecideReferral(ctx, ordersdb.DecideReferralParams{FriendID: r.FriendID, Status: "refused", RefusedFor: why, OrderID: order})
 	}
 	return s.payReferral(ctx, tx, r, order, uuid.NullUUID{})
+}
+
+// sameHands says why an invite looks like one person inviting themselves (#53).
+func (s *Service) sameHands(ctx context.Context, q *ordersdb.Queries, r ordersdb.OrdersReferral) (string, error) {
+	for _, id := range []uuid.UUID{r.ReferrerID, r.FriendID} {
+		if state, err := q.RiskState(ctx, id); err != nil {
+			return "", err
+		} else if state != "" {
+			return "limited_account", nil
+		}
+	}
+	if !s.RiskRules(ctx).PhoneCheck {
+		return "", nil
+	}
+	shared, err := q.SharedPhone(ctx, ordersdb.SharedPhoneParams{One: r.ReferrerID, Other: r.FriendID})
+	if err != nil || !shared {
+		return "", err
+	}
+	return "same_phone", nil
 }
 
 func (s *Service) payReferral(ctx context.Context, tx pgx.Tx, r ordersdb.OrdersReferral, order, by uuid.NullUUID) error {

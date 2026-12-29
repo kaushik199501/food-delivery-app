@@ -13,6 +13,8 @@ import { useSession } from "@/lib/session";
 const inr = (p: number) => `₹${(p / 100).toLocaleString("en-IN")}`;
 const PAGE = 25;
 
+const WHY = { same_address: "Same address as the friend", same_phone: "Same phone as the friend", limited_account: "One account is limited or blocked" } as const;
+
 /** Invites: what each side gets, how it went this month, and the ones the self-referral check stopped. */
 export default function ReferralsPage() {
   const { api, tokens } = useSession();
@@ -122,7 +124,7 @@ export default function ReferralsPage() {
           </table>
 
           <h2>Refused as self-referrals</h2>
-          <p className="muted">The first order went to an address the inviting customer has ordered to. Pay it if they are really two people, such as flatmates.</p>
+          <p className="muted">These look like one person inviting themselves. Pay it if they are really two people, such as flatmates.</p>
           {allow.isError && <ErrorNote error={allow.error} />}
           {r.refused.length === 0 && <Empty>Nothing refused.</Empty>}
           {r.refused.length > 0 && (
@@ -131,6 +133,7 @@ export default function ReferralsPage() {
                 <tr>
                   <th>When</th>
                   <th>Order</th>
+                  <th>Why</th>
                   <th>Rewards</th>
                   <th />
                 </tr>
@@ -142,6 +145,7 @@ export default function ReferralsPage() {
                     <td>
                       <Link href={`/orders/${x.order_id}`}>{x.order_code}</Link>
                     </td>
+                    <td>{WHY[x.reason]}</td>
                     <td>{inr(x.paise)}</td>
                     <td>
                       {canEdit && (

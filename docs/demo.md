@@ -101,6 +101,10 @@ In the admin panel, **Settings → Rider levels**, set silver to a few deliverie
 
 In the rider app open **Earnings → Withdraw or take an advance**. A verified rider with at least ₹100 due, after the cash they hold, can withdraw it for ₹5; the money goes through a test bank (an account ending 0000 is refused and the balance stays). For an advance without waiting four weeks, set **Settings → Rider pay → Days of earning before a first advance** to 0 in the admin panel. Finance sees every payout under **Finance → Rider payouts**.
 
+### Fraud checks
+
+On the website, order with the first-order coupon, log out, make a second account in the same browser and try the coupon again: the cart says it was already used from this phone. With a third account a case shows up within ten minutes in the admin panel under **Fraud checks**, where you can limit or block an account, unblock it, or close the case.
+
 ### Connect a till
 
 1. In the restaurant dashboard, as an owner, open **Till (POS)**, name the till and press **Make a key**. Copy the key.

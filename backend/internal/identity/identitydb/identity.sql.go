@@ -1112,6 +1112,43 @@ func (q *Queries) UpdateAddress(ctx context.Context, arg UpdateAddressParams) (I
 	return i, err
 }
 
+const userCards = `-- name: UserCards :many
+SELECT id, coalesce(phone, '')::text AS phone, full_name, status FROM identity.users WHERE id = ANY($1::uuid[])
+`
+
+type UserCardsRow struct {
+	ID       uuid.UUID `json:"id"`
+	Phone    string    `json:"phone"`
+	FullName string    `json:"full_name"`
+	Status   string    `json:"status"`
+}
+
+// Names and status for the fraud queues (#53); disabled users included.
+func (q *Queries) UserCards(ctx context.Context, ids []uuid.UUID) ([]UserCardsRow, error) {
+	rows, err := q.db.Query(ctx, userCards, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UserCardsRow{}
+	for rows.Next() {
+		var i UserCardsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Phone,
+			&i.FullName,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const userContacts = `-- name: UserContacts :many
 SELECT id, coalesce(phone, '')::text AS phone, coalesce(email::text, '')::text AS email, full_name
 FROM identity.users WHERE id = ANY($1::uuid[]) AND status = 'active'

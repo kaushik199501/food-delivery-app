@@ -76,6 +76,12 @@ type RiderRules struct {
 	// attended, and how long before the start they can still cancel.
 	ShiftAttendPct     int `json:"shift_attend_pct"`
 	ShiftCancelMinutes int `json:"shift_cancel_minutes"`
+	// Fraud checks (#53): refuse positions from fake GPS apps, the fastest a
+	// rider can move between two positions, and how many false-looking ones
+	// put a rider in the queue.
+	RefuseFakeGPS bool `json:"refuse_fake_gps"`
+	MaxSpeedKmh   int  `json:"max_speed_kmh"`
+	RiskSigns     int  `json:"risk_signs"`
 	// Insurance shown on the rider's help page.
 	InsurerName        string `json:"insurer_name"`
 	InsuranceHelpline  string `json:"insurance_helpline"`
@@ -88,6 +94,7 @@ func DefaultRiderRules() RiderRules {
 	return RiderRules{
 		CashLimitPaise: 200000, UnreachableWaitMinutes: 8, UnreachableMinCalls: 2, ReturnWithinM: 2000, AtDoorM: 300,
 		ShiftAttendPct: 80, ShiftCancelMinutes: 60,
+		RefuseFakeGPS: true, MaxSpeedKmh: 150, RiskSigns: 3,
 		InsurerName: "", InsuranceHelpline: "", AccidentCoverPaise: 100000000, HospitalCoverPaise: 10000000,
 	}
 }
@@ -109,6 +116,10 @@ func (r RiderRules) Validate() error {
 		return errors.New("time online for a shift must be 10 to 100%")
 	case r.ShiftCancelMinutes < 0 || r.ShiftCancelMinutes > 1440:
 		return errors.New("shifts can be cancelled until 0 to 1440 minutes before")
+	case r.MaxSpeedKmh < 80 || r.MaxSpeedKmh > 500:
+		return errors.New("the top speed must be 80 to 500 km/h")
+	case r.RiskSigns < 1 || r.RiskSigns > 100:
+		return errors.New("false positions before a check must be 1 to 100")
 	case r.AccidentCoverPaise < 0 || r.HospitalCoverPaise < 0:
 		return errors.New("cover amounts must not be negative")
 	case len(r.InsurerName) > 80 || len(r.InsuranceHelpline) > 30:

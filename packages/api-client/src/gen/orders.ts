@@ -1844,6 +1844,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the fraud checks found among customers, newest first (support, operations) */
+        get: operations["listRiskCases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/risk/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a case dealt with; it opens again only if it grows (support, operations) */
+        post: operations["closeRiskCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/risk/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Customers limited or blocked after a fraud check, newest decision first */
+        get: operations["listRiskAccounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/risk/accounts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Limit, block or clear a customer the checks pointed at (support, operations) */
+        put: operations["setRiskState"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** When the fraud checks open a case (admin) */
+        get: operations["getRiskRules"];
+        /** Change the fraud check rules; fields left out keep their value (admin) */
+        put: operations["putRiskRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/restaurant-alerts": {
         parameters: {
             query?: never;
@@ -2796,7 +2882,7 @@ export interface components {
         /** @enum {string} */
         CouponKind: "percent" | "flat" | "free_delivery";
         /** @enum {string} */
-        CouponProblem: "not_found" | "expired" | "other_restaurant" | "min_order" | "used_up" | "sold_out" | "first_order" | "new_here" | "delivery_only" | "member_better";
+        CouponProblem: "not_found" | "expired" | "other_restaurant" | "min_order" | "used_up" | "sold_out" | "first_order" | "new_here" | "used_on_phone" | "not_allowed" | "delivery_only" | "member_better";
         CouponResult: {
             code: string;
             applied: boolean;
@@ -2918,6 +3004,57 @@ export interface components {
             refused: components["schemas"]["RefusedReferral"][];
             has_more: boolean;
         };
+        /** @enum {string} */
+        RiskKind: "shared_phone" | "coupon_door" | "refunds";
+        /** @enum {string} */
+        RiskState: "ok" | "limited" | "blocked";
+        RiskAccount: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            phone: string;
+            state: components["schemas"]["RiskState"];
+            note?: string;
+            /** @description Delivered, ever */
+            orders: number;
+            /** Format: int64 */
+            spent_paise: number;
+            refunds: number;
+            /** Format: int64 */
+            refund_paise: number;
+        };
+        RiskCase: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["RiskKind"];
+            /** @enum {string} */
+            status: "open" | "closed";
+            /** @description coupon_door has address, codes and discount_paise; refunds has refunds, refund_paise and orders */
+            detail: {
+                address?: string;
+                codes?: string[];
+                /** Format: int64 */
+                discount_paise?: number;
+                refunds?: number;
+                /** Format: int64 */
+                refund_paise?: number;
+                orders?: number;
+            };
+            accounts: components["schemas"]["RiskAccount"][];
+            note?: string;
+            /** Format: date-time */
+            opened_at: string;
+            /** Format: date-time */
+            decided_at?: string;
+        };
+        RiskRules: {
+            /** @description New-customer coupons and per-customer limits count everyone on the same phone */
+            phone_check: boolean;
+            phone_accounts: number;
+            door_accounts: number;
+            refunds: number;
+            refund_share_pct: number;
+        };
         RefusedReferral: {
             /** Format: uuid */
             id: string;
@@ -2926,7 +3063,7 @@ export interface components {
             /** Format: uuid */
             referrer_id: string;
             /** @enum {string} */
-            reason: "same_address";
+            reason: "same_address" | "same_phone" | "limited_account";
             /** Format: uuid */
             order_id: string;
             order_code: string;
@@ -6540,6 +6677,172 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CombinedSales"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    listRiskCases: {
+        parameters: {
+            query?: {
+                status?: "open" | "closed";
+                kind?: components["schemas"]["RiskKind"];
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cases */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cases: components["schemas"]["RiskCase"][];
+                        has_more: boolean;
+                    };
+                };
+            };
+        };
+    };
+    closeRiskCase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    note: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Closed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        status?: string;
+                    };
+                };
+            };
+            409: components["responses"]["Error"];
+        };
+    };
+    listRiskAccounts: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accounts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        accounts: components["schemas"]["RiskAccount"][];
+                        has_more: boolean;
+                    };
+                };
+            };
+        };
+    };
+    setRiskState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    state: components["schemas"]["RiskState"];
+                    /** @description Why; needed to limit or block */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        state?: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getRiskRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskRules"];
+                };
+            };
+        };
+    };
+    putRiskRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskRules"];
                 };
             };
             400: components["responses"]["Error"];

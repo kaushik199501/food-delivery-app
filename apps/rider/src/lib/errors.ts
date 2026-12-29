@@ -49,6 +49,8 @@ export function errorKey(body: unknown): MessageKey {
       return "rider.shifts.err.clash";
     case "shift_too_late":
       return "rider.shifts.err.late";
+    case "fake_location":
+      return "rider.fakeGps";
     case "bank_refused":
       return "rider.pay.err.refused";
     case "no_bank":

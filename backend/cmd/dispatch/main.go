@@ -25,6 +25,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/events"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/observability"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/people"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/privacy"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/seal"
 )
@@ -101,6 +102,7 @@ func run(log *slog.Logger) error {
 	orders := &dispatch.HTTPOrders{BaseURL: config.Env("ORDERS_INTERNAL_URL", "http://localhost:8083"), InternalKey: config.Env("INTERNAL_API_KEY", "")}
 	fleet := dispatch.NewFleet(rc.Client, 60*time.Second)
 	svc := dispatch.NewService(pool, fleet, orders, events.Publisher{Client: producer}, dispatch.DefaultRules(), log)
+	svc.SetPeople(&people.HTTP{BaseURL: config.Env("IDENTITY_INTERNAL_URL", "http://localhost:8082"), InternalKey: config.Env("INTERNAL_API_KEY", "")}) // #53
 
 	if err := setupKYC(ctx, svc, log); err != nil {
 		return err

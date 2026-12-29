@@ -1358,6 +1358,85 @@ paths:
       responses:
         "200": { description: Sales, content: { application/json: { schema: { $ref: "#/components/schemas/CombinedSales" } } } }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/admin/risk:
+    get:
+      operationId: listRiskCases
+      summary: What the fraud checks found among customers, newest first (support, operations)
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [open, closed], default: open } }
+        - { name: kind, in: query, schema: { $ref: "#/components/schemas/RiskKind" } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Cases
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cases, has_more]
+                properties:
+                  cases: { type: array, items: { $ref: "#/components/schemas/RiskCase" } }
+                  has_more: { type: boolean }
+  /v1/admin/risk/{id}/close:
+    post:
+      operationId: closeRiskCase
+      summary: Mark a case dealt with; it opens again only if it grows (support, operations)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [note], properties: { note: { type: string, maxLength: 300 } } } } } }
+      responses:
+        "200": { description: Closed, content: { application/json: { schema: { type: object, properties: { status: { type: string } } } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/admin/risk/accounts:
+    get:
+      operationId: listRiskAccounts
+      summary: Customers limited or blocked after a fraud check, newest decision first
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Accounts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accounts, has_more]
+                properties:
+                  accounts: { type: array, items: { $ref: "#/components/schemas/RiskAccount" } }
+                  has_more: { type: boolean }
+  /v1/admin/risk/accounts/{id}:
+    put:
+      operationId: setRiskState
+      summary: Limit, block or clear a customer the checks pointed at (support, operations)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state]
+              properties:
+                state: { $ref: "#/components/schemas/RiskState" }
+                note: { type: string, maxLength: 300, description: "Why; needed to limit or block" }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { type: object, properties: { state: { type: string } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/admin/settings/risk:
+    get:
+      operationId: getRiskRules
+      summary: When the fraud checks open a case (admin)
+      responses:
+        "200": { description: Rules, content: { application/json: { schema: { $ref: "#/components/schemas/RiskRules" } } } }
+    put:
+      operationId: putRiskRules
+      summary: Change the fraud check rules; fields left out keep their value (admin)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/RiskRules" } } } }
+        "400": { $ref: "#/components/responses/Error" }
   /v1/admin/restaurant-alerts:
     get:
       operationId: adminRestaurantAlerts
@@ -2208,7 +2287,7 @@ components:
         mismatches: { type: integer }
         items: { type: array, items: { $ref: "#/components/schemas/ReconItem" } }
     CouponKind: { type: string, enum: [percent, flat, free_delivery] }
-    CouponProblem: { type: string, enum: [not_found, expired, other_restaurant, min_order, used_up, sold_out, first_order, new_here, delivery_only, member_better] }
+    CouponProblem: { type: string, enum: [not_found, expired, other_restaurant, min_order, used_up, sold_out, first_order, new_here, used_on_phone, not_allowed, delivery_only, member_better] }
     CouponResult:
       type: object
       required: [code, applied]
@@ -2344,6 +2423,51 @@ components:
             referrer_paise: { type: integer }
         refused: { type: array, items: { $ref: "#/components/schemas/RefusedReferral" } }
         has_more: { type: boolean }
+    RiskKind: { type: string, enum: [shared_phone, coupon_door, refunds] }
+    RiskState: { type: string, enum: [ok, limited, blocked] }
+    RiskAccount:
+      type: object
+      required: [id, name, phone, state, orders, spent_paise, refunds, refund_paise]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: string }
+        state: { $ref: "#/components/schemas/RiskState" }
+        note: { type: string }
+        orders: { type: integer, description: "Delivered, ever" }
+        spent_paise: { type: integer, format: int64 }
+        refunds: { type: integer }
+        refund_paise: { type: integer, format: int64 }
+    RiskCase:
+      type: object
+      required: [id, kind, status, detail, accounts, opened_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/RiskKind" }
+        status: { type: string, enum: [open, closed] }
+        detail:
+          type: object
+          description: "coupon_door has address, codes and discount_paise; refunds has refunds, refund_paise and orders"
+          properties:
+            address: { type: string }
+            codes: { type: array, items: { type: string } }
+            discount_paise: { type: integer, format: int64 }
+            refunds: { type: integer }
+            refund_paise: { type: integer, format: int64 }
+            orders: { type: integer }
+        accounts: { type: array, items: { $ref: "#/components/schemas/RiskAccount" } }
+        note: { type: string }
+        opened_at: { type: string, format: date-time }
+        decided_at: { type: string, format: date-time }
+    RiskRules:
+      type: object
+      required: [phone_check, phone_accounts, door_accounts, refunds, refund_share_pct]
+      properties:
+        phone_check: { type: boolean, description: New-customer coupons and per-customer limits count everyone on the same phone }
+        phone_accounts: { type: integer }
+        door_accounts: { type: integer }
+        refunds: { type: integer }
+        refund_share_pct: { type: integer }
     RefusedReferral:
       type: object
       required: [id, friend_id, referrer_id, reason, order_id, order_code, paise, at]
@@ -2351,7 +2475,7 @@ components:
         id: { type: string, format: uuid }
         friend_id: { type: string, format: uuid }
         referrer_id: { type: string, format: uuid }
-        reason: { type: string, enum: [same_address] }
+        reason: { type: string, enum: [same_address, same_phone, limited_account] }
         order_id: { type: string, format: uuid }
         order_code: { type: string }
         paise: { type: integer, description: What paying it would cost }

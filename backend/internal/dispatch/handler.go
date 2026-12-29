@@ -65,6 +65,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/dispatch/admin/rider-levels", h.getLevelRules)
 		r.Put("/v1/dispatch/admin/rider-levels", h.putLevelRules)
 		r.Get("/v1/dispatch/admin/riders", h.adminRiders)
+		h.riskRoutes(r)
 		r.Post("/v1/dispatch/admin/riders/{riderID}/deposits", h.recordDeposit)
 		r.Get("/v1/dispatch/admin/riders/{riderID}/cash", h.adminRiderCash)
 		r.Get("/v1/dispatch/admin/incentives", h.listIncentives)
@@ -134,8 +135,9 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 }
 
 type location struct {
-	Lat float64 `json:"lat"`
-	Lng float64 `json:"lng"`
+	Lat    float64 `json:"lat"`
+	Lng    float64 `json:"lng"`
+	Mocked bool    `json:"mocked"` // the phone says a fake GPS app made this up
 }
 
 func (h *Handler) online(w http.ResponseWriter, r *http.Request) {
@@ -143,7 +145,7 @@ func (h *Handler) online(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &b) {
 		return
 	}
-	out, err := h.svc.GoOnline(r.Context(), rider(r), b.Lat, b.Lng)
+	out, err := h.svc.Report(r.Context(), rider(r), b.Lat, b.Lng, b.Mocked)
 	h.reply(w, out, err)
 }
 

@@ -133,6 +133,11 @@ export type TripStop = DispatchSchemas["Stop"];
 export type Trip = DispatchSchemas["Trip"];
 export type RiderPosition = DispatchSchemas["RiderPosition"];
 export type RiderMoney = LedgerSchemas["RiderSummary"];
+export type RiskCase = OrdersSchemas["RiskCase"];
+export type RiskAccount = OrdersSchemas["RiskAccount"];
+export type RiskState = OrdersSchemas["RiskState"];
+export type RiskKind = OrdersSchemas["RiskKind"];
+export type RiderRisk = DispatchSchemas["RiderRisk"];
 export type RiderPay = LedgerSchemas["RiderPay"];
 export type RiderPayout = LedgerSchemas["RiderPayout"];
 export type AdminRiderPayouts = LedgerSchemas["AdminRiderPayouts"];
@@ -251,6 +256,12 @@ export interface ApiConfig {
   /** Called when the refresh token is rejected; the app should show its login screen. */
   onLoggedOut?: () => void;
   fetch?: typeof globalThis.fetch;
+  /**
+   * The customer app's own id for this phone or browser (random or a hash,
+   * never a hardware number). Sent to orders only, where new-customer coupons
+   * count per phone (#53).
+   */
+  device?: () => string | null | Promise<string | null>;
 }
 
 /** Paths that must never trigger a refresh-and-retry (they are the refresh). */
@@ -290,6 +301,10 @@ export function createApi(config: ApiConfig) {
   }
 
   const authFetch = async (input: Request): Promise<Response> => {
+    if (config.device && input.url.startsWith(config.ordersUrl)) {
+      const id = await Promise.resolve(config.device()).catch(() => null);
+      if (id) input.headers.set("X-Device-ID", id);
+    }
     const retry = input.clone();
     const tokens = await config.tokens.get();
     if (tokens) input.headers.set("Authorization", `Bearer ${tokens.access_token}`);

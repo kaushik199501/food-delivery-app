@@ -152,20 +152,29 @@ LIMIT 500;
 
 -- name: CouponUses :many
 -- Live uses (cancelled and rejected orders don't count) of the given coupons,
--- in total and by this customer. One query for the whole offers list.
+-- in total, by this customer and by others on the same phone (#53). One query for the whole offers list.
 SELECT r.coupon_id,
        count(*)::int AS total,
-       (count(*) FILTER (WHERE r.customer_id = @customer_id))::int AS mine
+       (count(*) FILTER (WHERE r.customer_id = @customer_id))::int AS mine,
+       (count(*) FILTER (WHERE r.customer_id IN (
+           SELECT d.customer_id FROM orders.devices d WHERE d.device_id = @device_id AND d.customer_id <> @customer_id)))::int AS phone
 FROM orders.coupon_redemptions r
 JOIN orders.orders o ON o.id = r.order_id
 WHERE r.coupon_id = ANY(@coupon_ids::uuid[])
   AND o.status NOT IN ('cancelled', 'rejected')
 GROUP BY r.coupon_id;
 
--- name: CountLiveOrders :one
--- Orders that weren't cancelled or rejected, in all and at this restaurant: 0 means a first order.
-SELECT count(*)::int AS everywhere, (count(*) FILTER (WHERE restaurant_id = @restaurant_id))::int AS here FROM orders.orders
-WHERE customer_id = @customer_id AND status NOT IN ('cancelled', 'rejected');
+-- name: BuyerFacts :one
+-- What decides which coupons a customer can use: their orders that were not
+-- cancelled or rejected (0 means a first order), those of other accounts on
+-- the same phone, and whether fraud checks limited them (#53).
+SELECT m.everywhere, m.here, p.everywhere AS phone_everywhere, p.here AS phone_here,
+       coalesce((SELECT a.state FROM orders.risk_accounts a WHERE a.customer_id = @customer_id), '')::text AS state
+FROM (SELECT count(*)::int AS everywhere, (count(*) FILTER (WHERE o.restaurant_id = @restaurant_id))::int AS here
+      FROM orders.orders o WHERE o.customer_id = @customer_id AND o.status NOT IN ('cancelled', 'rejected')) m,
+     (SELECT count(*)::int AS everywhere, (count(*) FILTER (WHERE o.restaurant_id = @restaurant_id))::int AS here
+      FROM orders.devices d JOIN orders.orders o ON o.customer_id = d.customer_id
+      WHERE d.device_id = @device_id AND d.customer_id <> @customer_id AND o.status NOT IN ('cancelled', 'rejected')) p;
 
 -- name: InsertRedemption :exec
 INSERT INTO orders.coupon_redemptions (order_id, coupon_id, customer_id, discount_paise)
@@ -984,3 +993,98 @@ WHERE d.restaurant_id = @restaurant_id ORDER BY d.created_at DESC LIMIT 20;
 
 -- name: DeleteOldPosDeliveries :execrows
 DELETE FROM orders.pos_deliveries WHERE created_at < now() - interval '30 days';
+
+-- ---------- Fraud checks (#53) ----------
+
+-- name: SawDevice :exec
+INSERT INTO orders.devices (device_id, customer_id) VALUES (@device_id, @customer_id)
+ON CONFLICT (device_id, customer_id) DO UPDATE SET last_at = now();
+
+-- name: RiskState :one
+-- Empty when nobody limited or blocked the customer.
+SELECT coalesce((SELECT state FROM orders.risk_accounts WHERE customer_id = @customer_id), '')::text;
+
+-- name: OpenRefundCase :one
+SELECT EXISTS (SELECT 1 FROM orders.risk_cases WHERE key = @key AND status = 'open')::boolean;
+
+-- name: SharedPhone :one
+SELECT EXISTS (
+    SELECT 1 FROM orders.devices a JOIN orders.devices b ON b.device_id = a.device_id
+    WHERE a.customer_id = @one AND b.customer_id = @other
+)::boolean;
+
+-- name: FindSharedPhones :many
+-- Phones several accounts ordered from, seen since a time.
+SELECT d.device_id, array_agg(d.customer_id ORDER BY d.first_at DESC)::uuid[] AS accounts
+FROM orders.devices d
+WHERE d.device_id IN (SELECT r.device_id FROM orders.devices r WHERE r.last_at >= @since)
+GROUP BY d.device_id HAVING count(*) >= @accounts::int
+ORDER BY count(*) DESC LIMIT 200;
+
+-- name: FindCouponDoors :many
+-- Doors where several accounts each used a coupon meant for new customers.
+SELECT md5(lower(regexp_replace(o.delivery_address, '[^[:alnum:]]', '', 'g')))::text AS door,
+       min(o.delivery_address)::text AS address,
+       array_agg(DISTINCT o.customer_id)::uuid[] AS accounts,
+       array_agg(DISTINCT c.code)::text[] AS codes,
+       sum(r.discount_paise)::bigint AS discount_paise
+FROM orders.coupon_redemptions r
+JOIN orders.coupons c ON c.id = r.coupon_id AND (c.first_order_only OR c.new_here_only)
+JOIN orders.orders o ON o.id = r.order_id
+WHERE o.placed_at >= @since AND o.fulfilment = 'delivery' AND o.status NOT IN ('cancelled', 'rejected')
+GROUP BY 1 HAVING count(DISTINCT o.customer_id) >= @accounts::int
+ORDER BY count(DISTINCT o.customer_id) DESC LIMIT 200;
+
+-- name: FindRefundHabits :many
+-- Customers refunded for complaints often, both in number and as a share of their orders.
+SELECT t.customer_id, t.refunds, t.refund_paise, o.orders
+FROM (SELECT x.customer_id, count(*)::int AS refunds, sum(x.refund_paise)::bigint AS refund_paise
+      FROM orders.tickets x WHERE x.refund_paise > 0 AND x.created_at >= @since
+      GROUP BY x.customer_id HAVING count(*) >= @refunds::int) t
+CROSS JOIN LATERAL (SELECT count(*)::int AS orders FROM orders.orders y
+      WHERE y.customer_id = t.customer_id AND y.placed_at >= @since AND y.status = 'delivered') o
+WHERE t.refunds * 100 >= o.orders * @share_pct::int
+ORDER BY t.refund_paise DESC LIMIT 200;
+
+-- name: UpsertRiskCase :execrows
+-- A closed case opens again only when it has grown since.
+INSERT INTO orders.risk_cases (key, kind, accounts, strength, detail)
+VALUES (@key, @kind, @accounts::uuid[], @strength, @detail)
+ON CONFLICT (key) DO UPDATE SET accounts = excluded.accounts, strength = excluded.strength, detail = excluded.detail,
+    status = 'open', opened_at = CASE WHEN orders.risk_cases.status = 'closed' THEN now() ELSE orders.risk_cases.opened_at END
+WHERE excluded.strength > orders.risk_cases.strength;
+
+-- name: ListRiskCases :many
+SELECT * FROM orders.risk_cases
+WHERE status = @status AND (sqlc.narg(kind)::text IS NULL OR kind = sqlc.narg(kind))
+ORDER BY opened_at DESC, id LIMIT @lim OFFSET @off;
+
+-- name: RiskPeople :many
+-- The numbers next to each account in a case.
+SELECT i.id::uuid AS customer_id,
+       coalesce(a.state, '')::text AS state, coalesce(a.note, '')::text AS note,
+       o.orders, o.spent_paise, o.refunds, o.refund_paise
+FROM unnest(@ids::uuid[]) AS i(id)
+LEFT JOIN orders.risk_accounts a ON a.customer_id = i.id
+CROSS JOIN LATERAL (SELECT count(*)::int AS orders, coalesce(sum(x.total_paise), 0)::bigint AS spent_paise,
+      (count(*) FILTER (WHERE x.refund_paise > 0))::int AS refunds, coalesce(sum(x.refund_paise), 0)::bigint AS refund_paise
+      FROM orders.orders x WHERE x.customer_id = i.id AND x.status = 'delivered') o;
+
+-- name: CloseRiskCase :execrows
+UPDATE orders.risk_cases SET status = 'closed', note = @note, decided_by = @decided_by, decided_at = now()
+WHERE id = @id AND status = 'open';
+
+-- name: InRiskCase :one
+-- Only accounts the rules pointed at, or already decided on, can be limited or blocked here.
+SELECT (EXISTS (SELECT 1 FROM orders.risk_cases c WHERE c.accounts @> ARRAY[@customer_id::uuid])
+     OR EXISTS (SELECT 1 FROM orders.risk_accounts a WHERE a.customer_id = @customer_id))::boolean;
+
+-- name: SetRiskState :exec
+INSERT INTO orders.risk_accounts (customer_id, state, note, decided_by) VALUES (@customer_id, @state, @note, @decided_by)
+ON CONFLICT (customer_id) DO UPDATE SET state = excluded.state, note = excluded.note, decided_by = excluded.decided_by, decided_at = now();
+
+-- name: ClearRiskState :exec
+DELETE FROM orders.risk_accounts WHERE customer_id = @customer_id;
+
+-- name: ListRiskAccounts :many
+SELECT customer_id FROM orders.risk_accounts ORDER BY decided_at DESC, customer_id LIMIT @lim OFFSET @off;

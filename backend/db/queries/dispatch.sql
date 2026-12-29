@@ -525,3 +525,26 @@ UPDATE dispatch.riders SET level_reviewed = @monday WHERE level_reviewed < @mond
 -- name: RiderBanks :many
 -- Where rider pay goes (#52): the masked bank details of verified riders.
 SELECT rider_id, full_name, kyc_masked FROM dispatch.riders WHERE rider_id = ANY(@rider_ids::uuid[]) AND kyc_status = 'verified';
+
+-- name: FlagLocation :exec
+-- Counts a false-looking position on the rider's open case (#53).
+INSERT INTO dispatch.risk_cases (rider_id, mocked, jumps, worst_kmh, first_at, last_at)
+VALUES (@rider_id, @mocked, @jumps, @worst_kmh, @at, @at)
+ON CONFLICT (rider_id) WHERE status = 'open' DO UPDATE SET
+    mocked = dispatch.risk_cases.mocked + excluded.mocked, jumps = dispatch.risk_cases.jumps + excluded.jumps,
+    worst_kmh = greatest(dispatch.risk_cases.worst_kmh, excluded.worst_kmh), last_at = excluded.last_at;
+
+-- name: ListRiderRisk :many
+-- Open cases with enough signs to look at, or closed ones.
+SELECT c.id, c.rider_id, c.mocked, c.jumps, c.worst_kmh, c.first_at, c.last_at, c.status, c.note, c.decided_at,
+       coalesce(r.full_name, '')::text AS full_name, coalesce(r.level, '')::text AS level
+FROM dispatch.risk_cases c LEFT JOIN dispatch.riders r ON r.rider_id = c.rider_id
+WHERE c.status = @status AND c.mocked + c.jumps >= @signs::int
+ORDER BY c.last_at DESC LIMIT @lim OFFSET @off;
+
+-- name: CloseRiderRisk :execrows
+UPDATE dispatch.risk_cases SET status = 'closed', note = @note, decided_by = @decided_by, decided_at = now()
+WHERE id = @id AND status = 'open';
+
+-- name: IsRider :one
+SELECT EXISTS (SELECT 1 FROM dispatch.riders WHERE rider_id = @rider_id)::boolean;

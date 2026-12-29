@@ -26,7 +26,7 @@ async function must<T>(p: Promise<Res<T>>): Promise<T> {
  *   orders       list/show            orders service
  *   restaurants  list/show            catalog (show = public page with menu)
  *   users        list, update status  identity (riders = users filtered by role)
- *   settings     show/update          "pricing", "safeguards", "support", "ratings" and "restaurant_ops" (orders), "dispatch", "rider_rules" and "rider_levels" (dispatch), "rider_pay" (ledger)
+ *   settings     show/update          "pricing", "safeguards", "support", "ratings", "risk" and "restaurant_ops" (orders), "dispatch", "rider_rules" and "rider_levels" (dispatch), "rider_pay" (ledger)
  */
 export function makeDataProvider(api: Api): DataProvider {
   return {
@@ -123,6 +123,13 @@ export function makeDataProvider(api: Api): DataProvider {
                     cache: "no-store",
                   }),
                 )),
+              } as never,
+            };
+          if (sid === "risk")
+            return {
+              data: {
+                id: sid,
+                ...(await must(api.orders.GET("/v1/admin/settings/risk", { cache: "no-store" }))),
               } as never,
             };
           if (sid === "restaurant_ops")
@@ -257,6 +264,13 @@ export function makeDataProvider(api: Api): DataProvider {
                     body: body as never,
                   }),
                 )),
+              } as never,
+            };
+          if (sid === "risk")
+            return {
+              data: {
+                id: sid,
+                ...(await must(api.orders.PUT("/v1/admin/settings/risk", { body: body as never }))),
               } as never,
             };
           if (sid === "restaurant_ops")

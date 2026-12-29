@@ -381,6 +381,20 @@ type DispatchRider struct {
 	LevelReviewed pgtype.Date   `json:"level_reviewed"`
 }
 
+type DispatchRiskCase struct {
+	ID        uuid.UUID     `json:"id"`
+	RiderID   uuid.UUID     `json:"rider_id"`
+	Mocked    int32         `json:"mocked"`
+	Jumps     int32         `json:"jumps"`
+	WorstKmh  int32         `json:"worst_kmh"`
+	FirstAt   time.Time     `json:"first_at"`
+	LastAt    time.Time     `json:"last_at"`
+	Status    string        `json:"status"`
+	Note      string        `json:"note"`
+	DecidedBy uuid.NullUUID `json:"decided_by"`
+	DecidedAt *time.Time    `json:"decided_at"`
+}
+
 type DispatchSetting struct {
 	Key       string        `json:"key"`
 	Value     []byte        `json:"value"`
@@ -742,6 +756,13 @@ type OrdersCouponRedemption struct {
 	CreatedAt     time.Time `json:"created_at"`
 }
 
+type OrdersDevice struct {
+	DeviceID   string    `json:"device_id"`
+	CustomerID uuid.UUID `json:"customer_id"`
+	FirstAt    time.Time `json:"first_at"`
+	LastAt     time.Time `json:"last_at"`
+}
+
 type OrdersGiftCard struct {
 	ID             uuid.UUID     `json:"id"`
 	BuyerID        uuid.UUID     `json:"buyer_id"`
@@ -1052,6 +1073,28 @@ type OrdersRestaurantAlert struct {
 	CreatedAt      time.Time     `json:"created_at"`
 	ResolvedAt     *time.Time    `json:"resolved_at"`
 	ResolvedBy     uuid.NullUUID `json:"resolved_by"`
+}
+
+type OrdersRiskAccount struct {
+	CustomerID uuid.UUID     `json:"customer_id"`
+	State      string        `json:"state"`
+	Note       string        `json:"note"`
+	DecidedBy  uuid.NullUUID `json:"decided_by"`
+	DecidedAt  time.Time     `json:"decided_at"`
+}
+
+type OrdersRiskCase struct {
+	ID        uuid.UUID     `json:"id"`
+	Key       string        `json:"key"`
+	Kind      string        `json:"kind"`
+	Accounts  []uuid.UUID   `json:"accounts"`
+	Strength  int32         `json:"strength"`
+	Detail    []byte        `json:"detail"`
+	Status    string        `json:"status"`
+	Note      string        `json:"note"`
+	OpenedAt  time.Time     `json:"opened_at"`
+	DecidedBy uuid.NullUUID `json:"decided_by"`
+	DecidedAt *time.Time    `json:"decided_at"`
 }
 
 type OrdersSetting struct {

@@ -332,6 +332,46 @@ func (q *Queries) AssignRider(ctx context.Context, arg AssignRiderParams) error 
 	return err
 }
 
+const buyerFacts = `-- name: BuyerFacts :one
+SELECT m.everywhere, m.here, p.everywhere AS phone_everywhere, p.here AS phone_here,
+       coalesce((SELECT a.state FROM orders.risk_accounts a WHERE a.customer_id = $1), '')::text AS state
+FROM (SELECT count(*)::int AS everywhere, (count(*) FILTER (WHERE o.restaurant_id = $2))::int AS here
+      FROM orders.orders o WHERE o.customer_id = $1 AND o.status NOT IN ('cancelled', 'rejected')) m,
+     (SELECT count(*)::int AS everywhere, (count(*) FILTER (WHERE o.restaurant_id = $2))::int AS here
+      FROM orders.devices d JOIN orders.orders o ON o.customer_id = d.customer_id
+      WHERE d.device_id = $3 AND d.customer_id <> $1 AND o.status NOT IN ('cancelled', 'rejected')) p
+`
+
+type BuyerFactsParams struct {
+	CustomerID   uuid.UUID `json:"customer_id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	DeviceID     string    `json:"device_id"`
+}
+
+type BuyerFactsRow struct {
+	Everywhere      int32  `json:"everywhere"`
+	Here            int32  `json:"here"`
+	PhoneEverywhere int32  `json:"phone_everywhere"`
+	PhoneHere       int32  `json:"phone_here"`
+	State           string `json:"state"`
+}
+
+// What decides which coupons a customer can use: their orders that were not
+// cancelled or rejected (0 means a first order), those of other accounts on
+// the same phone, and whether fraud checks limited them (#53).
+func (q *Queries) BuyerFacts(ctx context.Context, arg BuyerFactsParams) (BuyerFactsRow, error) {
+	row := q.db.QueryRow(ctx, buyerFacts, arg.CustomerID, arg.RestaurantID, arg.DeviceID)
+	var i BuyerFactsRow
+	err := row.Scan(
+		&i.Everywhere,
+		&i.Here,
+		&i.PhoneEverywhere,
+		&i.PhoneHere,
+		&i.State,
+	)
+	return i, err
+}
+
 const cancelHostGroups = `-- name: CancelHostGroups :many
 
 UPDATE orders.groups SET status = 'cancelled', version = version + 1
@@ -651,6 +691,15 @@ func (q *Queries) ClaimPosDeliveries(ctx context.Context, maxRows int32) ([]Clai
 	return items, nil
 }
 
+const clearRiskState = `-- name: ClearRiskState :exec
+DELETE FROM orders.risk_accounts WHERE customer_id = $1
+`
+
+func (q *Queries) ClearRiskState(ctx context.Context, customerID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearRiskState, customerID)
+	return err
+}
+
 const closeGiftCard = `-- name: CloseGiftCard :one
 UPDATE orders.gift_cards SET status = $1, redeemed_by = $2, closed_at = now()
 WHERE id = $3 AND status = 'active' RETURNING id, buyer_id, amount_paise, to_name, from_name, message, status, code_hash, idempotency_key, paid_at, expires_at, redeemed_by, closed_at, reminded_at, created_at
@@ -751,27 +800,23 @@ func (q *Queries) CloseParty(ctx context.Context, arg ClosePartyParams) (OrdersP
 	return i, err
 }
 
-const countLiveOrders = `-- name: CountLiveOrders :one
-SELECT count(*)::int AS everywhere, (count(*) FILTER (WHERE restaurant_id = $1))::int AS here FROM orders.orders
-WHERE customer_id = $2 AND status NOT IN ('cancelled', 'rejected')
+const closeRiskCase = `-- name: CloseRiskCase :execrows
+UPDATE orders.risk_cases SET status = 'closed', note = $1, decided_by = $2, decided_at = now()
+WHERE id = $3 AND status = 'open'
 `
 
-type CountLiveOrdersParams struct {
-	RestaurantID uuid.UUID `json:"restaurant_id"`
-	CustomerID   uuid.UUID `json:"customer_id"`
+type CloseRiskCaseParams struct {
+	Note      string        `json:"note"`
+	DecidedBy uuid.NullUUID `json:"decided_by"`
+	ID        uuid.UUID     `json:"id"`
 }
 
-type CountLiveOrdersRow struct {
-	Everywhere int32 `json:"everywhere"`
-	Here       int32 `json:"here"`
-}
-
-// Orders that weren't cancelled or rejected, in all and at this restaurant: 0 means a first order.
-func (q *Queries) CountLiveOrders(ctx context.Context, arg CountLiveOrdersParams) (CountLiveOrdersRow, error) {
-	row := q.db.QueryRow(ctx, countLiveOrders, arg.RestaurantID, arg.CustomerID)
-	var i CountLiveOrdersRow
-	err := row.Scan(&i.Everywhere, &i.Here)
-	return i, err
+func (q *Queries) CloseRiskCase(ctx context.Context, arg CloseRiskCaseParams) (int64, error) {
+	result, err := q.db.Exec(ctx, closeRiskCase, arg.Note, arg.DecidedBy, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const countLiveRestaurantOffers = `-- name: CountLiveRestaurantOffers :one
@@ -826,16 +871,19 @@ func (q *Queries) CountPendingRestaurantTickets(ctx context.Context, restaurantI
 const couponUses = `-- name: CouponUses :many
 SELECT r.coupon_id,
        count(*)::int AS total,
-       (count(*) FILTER (WHERE r.customer_id = $1))::int AS mine
+       (count(*) FILTER (WHERE r.customer_id = $1))::int AS mine,
+       (count(*) FILTER (WHERE r.customer_id IN (
+           SELECT d.customer_id FROM orders.devices d WHERE d.device_id = $2 AND d.customer_id <> $1)))::int AS phone
 FROM orders.coupon_redemptions r
 JOIN orders.orders o ON o.id = r.order_id
-WHERE r.coupon_id = ANY($2::uuid[])
+WHERE r.coupon_id = ANY($3::uuid[])
   AND o.status NOT IN ('cancelled', 'rejected')
 GROUP BY r.coupon_id
 `
 
 type CouponUsesParams struct {
 	CustomerID uuid.UUID   `json:"customer_id"`
+	DeviceID   string      `json:"device_id"`
 	CouponIds  []uuid.UUID `json:"coupon_ids"`
 }
 
@@ -843,12 +891,13 @@ type CouponUsesRow struct {
 	CouponID uuid.UUID `json:"coupon_id"`
 	Total    int32     `json:"total"`
 	Mine     int32     `json:"mine"`
+	Phone    int32     `json:"phone"`
 }
 
 // Live uses (cancelled and rejected orders don't count) of the given coupons,
-// in total and by this customer. One query for the whole offers list.
+// in total, by this customer and by others on the same phone (#53). One query for the whole offers list.
 func (q *Queries) CouponUses(ctx context.Context, arg CouponUsesParams) ([]CouponUsesRow, error) {
-	rows, err := q.db.Query(ctx, couponUses, arg.CustomerID, arg.CouponIds)
+	rows, err := q.db.Query(ctx, couponUses, arg.CustomerID, arg.DeviceID, arg.CouponIds)
 	if err != nil {
 		return nil, err
 	}
@@ -856,7 +905,12 @@ func (q *Queries) CouponUses(ctx context.Context, arg CouponUsesParams) ([]Coupo
 	items := []CouponUsesRow{}
 	for rows.Next() {
 		var i CouponUsesRow
-		if err := rows.Scan(&i.CouponID, &i.Total, &i.Mine); err != nil {
+		if err := rows.Scan(
+			&i.CouponID,
+			&i.Total,
+			&i.Mine,
+			&i.Phone,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1780,6 +1834,60 @@ func (q *Queries) ExpireParties(ctx context.Context) ([]OrdersParty, error) {
 	return items, nil
 }
 
+const findCouponDoors = `-- name: FindCouponDoors :many
+SELECT md5(lower(regexp_replace(o.delivery_address, '[^[:alnum:]]', '', 'g')))::text AS door,
+       min(o.delivery_address)::text AS address,
+       array_agg(DISTINCT o.customer_id)::uuid[] AS accounts,
+       array_agg(DISTINCT c.code)::text[] AS codes,
+       sum(r.discount_paise)::bigint AS discount_paise
+FROM orders.coupon_redemptions r
+JOIN orders.coupons c ON c.id = r.coupon_id AND (c.first_order_only OR c.new_here_only)
+JOIN orders.orders o ON o.id = r.order_id
+WHERE o.placed_at >= $1 AND o.fulfilment = 'delivery' AND o.status NOT IN ('cancelled', 'rejected')
+GROUP BY 1 HAVING count(DISTINCT o.customer_id) >= $2::int
+ORDER BY count(DISTINCT o.customer_id) DESC LIMIT 200
+`
+
+type FindCouponDoorsParams struct {
+	Since    time.Time `json:"since"`
+	Accounts int32     `json:"accounts"`
+}
+
+type FindCouponDoorsRow struct {
+	Door          string      `json:"door"`
+	Address       string      `json:"address"`
+	Accounts      []uuid.UUID `json:"accounts"`
+	Codes         []string    `json:"codes"`
+	DiscountPaise int64       `json:"discount_paise"`
+}
+
+// Doors where several accounts each used a coupon meant for new customers.
+func (q *Queries) FindCouponDoors(ctx context.Context, arg FindCouponDoorsParams) ([]FindCouponDoorsRow, error) {
+	rows, err := q.db.Query(ctx, findCouponDoors, arg.Since, arg.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FindCouponDoorsRow{}
+	for rows.Next() {
+		var i FindCouponDoorsRow
+		if err := rows.Scan(
+			&i.Door,
+			&i.Address,
+			&i.Accounts,
+			&i.Codes,
+			&i.DiscountPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const findPosKey = `-- name: FindPosKey :one
 SELECT id, restaurant_id, name, hint, hash, created_by, created_at, last_used_at, revoked_at FROM orders.pos_keys WHERE hash = $1 AND revoked_at IS NULL
 `
@@ -1799,6 +1907,95 @@ func (q *Queries) FindPosKey(ctx context.Context, hash []byte) (OrdersPosKey, er
 		&i.RevokedAt,
 	)
 	return i, err
+}
+
+const findRefundHabits = `-- name: FindRefundHabits :many
+SELECT t.customer_id, t.refunds, t.refund_paise, o.orders
+FROM (SELECT x.customer_id, count(*)::int AS refunds, sum(x.refund_paise)::bigint AS refund_paise
+      FROM orders.tickets x WHERE x.refund_paise > 0 AND x.created_at >= $1
+      GROUP BY x.customer_id HAVING count(*) >= $2::int) t
+CROSS JOIN LATERAL (SELECT count(*)::int AS orders FROM orders.orders y
+      WHERE y.customer_id = t.customer_id AND y.placed_at >= $1 AND y.status = 'delivered') o
+WHERE t.refunds * 100 >= o.orders * $3::int
+ORDER BY t.refund_paise DESC LIMIT 200
+`
+
+type FindRefundHabitsParams struct {
+	Since    time.Time `json:"since"`
+	Refunds  int32     `json:"refunds"`
+	SharePct int32     `json:"share_pct"`
+}
+
+type FindRefundHabitsRow struct {
+	CustomerID  uuid.UUID `json:"customer_id"`
+	Refunds     int32     `json:"refunds"`
+	RefundPaise int64     `json:"refund_paise"`
+	Orders      int32     `json:"orders"`
+}
+
+// Customers refunded for complaints often, both in number and as a share of their orders.
+func (q *Queries) FindRefundHabits(ctx context.Context, arg FindRefundHabitsParams) ([]FindRefundHabitsRow, error) {
+	rows, err := q.db.Query(ctx, findRefundHabits, arg.Since, arg.Refunds, arg.SharePct)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FindRefundHabitsRow{}
+	for rows.Next() {
+		var i FindRefundHabitsRow
+		if err := rows.Scan(
+			&i.CustomerID,
+			&i.Refunds,
+			&i.RefundPaise,
+			&i.Orders,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const findSharedPhones = `-- name: FindSharedPhones :many
+SELECT d.device_id, array_agg(d.customer_id ORDER BY d.first_at DESC)::uuid[] AS accounts
+FROM orders.devices d
+WHERE d.device_id IN (SELECT r.device_id FROM orders.devices r WHERE r.last_at >= $1)
+GROUP BY d.device_id HAVING count(*) >= $2::int
+ORDER BY count(*) DESC LIMIT 200
+`
+
+type FindSharedPhonesParams struct {
+	Since    time.Time `json:"since"`
+	Accounts int32     `json:"accounts"`
+}
+
+type FindSharedPhonesRow struct {
+	DeviceID string      `json:"device_id"`
+	Accounts []uuid.UUID `json:"accounts"`
+}
+
+// Phones several accounts ordered from, seen since a time.
+func (q *Queries) FindSharedPhones(ctx context.Context, arg FindSharedPhonesParams) ([]FindSharedPhonesRow, error) {
+	rows, err := q.db.Query(ctx, findSharedPhones, arg.Since, arg.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FindSharedPhonesRow{}
+	for rows.Next() {
+		var i FindSharedPhonesRow
+		if err := rows.Scan(&i.DeviceID, &i.Accounts); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const finishPosDelivery = `-- name: FinishPosDelivery :exec
@@ -2650,6 +2847,19 @@ func (q *Queries) HiddenReviews(ctx context.Context, arg HiddenReviewsParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const inRiskCase = `-- name: InRiskCase :one
+SELECT (EXISTS (SELECT 1 FROM orders.risk_cases c WHERE c.accounts @> ARRAY[$1::uuid])
+     OR EXISTS (SELECT 1 FROM orders.risk_accounts a WHERE a.customer_id = $1))::boolean
+`
+
+// Only accounts the rules pointed at, or already decided on, can be limited or blocked here.
+func (q *Queries) InRiskCase(ctx context.Context, customerID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, inRiskCase, customerID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const insertGroup = `-- name: InsertGroup :one
@@ -4349,6 +4559,85 @@ func (q *Queries) ListRiderOpenOrders(ctx context.Context, riderID uuid.NullUUID
 	return items, nil
 }
 
+const listRiskAccounts = `-- name: ListRiskAccounts :many
+SELECT customer_id FROM orders.risk_accounts ORDER BY decided_at DESC, customer_id LIMIT $2 OFFSET $1
+`
+
+type ListRiskAccountsParams struct {
+	Off int32 `json:"off"`
+	Lim int32 `json:"lim"`
+}
+
+func (q *Queries) ListRiskAccounts(ctx context.Context, arg ListRiskAccountsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listRiskAccounts, arg.Off, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var customer_id uuid.UUID
+		if err := rows.Scan(&customer_id); err != nil {
+			return nil, err
+		}
+		items = append(items, customer_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRiskCases = `-- name: ListRiskCases :many
+SELECT id, key, kind, accounts, strength, detail, status, note, opened_at, decided_by, decided_at FROM orders.risk_cases
+WHERE status = $1 AND ($2::text IS NULL OR kind = $2)
+ORDER BY opened_at DESC, id LIMIT $4 OFFSET $3
+`
+
+type ListRiskCasesParams struct {
+	Status string      `json:"status"`
+	Kind   pgtype.Text `json:"kind"`
+	Off    int32       `json:"off"`
+	Lim    int32       `json:"lim"`
+}
+
+func (q *Queries) ListRiskCases(ctx context.Context, arg ListRiskCasesParams) ([]OrdersRiskCase, error) {
+	rows, err := q.db.Query(ctx, listRiskCases,
+		arg.Status,
+		arg.Kind,
+		arg.Off,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrdersRiskCase{}
+	for rows.Next() {
+		var i OrdersRiskCase
+		if err := rows.Scan(
+			&i.ID,
+			&i.Key,
+			&i.Kind,
+			&i.Accounts,
+			&i.Strength,
+			&i.Detail,
+			&i.Status,
+			&i.Note,
+			&i.OpenedAt,
+			&i.DecidedBy,
+			&i.DecidedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStatusEvents = `-- name: ListStatusEvents :many
 SELECT id, order_id, from_status, to_status, actor_role, actor_id, note, at FROM orders.status_events WHERE order_id = $1 ORDER BY id
 `
@@ -4972,6 +5261,17 @@ SELECT count(*)::int FROM orders.parties WHERE customer_id = $1 AND status IN ('
 func (q *Queries) OpenPartyRequests(ctx context.Context, customerID uuid.UUID) (int32, error) {
 	row := q.db.QueryRow(ctx, openPartyRequests, customerID)
 	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const openRefundCase = `-- name: OpenRefundCase :one
+SELECT EXISTS (SELECT 1 FROM orders.risk_cases WHERE key = $1 AND status = 'open')::boolean
+`
+
+func (q *Queries) OpenRefundCase(ctx context.Context, key string) (bool, error) {
+	row := q.db.QueryRow(ctx, openRefundCase, key)
+	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
 }
@@ -6172,6 +6472,68 @@ func (q *Queries) RiderTipsSince(ctx context.Context, arg RiderTipsSinceParams) 
 	return i, err
 }
 
+const riskPeople = `-- name: RiskPeople :many
+SELECT i.id::uuid AS customer_id,
+       coalesce(a.state, '')::text AS state, coalesce(a.note, '')::text AS note,
+       o.orders, o.spent_paise, o.refunds, o.refund_paise
+FROM unnest($1::uuid[]) AS i(id)
+LEFT JOIN orders.risk_accounts a ON a.customer_id = i.id
+CROSS JOIN LATERAL (SELECT count(*)::int AS orders, coalesce(sum(x.total_paise), 0)::bigint AS spent_paise,
+      (count(*) FILTER (WHERE x.refund_paise > 0))::int AS refunds, coalesce(sum(x.refund_paise), 0)::bigint AS refund_paise
+      FROM orders.orders x WHERE x.customer_id = i.id AND x.status = 'delivered') o
+`
+
+type RiskPeopleRow struct {
+	CustomerID  uuid.UUID `json:"customer_id"`
+	State       string    `json:"state"`
+	Note        string    `json:"note"`
+	Orders      int32     `json:"orders"`
+	SpentPaise  int64     `json:"spent_paise"`
+	Refunds     int32     `json:"refunds"`
+	RefundPaise int64     `json:"refund_paise"`
+}
+
+// The numbers next to each account in a case.
+func (q *Queries) RiskPeople(ctx context.Context, ids []uuid.UUID) ([]RiskPeopleRow, error) {
+	rows, err := q.db.Query(ctx, riskPeople, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RiskPeopleRow{}
+	for rows.Next() {
+		var i RiskPeopleRow
+		if err := rows.Scan(
+			&i.CustomerID,
+			&i.State,
+			&i.Note,
+			&i.Orders,
+			&i.SpentPaise,
+			&i.Refunds,
+			&i.RefundPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const riskState = `-- name: RiskState :one
+SELECT coalesce((SELECT state FROM orders.risk_accounts WHERE customer_id = $1), '')::text
+`
+
+// Empty when nobody limited or blocked the customer.
+func (q *Queries) RiskState(ctx context.Context, customerID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, riskState, customerID)
+	var column_1 string
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const salesByDay = `-- name: SalesByDay :many
 SELECT (date_trunc('day', placed_at AT TIME ZONE 'Asia/Kolkata'))::date AS day,
        count(*) FILTER (WHERE status = 'delivered')::int AS delivered,
@@ -6487,6 +6849,23 @@ func (q *Queries) SavePosWebhook(ctx context.Context, arg SavePosWebhookParams) 
 	return i, err
 }
 
+const sawDevice = `-- name: SawDevice :exec
+
+INSERT INTO orders.devices (device_id, customer_id) VALUES ($1, $2)
+ON CONFLICT (device_id, customer_id) DO UPDATE SET last_at = now()
+`
+
+type SawDeviceParams struct {
+	DeviceID   string    `json:"device_id"`
+	CustomerID uuid.UUID `json:"customer_id"`
+}
+
+// ---------- Fraud checks (#53) ----------
+func (q *Queries) SawDevice(ctx context.Context, arg SawDeviceParams) error {
+	_, err := q.db.Exec(ctx, sawDevice, arg.DeviceID, arg.CustomerID)
+	return err
+}
+
 const setGroupDone = `-- name: SetGroupDone :exec
 UPDATE orders.group_members SET done = $1 WHERE group_id = $2 AND user_id = $3
 `
@@ -6568,6 +6947,28 @@ func (q *Queries) SetRatingReply(ctx context.Context, arg SetRatingReplyParams) 
 	return i, err
 }
 
+const setRiskState = `-- name: SetRiskState :exec
+INSERT INTO orders.risk_accounts (customer_id, state, note, decided_by) VALUES ($1, $2, $3, $4)
+ON CONFLICT (customer_id) DO UPDATE SET state = excluded.state, note = excluded.note, decided_by = excluded.decided_by, decided_at = now()
+`
+
+type SetRiskStateParams struct {
+	CustomerID uuid.UUID     `json:"customer_id"`
+	State      string        `json:"state"`
+	Note       string        `json:"note"`
+	DecidedBy  uuid.NullUUID `json:"decided_by"`
+}
+
+func (q *Queries) SetRiskState(ctx context.Context, arg SetRiskStateParams) error {
+	_, err := q.db.Exec(ctx, setRiskState,
+		arg.CustomerID,
+		arg.State,
+		arg.Note,
+		arg.DecidedBy,
+	)
+	return err
+}
+
 const setTicketRestaurantStatus = `-- name: SetTicketRestaurantStatus :one
 UPDATE orders.tickets
 SET restaurant_status = $1,
@@ -6622,6 +7023,25 @@ func (q *Queries) SetTicketRestaurantStatus(ctx context.Context, arg SetTicketRe
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const sharedPhone = `-- name: SharedPhone :one
+SELECT EXISTS (
+    SELECT 1 FROM orders.devices a JOIN orders.devices b ON b.device_id = a.device_id
+    WHERE a.customer_id = $1 AND b.customer_id = $2
+)::boolean
+`
+
+type SharedPhoneParams struct {
+	One   uuid.UUID `json:"one"`
+	Other uuid.UUID `json:"other"`
+}
+
+func (q *Queries) SharedPhone(ctx context.Context, arg SharedPhoneParams) (bool, error) {
+	row := q.db.QueryRow(ctx, sharedPhone, arg.One, arg.Other)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const startParty = `-- name: StartParty :exec
@@ -6983,4 +7403,35 @@ func (q *Queries) UpsertRating(ctx context.Context, arg UpsertRatingParams) (Ord
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const upsertRiskCase = `-- name: UpsertRiskCase :execrows
+INSERT INTO orders.risk_cases (key, kind, accounts, strength, detail)
+VALUES ($1, $2, $3::uuid[], $4, $5)
+ON CONFLICT (key) DO UPDATE SET accounts = excluded.accounts, strength = excluded.strength, detail = excluded.detail,
+    status = 'open', opened_at = CASE WHEN orders.risk_cases.status = 'closed' THEN now() ELSE orders.risk_cases.opened_at END
+WHERE excluded.strength > orders.risk_cases.strength
+`
+
+type UpsertRiskCaseParams struct {
+	Key      string      `json:"key"`
+	Kind     string      `json:"kind"`
+	Accounts []uuid.UUID `json:"accounts"`
+	Strength int32       `json:"strength"`
+	Detail   []byte      `json:"detail"`
+}
+
+// A closed case opens again only when it has grown since.
+func (q *Queries) UpsertRiskCase(ctx context.Context, arg UpsertRiskCaseParams) (int64, error) {
+	result, err := q.db.Exec(ctx, upsertRiskCase,
+		arg.Key,
+		arg.Kind,
+		arg.Accounts,
+		arg.Strength,
+		arg.Detail,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

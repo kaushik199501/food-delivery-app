@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -44,6 +45,32 @@ func (f *Fleet) Ping(ctx context.Context, id uuid.UUID, lat, lng float64) error 
 		return nil
 	})
 	return err
+}
+
+// Fix is a position and when it was reported.
+type Fix struct {
+	Lat, Lng float64
+	At       time.Time
+}
+
+func keyFix(id uuid.UUID) string { return "dispatch:rider:" + id.String() + ":fix" }
+
+// SwapFix saves the rider's position and returns the one before, if it was
+// reported in the last 10 minutes.
+func (f *Fleet) SwapFix(ctx context.Context, id uuid.UUID, now Fix) (*Fix, error) {
+	b, _ := json.Marshal(now)
+	old, err := f.rdb.SetArgs(ctx, keyFix(id), b, redis.SetArgs{TTL: 10 * time.Minute, Get: true}).Result()
+	if errors.Is(err, redis.Nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var was Fix
+	if err := json.Unmarshal([]byte(old), &was); err != nil {
+		return nil, nil // written by another version
+	}
+	return &was, nil
 }
 
 // Offline removes the rider from dispatch at once.

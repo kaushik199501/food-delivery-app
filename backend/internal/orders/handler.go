@@ -32,6 +32,7 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/v1/track/{token}", h.track) // the receiver of a gift order has no account
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware(auth.RoleCustomer))
+		r.Use(readDevice) // which phone, for coupons (#53)
 		r.Post("/v1/orders/quote", h.quote)
 		r.Post("/v1/orders", h.place)
 		r.Get("/v1/orders", h.listMine)
@@ -83,6 +84,7 @@ func (h *Handler) Routes(r chi.Router) {
 	h.giftRoutes(r)
 	h.partyRoutes(r)
 	h.posRoutes(r)
+	h.riskRoutes(r)
 }
 
 // InternalRoutes mounts service-to-service endpoints (guarded by the caller).

@@ -68,6 +68,23 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   `PAYMENTS_RETURN_ORIGINS`, so a forged return address can't send a customer elsewhere.
 - `GET /v1/offers` is public: the restaurant page shows offers before login.
 
+### Fraud checks (#53)
+
+`orders/risk.go`, `dispatch/risk.go` and `platform/people`; admin page **Fraud checks**. Rules point, people decide.
+
+- **The phone.** The customer app and the website send `X-Device-ID` to orders: on Android a hash of the id Android gives this
+  app alone, elsewhere a random id kept on the device. No hardware number or fingerprint. Placing an order keeps it in
+  `orders.devices`; it is in "Download my data" and goes with a deleted account. The privacy policy must mention it.
+- **By itself** only a perk is refused: coupons for new customers and per-customer limits count every account that ordered from
+  the same phone (`used_on_phone`), and an invite between two accounts on one phone pays nothing (staff can still pay it).
+- **Cases.** `RunRisk` looks at the last 30 days every 10 minutes: 3 accounts on one phone, 3 accounts at one door with
+  new-customer coupons, or 3 refunded complaints that are 40% of a customer's orders. Each finding is one row in
+  `orders.risk_cases`; a closed case opens again only if it grew. While a refunds case is open, that customer's complaints
+  wait for a person.
+- **Decisions.** *Limited* (`orders.risk_accounts`): can order, but no coupons, invite rewards or automatic refunds. *Blocked*:
+  identity stops sign-in and refresh (`PUT /internal/v1/users/{id}/blocked`), and orders refuses new orders at once. Both need
+  a reason and are in the audit log. Thresholds are the admin setting `risk`. Riders: see Dispatch.
+
 ### Referrals (#41)
 
 - `orders.referral_codes` holds one code a customer (made when the invite page is first opened, shared as `<website>/r/<code>`), and
@@ -811,6 +828,10 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   not judged. `RunLevels` works every 10 minutes: up as soon as the targets are met, down only in the first pass of a week
   (Monday). A level opens shifts 1 or 2 days sooner and adds 10% or 20% to daily bonuses. It never changes who is offered an
   order. Targets and rewards are admin settings (`rider_levels`). Changes reach notify on Kafka `dispatch.level`.
+- **False positions (#53, `dispatch/risk.go`).** The rider app says when Android marks a position as made by a fake GPS app;
+  those are refused (`fake_location`). Moves faster than `max_speed_kmh` (150) are let through, since phones lose their place,
+  but both are counted on one open case per rider (`dispatch.risk_cases`). From `risk_signs` (3) on the rider shows under
+  Fraud checks, where ops can block them: identity stops sign-in and the rider is taken offline.
 - `GET /v1/dispatch/rider/trip` is the trip as ordered stops. While a rider has two orders, each location ping goes to both
   customers, and the second one's position answer says `other_stop_first`.
 - Dispatch publishes `dispatch.offers_changed` (keyed by rider) so the realtime gateway
