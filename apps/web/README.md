@@ -27,7 +27,7 @@ and `PAYMENTS_RETURN_ORIGINS` (the example file does).
 | `/cart` | Cart, address, offers, payment | browser |
 | `/orders`, `/orders/<id>` | Past orders, live tracking, delivery code, cancel | browser |
 | `/orders/<id>/help`, `/rate`, `/chat/<thread>` | Report a problem, rate and tip, chat | browser |
-| `/account/…` | Addresses, wallet, notifications, data and privacy | browser |
+| `/account/…` | Favourites, addresses, wallet, notifications, data and privacy | browser |
 
 ## How it works
 

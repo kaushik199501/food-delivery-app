@@ -127,13 +127,19 @@ func (s *Service) candidates(ctx context.Context, lat, lng, radius float64, quer
 	if err != nil || len(rows) == 0 {
 		return []NearbyRestaurant{}, zone, err
 	}
+	out, err := s.decorate(ctx, rows, zone)
+	return out, zone, err
+}
+
+// decorate adds each restaurant's open state and ETA, in one more query.
+func (s *Service) decorate(ctx context.Context, rows []catalogdb.ListNearbyRestaurantsRow, zone ZoneInfo) ([]NearbyRestaurant, error) {
 	ids := make([]uuid.UUID, len(rows))
 	for i, r := range rows {
 		ids[i] = r.ID
 	}
 	hours, err := s.q.ListHours(ctx, ids)
 	if err != nil {
-		return nil, zone, err
+		return nil, err
 	}
 	slots, now := slotsFromRows(hours), s.now()
 	out := make([]NearbyRestaurant, 0, len(rows))
@@ -144,7 +150,7 @@ func (s *Service) candidates(ctx context.Context, lat, lng, radius float64, quer
 			EtaMinutes:               geo.ETAMinutes(int(r.PrepTimeMinutes+r.BusyMinutes), int(r.DistanceM)) + zone.DelayMinutes,
 		})
 	}
-	return out, zone, nil
+	return out, nil
 }
 
 // ---------- Dish search ----------

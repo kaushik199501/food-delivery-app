@@ -510,3 +510,81 @@ ON CONFLICT (key) DO UPDATE SET description = EXCLUDED.description, enabled = EX
 
 -- name: DeleteFlag :execrows
 DELETE FROM catalog.flags WHERE key = @key;
+
+-- name: ListRestaurantsByIDs :many
+-- Same columns as ListNearbyRestaurants, for restaurants already known by id.
+SELECT
+    r.id, r.slug, r.name, r.cuisines, r.area,
+    r.avg_cost_for_two_paise, r.rating, r.rating_count, r.prep_time_minutes,
+    r.is_pure_veg, r.is_accepting_orders, r.image_url,
+    CASE WHEN r.busy_until > now() THEN r.busy_extra_minutes ELSE 0 END::int AS busy_minutes,
+    ST_Y(r.location::geometry)::float8 AS lat,
+    ST_X(r.location::geometry)::float8 AS lng,
+    ST_Distance(r.location, ST_MakePoint(@lng::float8, @lat::float8)::geography)::float8 AS distance_m
+FROM catalog.restaurants r
+WHERE r.id = ANY(@ids::uuid[]);
+
+-- name: ListFavourites :many
+-- A customer's favourites, newest first. Dish columns are empty for restaurants.
+SELECT f.id, f.restaurant_id, f.item_id,
+       coalesce(i.name, '')::text AS name, coalesce(i.description, '')::text AS description,
+       coalesce(i.price_paise, 0)::bigint AS price_paise, coalesce(i.is_veg, false)::bool AS is_veg,
+       coalesce(i.is_available, false)::bool AS is_available, coalesce(i.image_url, '')::text AS image_url,
+       (EXISTS (SELECT 1 FROM catalog.menu_variants v WHERE v.item_id = i.id)
+        OR EXISTS (SELECT 1 FROM catalog.addon_groups g WHERE g.item_id = i.id))::bool AS has_options
+FROM catalog.favourites f
+LEFT JOIN catalog.menu_items i ON i.id = f.item_id
+WHERE f.user_id = @user_id
+ORDER BY f.created_at DESC, f.id;
+
+-- name: CountFavourites :one
+SELECT count(*) FROM catalog.favourites WHERE user_id = @user_id;
+
+-- name: AddFavouriteRestaurant :execrows
+INSERT INTO catalog.favourites (user_id, restaurant_id)
+SELECT @user_id, r.id FROM catalog.restaurants r WHERE r.id = @restaurant_id
+ON CONFLICT (user_id, restaurant_id) WHERE item_id IS NULL DO UPDATE SET user_id = excluded.user_id;
+
+-- name: AddFavouriteItem :execrows
+INSERT INTO catalog.favourites (user_id, restaurant_id, item_id)
+SELECT @user_id, i.restaurant_id, i.id FROM catalog.menu_items i WHERE i.id = @item_id
+ON CONFLICT (user_id, item_id) WHERE item_id IS NOT NULL DO UPDATE SET user_id = excluded.user_id;
+
+-- name: RemoveFavouriteRestaurant :exec
+DELETE FROM catalog.favourites WHERE user_id = @user_id AND restaurant_id = @restaurant_id AND item_id IS NULL;
+
+-- name: RemoveFavouriteItem :exec
+DELETE FROM catalog.favourites WHERE user_id = @user_id AND item_id = @item_id::uuid;
+
+-- name: ListFavouriteLists :many
+-- A customer's collections with what is in each, in one query.
+SELECT l.id, l.name,
+       coalesce(array_agg(e.favourite_id ORDER BY e.added_at DESC) FILTER (WHERE e.favourite_id IS NOT NULL), '{}')::uuid[] AS favourite_ids
+FROM catalog.favourite_lists l
+LEFT JOIN catalog.favourite_list_entries e ON e.list_id = l.id
+WHERE l.user_id = @user_id
+GROUP BY l.id
+ORDER BY l.created_at, l.id;
+
+-- name: CountFavouriteLists :one
+SELECT count(*) FROM catalog.favourite_lists WHERE user_id = @user_id;
+
+-- name: CreateFavouriteList :one
+INSERT INTO catalog.favourite_lists (user_id, name) VALUES (@user_id, @name) RETURNING id;
+
+-- name: RenameFavouriteList :execrows
+UPDATE catalog.favourite_lists SET name = @name WHERE id = @id AND user_id = @user_id;
+
+-- name: DeleteFavouriteList :exec
+DELETE FROM catalog.favourite_lists WHERE id = @id AND user_id = @user_id;
+
+-- name: AddToFavouriteList :execrows
+-- Both the collection and the favourite must be the caller's.
+INSERT INTO catalog.favourite_list_entries (list_id, favourite_id)
+SELECT l.id, f.id FROM catalog.favourite_lists l JOIN catalog.favourites f ON f.user_id = l.user_id
+WHERE l.id = @list_id AND f.id = @favourite_id AND l.user_id = @user_id
+ON CONFLICT (list_id, favourite_id) DO UPDATE SET added_at = catalog.favourite_list_entries.added_at;
+
+-- name: RemoveFromFavouriteList :exec
+DELETE FROM catalog.favourite_list_entries e USING catalog.favourite_lists l
+WHERE e.list_id = l.id AND l.id = @list_id AND l.user_id = @user_id AND e.favourite_id = @favourite_id;

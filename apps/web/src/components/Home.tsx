@@ -3,12 +3,14 @@
 import type { Banner, HomeFeed, OfferBadges } from "@fd/api-client";
 import { zoneDelayText } from "@fd/customer-core/delays";
 import { activeCount, bannerAction, cuisineLabel, filterQuery, type ListFilters, NO_FILTERS, SORTS } from "@fd/customer-core/discovery";
+import { homeRow } from "@fd/customer-core/favourites";
 import { hasOwnOffer } from "@fd/customer-core/offers";
 import type { MessageKey } from "@fd/i18n/format";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
 
+import { useFavourites } from "@/lib/favourites";
 import { useI18n } from "@/lib/i18n";
 import { useOfferBadges } from "@/lib/offers";
 import { usePlace } from "@/lib/place";
@@ -60,6 +62,7 @@ export function Home({ at, feed: feed0, list: list0, offers, hour }: { at: { lat
     },
   });
   const badges = useOfferBadges(offers).data;
+  const saved = homeRow(useFavourites().data);
 
   const zone = list.data?.zone ?? feed.data?.zone;
   const all = list.data?.restaurants ?? [];
@@ -149,6 +152,13 @@ export function Home({ at, feed: feed0, list: list0, offers, hour }: { at: { lat
                       </button>
                     ))}
                   </div>
+                ) : null}
+                {saved.length ? (
+                  <Shelf title={t("fav.row")} onAll={() => router.push("/account/favourites")}>
+                    {saved.map((r) => (
+                      <RestaurantCard key={r.id} r={r} small />
+                    ))}
+                  </Shelf>
                 ) : null}
                 {feed.data.collections.map((c) => (
                   <Shelf key={c.key} title={t(`collection.${c.key}` as MessageKey)} onAll={() => jump({ ...NO_FILTERS, collection: c.key })}>

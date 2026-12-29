@@ -12,6 +12,66 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addFavouriteItem = `-- name: AddFavouriteItem :execrows
+INSERT INTO catalog.favourites (user_id, restaurant_id, item_id)
+SELECT $1, i.restaurant_id, i.id FROM catalog.menu_items i WHERE i.id = $2
+ON CONFLICT (user_id, item_id) WHERE item_id IS NOT NULL DO UPDATE SET user_id = excluded.user_id
+`
+
+type AddFavouriteItemParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	ItemID uuid.UUID `json:"item_id"`
+}
+
+func (q *Queries) AddFavouriteItem(ctx context.Context, arg AddFavouriteItemParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addFavouriteItem, arg.UserID, arg.ItemID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const addFavouriteRestaurant = `-- name: AddFavouriteRestaurant :execrows
+INSERT INTO catalog.favourites (user_id, restaurant_id)
+SELECT $1, r.id FROM catalog.restaurants r WHERE r.id = $2
+ON CONFLICT (user_id, restaurant_id) WHERE item_id IS NULL DO UPDATE SET user_id = excluded.user_id
+`
+
+type AddFavouriteRestaurantParams struct {
+	UserID       uuid.UUID `json:"user_id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+func (q *Queries) AddFavouriteRestaurant(ctx context.Context, arg AddFavouriteRestaurantParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addFavouriteRestaurant, arg.UserID, arg.RestaurantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const addToFavouriteList = `-- name: AddToFavouriteList :execrows
+INSERT INTO catalog.favourite_list_entries (list_id, favourite_id)
+SELECT l.id, f.id FROM catalog.favourite_lists l JOIN catalog.favourites f ON f.user_id = l.user_id
+WHERE l.id = $1 AND f.id = $2 AND l.user_id = $3
+ON CONFLICT (list_id, favourite_id) DO UPDATE SET added_at = catalog.favourite_list_entries.added_at
+`
+
+type AddToFavouriteListParams struct {
+	ListID      uuid.UUID `json:"list_id"`
+	FavouriteID uuid.UUID `json:"favourite_id"`
+	UserID      uuid.UUID `json:"user_id"`
+}
+
+// Both the collection and the favourite must be the caller's.
+func (q *Queries) AddToFavouriteList(ctx context.Context, arg AddToFavouriteListParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addToFavouriteList, arg.ListID, arg.FavouriteID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const adminListRestaurants = `-- name: AdminListRestaurants :many
 SELECT
     r.id, r.slug, r.name, r.description, r.cuisines, r.address, r.area,
@@ -160,6 +220,28 @@ func (q *Queries) CountApplications(ctx context.Context) ([]CountApplicationsRow
 	return items, nil
 }
 
+const countFavouriteLists = `-- name: CountFavouriteLists :one
+SELECT count(*) FROM catalog.favourite_lists WHERE user_id = $1
+`
+
+func (q *Queries) CountFavouriteLists(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countFavouriteLists, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countFavourites = `-- name: CountFavourites :one
+SELECT count(*) FROM catalog.favourites WHERE user_id = $1
+`
+
+func (q *Queries) CountFavourites(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countFavourites, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countZones = `-- name: CountZones :one
 SELECT count(*) FROM catalog.zones
 `
@@ -241,6 +323,22 @@ func (q *Queries) CreateCategory(ctx context.Context, arg CreateCategoryParams) 
 		arg.AvailableFrom,
 		arg.AvailableUntil,
 	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const createFavouriteList = `-- name: CreateFavouriteList :one
+INSERT INTO catalog.favourite_lists (user_id, name) VALUES ($1, $2) RETURNING id
+`
+
+type CreateFavouriteListParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	Name   string    `json:"name"`
+}
+
+func (q *Queries) CreateFavouriteList(ctx context.Context, arg CreateFavouriteListParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createFavouriteList, arg.UserID, arg.Name)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
@@ -409,6 +507,20 @@ func (q *Queries) DeleteEmptyCategory(ctx context.Context, arg DeleteEmptyCatego
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteFavouriteList = `-- name: DeleteFavouriteList :exec
+DELETE FROM catalog.favourite_lists WHERE id = $1 AND user_id = $2
+`
+
+type DeleteFavouriteListParams struct {
+	ID     uuid.UUID `json:"id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) DeleteFavouriteList(ctx context.Context, arg DeleteFavouriteListParams) error {
+	_, err := q.db.Exec(ctx, deleteFavouriteList, arg.ID, arg.UserID)
+	return err
 }
 
 const deleteFlag = `-- name: DeleteFlag :execrows
@@ -1019,6 +1131,101 @@ func (q *Queries) ListBanners(ctx context.Context) ([]CatalogBanner, error) {
 	return items, nil
 }
 
+const listFavouriteLists = `-- name: ListFavouriteLists :many
+SELECT l.id, l.name,
+       coalesce(array_agg(e.favourite_id ORDER BY e.added_at DESC) FILTER (WHERE e.favourite_id IS NOT NULL), '{}')::uuid[] AS favourite_ids
+FROM catalog.favourite_lists l
+LEFT JOIN catalog.favourite_list_entries e ON e.list_id = l.id
+WHERE l.user_id = $1
+GROUP BY l.id
+ORDER BY l.created_at, l.id
+`
+
+type ListFavouriteListsRow struct {
+	ID           uuid.UUID   `json:"id"`
+	Name         string      `json:"name"`
+	FavouriteIds []uuid.UUID `json:"favourite_ids"`
+}
+
+// A customer's collections with what is in each, in one query.
+func (q *Queries) ListFavouriteLists(ctx context.Context, userID uuid.UUID) ([]ListFavouriteListsRow, error) {
+	rows, err := q.db.Query(ctx, listFavouriteLists, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFavouriteListsRow{}
+	for rows.Next() {
+		var i ListFavouriteListsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.FavouriteIds); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFavourites = `-- name: ListFavourites :many
+SELECT f.id, f.restaurant_id, f.item_id,
+       coalesce(i.name, '')::text AS name, coalesce(i.description, '')::text AS description,
+       coalesce(i.price_paise, 0)::bigint AS price_paise, coalesce(i.is_veg, false)::bool AS is_veg,
+       coalesce(i.is_available, false)::bool AS is_available, coalesce(i.image_url, '')::text AS image_url,
+       (EXISTS (SELECT 1 FROM catalog.menu_variants v WHERE v.item_id = i.id)
+        OR EXISTS (SELECT 1 FROM catalog.addon_groups g WHERE g.item_id = i.id))::bool AS has_options
+FROM catalog.favourites f
+LEFT JOIN catalog.menu_items i ON i.id = f.item_id
+WHERE f.user_id = $1
+ORDER BY f.created_at DESC, f.id
+`
+
+type ListFavouritesRow struct {
+	ID           uuid.UUID   `json:"id"`
+	RestaurantID uuid.UUID   `json:"restaurant_id"`
+	ItemID       pgtype.UUID `json:"item_id"`
+	Name         string      `json:"name"`
+	Description  string      `json:"description"`
+	PricePaise   int64       `json:"price_paise"`
+	IsVeg        bool        `json:"is_veg"`
+	IsAvailable  bool        `json:"is_available"`
+	ImageUrl     string      `json:"image_url"`
+	HasOptions   bool        `json:"has_options"`
+}
+
+// A customer's favourites, newest first. Dish columns are empty for restaurants.
+func (q *Queries) ListFavourites(ctx context.Context, userID uuid.UUID) ([]ListFavouritesRow, error) {
+	rows, err := q.db.Query(ctx, listFavourites, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFavouritesRow{}
+	for rows.Next() {
+		var i ListFavouritesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RestaurantID,
+			&i.ItemID,
+			&i.Name,
+			&i.Description,
+			&i.PricePaise,
+			&i.IsVeg,
+			&i.IsAvailable,
+			&i.ImageUrl,
+			&i.HasOptions,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFlags = `-- name: ListFlags :many
 
 SELECT key, description, enabled, zones, groups, percent, updated_at, updated_by FROM catalog.flags ORDER BY key
@@ -1387,6 +1594,82 @@ func (q *Queries) ListNearbyRestaurants(ctx context.Context, arg ListNearbyResta
 	return items, nil
 }
 
+const listRestaurantsByIDs = `-- name: ListRestaurantsByIDs :many
+SELECT
+    r.id, r.slug, r.name, r.cuisines, r.area,
+    r.avg_cost_for_two_paise, r.rating, r.rating_count, r.prep_time_minutes,
+    r.is_pure_veg, r.is_accepting_orders, r.image_url,
+    CASE WHEN r.busy_until > now() THEN r.busy_extra_minutes ELSE 0 END::int AS busy_minutes,
+    ST_Y(r.location::geometry)::float8 AS lat,
+    ST_X(r.location::geometry)::float8 AS lng,
+    ST_Distance(r.location, ST_MakePoint($1::float8, $2::float8)::geography)::float8 AS distance_m
+FROM catalog.restaurants r
+WHERE r.id = ANY($3::uuid[])
+`
+
+type ListRestaurantsByIDsParams struct {
+	Lng float64     `json:"lng"`
+	Lat float64     `json:"lat"`
+	Ids []uuid.UUID `json:"ids"`
+}
+
+type ListRestaurantsByIDsRow struct {
+	ID                 uuid.UUID `json:"id"`
+	Slug               string    `json:"slug"`
+	Name               string    `json:"name"`
+	Cuisines           []string  `json:"cuisines"`
+	Area               string    `json:"area"`
+	AvgCostForTwoPaise int64     `json:"avg_cost_for_two_paise"`
+	Rating             float64   `json:"rating"`
+	RatingCount        int32     `json:"rating_count"`
+	PrepTimeMinutes    int32     `json:"prep_time_minutes"`
+	IsPureVeg          bool      `json:"is_pure_veg"`
+	IsAcceptingOrders  bool      `json:"is_accepting_orders"`
+	ImageUrl           string    `json:"image_url"`
+	BusyMinutes        int32     `json:"busy_minutes"`
+	Lat                float64   `json:"lat"`
+	Lng                float64   `json:"lng"`
+	DistanceM          float64   `json:"distance_m"`
+}
+
+// Same columns as ListNearbyRestaurants, for restaurants already known by id.
+func (q *Queries) ListRestaurantsByIDs(ctx context.Context, arg ListRestaurantsByIDsParams) ([]ListRestaurantsByIDsRow, error) {
+	rows, err := q.db.Query(ctx, listRestaurantsByIDs, arg.Lng, arg.Lat, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRestaurantsByIDsRow{}
+	for rows.Next() {
+		var i ListRestaurantsByIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Name,
+			&i.Cuisines,
+			&i.Area,
+			&i.AvgCostForTwoPaise,
+			&i.Rating,
+			&i.RatingCount,
+			&i.PrepTimeMinutes,
+			&i.IsPureVeg,
+			&i.IsAcceptingOrders,
+			&i.ImageUrl,
+			&i.BusyMinutes,
+			&i.Lat,
+			&i.Lng,
+			&i.DistanceM,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVariantsByItems = `-- name: ListVariantsByItems :many
 SELECT id, item_id, name, price_paise, sort_order
 FROM catalog.menu_variants WHERE item_id = ANY($1::uuid[])
@@ -1578,6 +1861,68 @@ type PauseZoneParams struct {
 
 func (q *Queries) PauseZone(ctx context.Context, arg PauseZoneParams) (int64, error) {
 	result, err := q.db.Exec(ctx, pauseZone, arg.IsPaused, arg.PauseReason, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const removeFavouriteItem = `-- name: RemoveFavouriteItem :exec
+DELETE FROM catalog.favourites WHERE user_id = $1 AND item_id = $2::uuid
+`
+
+type RemoveFavouriteItemParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	ItemID uuid.UUID `json:"item_id"`
+}
+
+func (q *Queries) RemoveFavouriteItem(ctx context.Context, arg RemoveFavouriteItemParams) error {
+	_, err := q.db.Exec(ctx, removeFavouriteItem, arg.UserID, arg.ItemID)
+	return err
+}
+
+const removeFavouriteRestaurant = `-- name: RemoveFavouriteRestaurant :exec
+DELETE FROM catalog.favourites WHERE user_id = $1 AND restaurant_id = $2 AND item_id IS NULL
+`
+
+type RemoveFavouriteRestaurantParams struct {
+	UserID       uuid.UUID `json:"user_id"`
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+}
+
+func (q *Queries) RemoveFavouriteRestaurant(ctx context.Context, arg RemoveFavouriteRestaurantParams) error {
+	_, err := q.db.Exec(ctx, removeFavouriteRestaurant, arg.UserID, arg.RestaurantID)
+	return err
+}
+
+const removeFromFavouriteList = `-- name: RemoveFromFavouriteList :exec
+DELETE FROM catalog.favourite_list_entries e USING catalog.favourite_lists l
+WHERE e.list_id = l.id AND l.id = $1 AND l.user_id = $2 AND e.favourite_id = $3
+`
+
+type RemoveFromFavouriteListParams struct {
+	ListID      uuid.UUID `json:"list_id"`
+	UserID      uuid.UUID `json:"user_id"`
+	FavouriteID uuid.UUID `json:"favourite_id"`
+}
+
+func (q *Queries) RemoveFromFavouriteList(ctx context.Context, arg RemoveFromFavouriteListParams) error {
+	_, err := q.db.Exec(ctx, removeFromFavouriteList, arg.ListID, arg.UserID, arg.FavouriteID)
+	return err
+}
+
+const renameFavouriteList = `-- name: RenameFavouriteList :execrows
+UPDATE catalog.favourite_lists SET name = $1 WHERE id = $2 AND user_id = $3
+`
+
+type RenameFavouriteListParams struct {
+	Name   string    `json:"name"`
+	ID     uuid.UUID `json:"id"`
+	UserID uuid.UUID `json:"user_id"`
+}
+
+func (q *Queries) RenameFavouriteList(ctx context.Context, arg RenameFavouriteListParams) (int64, error) {
+	result, err := q.db.Exec(ctx, renameFavouriteList, arg.Name, arg.ID, arg.UserID)
 	if err != nil {
 		return 0, err
 	}

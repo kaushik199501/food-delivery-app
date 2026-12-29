@@ -7,6 +7,7 @@ import { ActivityIndicator, Alert, Image, SectionList, StyleSheet, View } from "
 
 import { CustomiseSheet } from "@/components/CustomiseSheet";
 import { CartBar, DishMarks, QtyStepper, VegMark } from "@/components/food";
+import { Heart } from "@/components/Heart";
 import { OfferStrip } from "@/components/RestaurantCard";
 import { Button, Screen, T } from "@/components/ui";
 import { cartRules, type NewLine } from "@fd/customer-core/cart";
@@ -120,9 +121,12 @@ export default function RestaurantScreen() {
         ListHeaderComponent={
           <View style={styles.header}>
             <Button kind="link" title={`‹ ${t("common.back")}`} onPress={() => router.back()} />
-            <T variant="title" accessibilityRole="header">
-              {r.name}
-            </T>
+            <View style={styles.titleRow}>
+              <T variant="title" accessibilityRole="header" style={styles.flex}>
+                {r.name}
+              </T>
+              <Heart kind="restaurant" id={r.id} name={r.name} />
+            </View>
             <T variant="muted">
               {r.cuisines.join(", ")} · {r.area}
             </T>
@@ -176,6 +180,7 @@ export default function RestaurantScreen() {
                 {item.description ? <T variant="muted">{item.description}</T> : null}
                 {later && item.serves ? <T variant="muted">{t("dish.servedBetween", { from: item.serves.from, until: item.serves.until })}</T> : null}
               </View>
+              <Heart kind="dish" id={item.id} name={item.name} />
               <View style={styles.side}>
                 {/* Rows are virtualised, so photos below the fold load only when scrolled to. */}
                 {item.image_url ? <Image source={{ uri: item.image_url }} style={styles.photo} accessibilityIgnoresInvertColors /> : null}
@@ -215,12 +220,14 @@ const styles = StyleSheet.create({
   section: { backgroundColor: colors.background, paddingTop: space.lg, paddingBottom: space.sm },
   item: {
     flexDirection: "row",
-    gap: space.md,
+    gap: space.sm,
     alignItems: "center",
     paddingVertical: space.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
+  flex: { flex: 1 },
+  titleRow: { flexDirection: "row", alignItems: "center" },
   itemText: { flex: 1, gap: 2 },
   side: { alignItems: "center", gap: space.xs },
   found: { backgroundColor: "#FFF7E6", borderRadius: 8, paddingHorizontal: space.sm },

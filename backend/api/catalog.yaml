@@ -262,6 +262,111 @@ paths:
           description: Results
           content: { application/json: { schema: { $ref: "#/components/schemas/SearchResult" } } }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/favourites:
+    get:
+      operationId: getFavourites
+      summary: What the customer saved (restaurants, dishes, own collections), as seen from a point
+      security: [{ bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/Lat" }, { $ref: "#/components/parameters/Lng" }]
+      responses:
+        "200":
+          description: Favourites, newest first
+          content: { application/json: { schema: { $ref: "#/components/schemas/FavouritesPage" } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/favourites/my-data:
+    get:
+      operationId: favouritesMyData
+      summary: "Download my data (catalog part): saved restaurants, dishes and collections"
+      security: [{ bearer: [] }]
+      responses:
+        "200": { description: The data, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+  /v1/favourites/restaurants/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    put:
+      operationId: saveRestaurant
+      summary: Save a restaurant (safe to repeat)
+      security: [{ bearer: [] }]
+      responses:
+        "204": { description: Done }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unsaveRestaurant
+      summary: Remove a restaurant from favourites (safe to repeat)
+      security: [{ bearer: [] }]
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/favourites/dishes/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    put:
+      operationId: saveDish
+      summary: Save a dish (safe to repeat)
+      security: [{ bearer: [] }]
+      responses:
+        "204": { description: Done }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unsaveDish
+      summary: Remove a dish from favourites (safe to repeat)
+      security: [{ bearer: [] }]
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/favourites/lists:
+    post:
+      operationId: createFavouriteList
+      summary: Start a collection; names are unique per customer
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, minLength: 1, maxLength: 40 } } } } }
+      responses:
+        "200":
+          description: The new, empty collection
+          content: { application/json: { schema: { $ref: "#/components/schemas/FavouriteList" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/favourites/lists/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    put:
+      operationId: renameFavouriteList
+      summary: Rename a collection
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, minLength: 1, maxLength: 40 } } } } }
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteFavouriteList
+      summary: Delete a collection (what was in it stays saved)
+      security: [{ bearer: [] }]
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/favourites/lists/{id}/{favouriteID}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: favouriteID, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: addToFavouriteList
+      summary: Put a favourite in a collection
+      security: [{ bearer: [] }]
+      responses:
+        "204": { description: Done }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeFromFavouriteList
+      summary: Take a favourite out of a collection
+      security: [{ bearer: [] }]
+      responses:
+        "204": { description: Done }
+        "400": { $ref: "#/components/responses/Error" }
   /v1/admin/banners:
     get:
       operationId: adminListBanners
@@ -911,6 +1016,28 @@ components:
         is_available: { type: boolean }
         image_url: { type: string }
         has_options: { type: boolean, description: Has sizes or add-ons }
+    Favourite:
+      type: object
+      description: A saved restaurant, or a saved dish when dish is present
+      required: [id, delivers_here, restaurant]
+      properties:
+        id: { type: string, format: uuid }
+        delivers_here: { type: boolean }
+        restaurant: { $ref: "#/components/schemas/RestaurantSummary" }
+        dish: { $ref: "#/components/schemas/DishHit" }
+    FavouriteList:
+      type: object
+      required: [id, name, favourite_ids]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        favourite_ids: { type: array, items: { type: string, format: uuid } }
+    FavouritesPage:
+      type: object
+      required: [favourites, lists]
+      properties:
+        favourites: { type: array, items: { $ref: "#/components/schemas/Favourite" } }
+        lists: { type: array, items: { $ref: "#/components/schemas/FavouriteList" } }
     SearchResult:
       type: object
       required: [query, restaurants, dishes, zone]

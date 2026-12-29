@@ -81,6 +81,7 @@ func TestCatalogSpecMatchesRoutes(t *testing.T) {
 	ch := catalog.NewHandler(catalog.NewService(nil, cache.NewMemory(), time.Minute, discard), signer.Verifier(), discard)
 	ch.Routes(r)
 	ch.FlagRoutes(r, nil)
+	ch.FavouriteRoutes(r, nil)
 	catalog.NewOnboardingHandler(nil, signer.Verifier(), discard).Routes(r)
 	catalog.NewMenuHandler(nil, signer.Verifier(), discard).Routes(r)
 	catalog.NewBannerHandler(nil, signer.Verifier(), discard).Routes(r)

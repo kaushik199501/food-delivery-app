@@ -12,6 +12,7 @@ import { Button } from "./ui";
 
 const LINKS = [
   ["/orders", "home.yourOrders"],
+  ["/account/favourites", "fav.title"],
   ["/account/addresses", "address.title"],
   ["/account/wallet", "wallet.title"],
   ["/account/notifications", "notify.title"],

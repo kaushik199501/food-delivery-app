@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { Image, Pressable, StyleSheet, View } from "react-native";
 
 import { VegMark } from "@/components/food";
+import { Heart } from "@/components/Heart";
 import { T } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
 import { badgeFor, offerText } from "@fd/customer-core/offers";
@@ -29,6 +30,7 @@ export function RestaurantCard({ r }: { r: RestaurantSummary }) {
           {r.name}
         </T>
         <Rating r={r} />
+        <Heart kind="restaurant" id={r.id} name={r.name} />
       </View>
       <T variant="muted" numberOfLines={1}>
         {r.cuisines.join(", ")} · {r.area}

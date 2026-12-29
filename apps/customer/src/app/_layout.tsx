@@ -40,6 +40,11 @@ export default function RootLayout() {
     load();
   }, [load]);
 
+  // Nothing personal stays for the next person who logs in on this phone.
+  useEffect(() => {
+    if (ready && !signedIn) queryClient.clear();
+  }, [ready, signedIn]);
+
   useEffect(() => {
     if (fontsLoaded && ready) SplashScreen.hideAsync().catch(() => {});
   }, [fontsLoaded, ready]);

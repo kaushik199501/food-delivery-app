@@ -44,6 +44,7 @@ For a standalone APK: `npx eas-cli@latest build -p android --profile preview` (n
 - `src/app/(app)/cart.tsx`: cart and checkout on one screen. Live bill from the server,
   the chosen saved address (with any quality warnings, Change and Edit), note, tip chips, pay online (UPI, cards, net banking; default), cash, or wallet when it covers the bill, one "Pay ₹total" / "Place order · ₹total" button.
 - **Paying** (`src/lib/payments.ts`): placing an online order opens the payment page in an in-app browser (`expo-web-browser`), then asks the server where the payment stands. An unpaid order shows a 15-minute countdown with "Pay now" and "Pay cash instead". Cancelling a paid order asks where the refund goes (wallet: instant; original payment: 3-5 working days).
+- **Favourites** (`src/app/(app)/favourites.tsx`, `src/components/Heart.tsx`, #34): a heart on every restaurant and dish; saved ones show on Home and in Favourites (linked from Your orders), grouped into your own collections.
 - **Wallet** (`src/app/(app)/wallet.tsx`, linked from Your orders): balance and history.
 - **Honest times** (`src/lib/delays.ts`): rain/rush banner on home, "Busy kitchen · +N min" on cards and the menu, reasons under the cart's ETA, and "Arriving by" on the order screen.
 - **Why an order was cancelled** (`src/lib/reasons.ts`, #29): reason codes such as `no_response` ("The restaurant didn't respond in time") show as a sentence in the customer's language.

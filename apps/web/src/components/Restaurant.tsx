@@ -17,6 +17,7 @@ import { useCartActions } from "@/lib/useCartActions";
 
 import { CartBar } from "./CartBar";
 import { CartLines } from "./CartLines";
+import { Heart } from "./Heart";
 import { Plate } from "./Plate";
 import { Rating } from "./RestaurantCard";
 import { DishMarks, Field, QtyStepper, VegMark } from "./ui";
@@ -66,7 +67,10 @@ export function Restaurant({ initial, offers, dish }: { initial: RestaurantPage;
       <div className="rhead">
         <div className="wrap rhead-in">
           <div className="stack" style={{ gap: 8 }}>
-            <h1>{r.name}</h1>
+            <div className="row" style={{ flexWrap: "nowrap" }}>
+              <h1>{r.name}</h1>
+              <Heart kind="restaurant" id={r.id} name={r.name} />
+            </div>
             <p>
               {r.cuisines.map((c) => cuisineLabel(t, c)).join(", ")}
               <br />
@@ -193,9 +197,12 @@ function Dish({ item, found, qty, closed, onAdd, onRemove }: { item: MenuItem; f
   return (
     <article className={found ? "dish found" : "dish"} id={`dish-${item.id}`}>
       <div>
-        <h3>
-          <VegMark veg={item.is_veg} /> {item.name}
-        </h3>
+        <div className="row" style={{ gap: 4, flexWrap: "nowrap" }}>
+          <h3>
+            <VegMark veg={item.is_veg} /> {item.name}
+          </h3>
+          <Heart kind="dish" id={item.id} name={item.name} size={20} />
+        </div>
         <p className="strong">
           {item.variants.length ? `${t("dish.from")} ` : ""}
           {money(item.price_paise)}

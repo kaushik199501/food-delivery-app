@@ -24,6 +24,7 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/events"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/observability"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/privacy"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/seal"
 )
 
@@ -110,6 +111,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 	verifier.Audit = audit.New(pool, "catalog", log) // every staff change (#30)
 	h := catalog.NewHandler(svc, verifier, log)
 	h.Routes(r)
+	h.FavouriteRoutes(r, catalog.NewFavourites(pool, svc))
+	go privacy.RunErasures(ctx, pool, "catalog", 15*time.Second, catalog.EraseCustomer, log) // deleted accounts (#31)
 	h.FlagRoutes(r, catalog.NewFlags(pool, svc, log))
 
 	onboarding, err := newOnboarding(ctx, pool, svc, log)

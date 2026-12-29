@@ -91,6 +91,27 @@ type CatalogBanner struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type CatalogFavourite struct {
+	ID           uuid.UUID          `json:"id"`
+	UserID       uuid.UUID          `json:"user_id"`
+	RestaurantID uuid.UUID          `json:"restaurant_id"`
+	ItemID       uuid.NullUUID      `json:"item_id"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type CatalogFavouriteList struct {
+	ID        uuid.UUID          `json:"id"`
+	UserID    uuid.UUID          `json:"user_id"`
+	Name      string             `json:"name"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type CatalogFavouriteListEntry struct {
+	ListID      uuid.UUID          `json:"list_id"`
+	FavouriteID uuid.UUID          `json:"favourite_id"`
+	AddedAt     pgtype.Timestamptz `json:"added_at"`
+}
+
 type CatalogFlag struct {
 	Key         string             `json:"key"`
 	Description string             `json:"description"`

@@ -58,7 +58,9 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
 2. Add dishes, open the cart, and log in with any mobile number (`make otp` shows the code).
 3. Save an address, apply `THAKUR20`, choose **Pay online** and press **Pay** on the test payment page,
    or choose cash.
-4. Accept the order on the restaurant dashboard. The order page changes on its own.
+4. Tap the heart on a restaurant or dish. It shows on the home page and under **Account > Favourites**,
+   where you can group favourites into collections.
+5. Accept the order on the restaurant dashboard. The order page changes on its own.
 
 ## 3. Put the apps on Android phones
 

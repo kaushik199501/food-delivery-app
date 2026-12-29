@@ -12,6 +12,8 @@ import { Button, Screen, T } from "@/components/ui";
 import { labelOf } from "@fd/customer-core/addresses";
 import { useDeliveryPlace } from "@/lib/addresses";
 import { activeCount, bannerAction, cuisineLabel, filterQuery, type ListFilters, NO_FILTERS, SORTS } from "@fd/customer-core/discovery";
+import { homeRow } from "@fd/customer-core/favourites";
+import { useFavourites } from "@/lib/favourites";
 import { zoneDelayText } from "@fd/customer-core/delays";
 import { useI18n } from "@/lib/i18n";
 import { hasOwnOffer } from "@fd/customer-core/offers";
@@ -57,6 +59,7 @@ export default function Home() {
   });
 
   const badges = useOfferBadges();
+  const saved = homeRow(useFavourites().data);
   const zone = list.data?.zone ?? feed.data?.zone;
   // The server's filters run there; "Offers" is checked here against the offer list.
   const shown = filters.offers ? (list.data?.restaurants ?? []).filter((r) => hasOwnOffer(badges.data, r.id)) : (list.data?.restaurants ?? []);
@@ -119,6 +122,23 @@ export default function Home() {
                 ))}
               </ScrollView>
             </>
+          ) : null}
+
+          {saved.length ? (
+            <View>
+              <View style={styles.rowHead}>
+                <T style={[styles.heading, semibold]}>{t("fav.row")}</T>
+                <Button kind="link" title={t("home.seeAll")} onPress={() => router.push("/favourites")} />
+              </View>
+              <FlatList
+                horizontal
+                data={saved}
+                keyExtractor={(r) => r.id}
+                renderItem={({ item }) => <MiniCard r={item} />}
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.row}
+              />
+            </View>
           ) : null}
 
           {feed.data.collections.map((c) => (

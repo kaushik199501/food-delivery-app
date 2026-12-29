@@ -68,6 +68,16 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   `PAYMENTS_RETURN_ORIGINS`, so a forged return address can't send a customer elsewhere.
 - `GET /v1/offers` is public: the restaurant page shows offers before login.
 
+### Favourites and collections (#34)
+
+- Catalog owns them (`catalog.favourites`, `favourite_lists`, `favourite_list_entries`): a favourite is
+  a restaurant, or a dish at one. Limits: 500 favourites and 30 collections per customer.
+- `GET /v1/favourites?lat&lng` returns everything in one read, with each restaurant as seen from that
+  point and `delivers_here`. It is a fixed number of queries whatever the size.
+- Saving and removing are safe to repeat (`PUT` / `DELETE`), so the heart changes at once in the apps and
+  goes back only if the server refuses. The rules are in `@fd/customer-core/favourites`.
+- Catalog now takes part in account deletion and "Download my data" (`/v1/favourites/my-data`).
+
 ### Saved addresses (#16)
 
 - Identity owns them (`identity.addresses`, at most 20 per customer, one default enforced by a
@@ -479,7 +489,7 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   marketing per channel when Notifications settings or an unsubscribe link change it (notify).
 - **Download my data**: `GET /v1/me/data` (identity: profile, roles, addresses, consents),
   `/v1/orders/my-data` (orders, payments, wallet, reviews, tickets) and `/v1/notify/my-data`
-  (preferences, devices, messages). The app joins them into one JSON file to share or save.
+  (preferences, devices, messages) and `/v1/favourites/my-data` (catalog). The app joins them into one JSON file to share or save.
 - **Delete my account**: `POST /v1/me/delete`, customers only. Refused with `open_orders` while
   an order is under way and with `wallet_balance` unless the person ticks that they give up their
   wallet balance (identity asks orders `/internal/v1/customers/{id}/standing`). Identity blanks
@@ -489,7 +499,8 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   does its part in one transaction with a row in `privacy.erasure_steps`: orders blanks
   addresses, notes, reviews and complaint photos and rounds drop points to about 1 km (orders
   and money stay, as tax law requires); payments forfeits the wallet; ledger posts
-  `wallet_forfeit`; notify deletes devices, preferences and messages; dispatch rounds drop points.
+  `wallet_forfeit`; notify deletes devices, preferences and messages; dispatch rounds drop points;
+  catalog deletes favourites and collections.
 - **Breach log**: `privacy.breaches` (when found, what data, how many people, Board and people
   notified, fix). Admin **Breach log** shows the 72-hour reporting clock.
 - **Errors (Sentry)**: on only when `SENTRY_DSN` is set. Go services report panics (the router's

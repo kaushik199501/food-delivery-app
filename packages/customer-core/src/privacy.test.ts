@@ -3,11 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { collectMyData, consentLines, deleteProblem } from "./privacy";
 
 describe("privacy", () => {
-  it("joins the three parts of my data", async () => {
+  it("joins every service's part of my data", async () => {
     const ok = (data: unknown) => vi.fn().mockResolvedValue({ data });
-    const api = { identity: { GET: ok({ profile: {} }) }, orders: { GET: ok({ orders: [] }) }, notify: { GET: ok({ devices: [] }) } };
+    const api = { identity: { GET: ok({ profile: {} }) }, orders: { GET: ok({ orders: [] }) }, notify: { GET: ok({ devices: [] }) }, catalog: { GET: ok({ favourites: [] }) } };
     const d = await collectMyData(api as never, new Date("2027-01-01T00:00:00Z"));
-    expect(d).toEqual({ downloaded_at: "2027-01-01T00:00:00.000Z", account: { profile: {} }, orders: { orders: [] }, notifications: { devices: [] } });
+    expect(d).toEqual({ downloaded_at: "2027-01-01T00:00:00.000Z", account: { profile: {} }, orders: { orders: [] }, notifications: { devices: [] }, saved: { favourites: [] } });
     api.orders.GET = vi.fn().mockResolvedValue({ error: {} });
     await expect(collectMyData(api as never)).rejects.toThrow();
   });
