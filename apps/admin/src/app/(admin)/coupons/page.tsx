@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { Empty, ErrorNote, when } from "@/components/ui";
 import { type CouponForm, couponStatus, describe, emptyCoupon, fromCoupon, KINDS, toCouponInput } from "@/lib/coupons";
+import { hasAny } from "@/lib/access";
 import { useSession } from "@/lib/session";
 
 const STATUS: Record<ReturnType<typeof couponStatus>, { label: string; tone: string }> = {
@@ -20,7 +21,7 @@ const inr = (p: number) => `₹${(p / 100).toLocaleString("en-IN")}`;
 
 /** Coupons: who pays, how much off, for whom, and how often. */
 export default function CouponsPage() {
-  const { api } = useSession();
+  const { api, tokens } = useSession();
   const qc = useQueryClient();
   const key = ["coupons"];
   const [form, setForm] = useState<CouponForm | null>(null);
@@ -276,10 +277,12 @@ export default function CouponsPage() {
                   <td>
                     {nameOf(c.restaurant_id)}
                     <div className="muted">{c.funded_by === "restaurant" ? "Restaurant pays" : "We pay"}</div>
+                    {c.self_serve && <div className="muted">{c.stopped ? "Made by the restaurant; we stopped it" : "Made by the restaurant"}</div>}
                   </td>
                   <td className="muted">
                     {c.per_user_limit} per customer{c.total_limit ? ` · ${c.total_limit} in all` : ""}
                     {c.first_order_only && " · first order"}
+                    {c.new_here_only && " · new to the restaurant"}
                     {c.ends_at && <div>Until {when(c.ends_at)}</div>}
                   </td>
                   <td>
@@ -305,6 +308,99 @@ export default function CouponsPage() {
           </tbody>
         </table>
       )}
+      <Limits canEdit={hasAny(tokens?.user.roles ?? [], "staff_marketing")} />
     </main>
+  );
+}
+
+type LimitField = "max_percent" | "max_off" | "max_live" | "max_days";
+const LIMITS: [LimitField, string, number, number][] = [
+  ["max_percent", "Highest percent off", 5, 100],
+  ["max_off", "Most off one order (₹)", 10, 500],
+  ["max_live", "Offers at once, per outlet", 1, 20],
+  ["max_days", "Longest offer (days)", 1, 365],
+];
+
+/** What owners may do with the offers they make themselves (#45). */
+function Limits({ canEdit }: { canEdit: boolean }) {
+  const { api } = useSession();
+  const qc = useQueryClient();
+  const key = ["offer-limits"];
+  const q = useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      const { data } = await api.orders.GET("/v1/admin/coupons/limits");
+      if (!data) throw new Error("Could not load the limits");
+      return data;
+    },
+  });
+  const [form, setForm] = useState<{ enabled: boolean; n: Record<LimitField, string> } | null>(null); // null: as saved
+  const save = useMutation({
+    mutationFn: async (f: NonNullable<typeof form>) => {
+      const { data, error } = await api.orders.PUT("/v1/admin/coupons/limits", {
+        body: {
+          enabled: f.enabled,
+          max_percent: Number(f.n.max_percent),
+          max_off_paise: Math.round(Number(f.n.max_off) * 100),
+          max_live: Number(f.n.max_live),
+          max_days: Number(f.n.max_days),
+        },
+      });
+      if (error) throw new Error(error.error.message);
+      return data;
+    },
+    onSuccess: (data) => {
+      qc.setQueryData(key, data);
+      setForm(null);
+    },
+  });
+  if (!q.data) return q.isError ? <ErrorNote error={q.error} /> : null;
+  const d = q.data;
+  const f = form ?? {
+    enabled: d.enabled,
+    n: { max_percent: String(d.max_percent), max_off: String(d.max_off_paise / 100), max_live: String(d.max_live), max_days: String(d.max_days) },
+  };
+  return (
+    <form
+      className="panel"
+      style={{ maxWidth: 680, marginTop: 24 }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate(f);
+      }}
+    >
+      <h2 style={{ marginTop: 0 }}>Offers restaurants make</h2>
+      <p className="muted">
+        Owners make and pay for their own offers inside these limits. New limits don&apos;t touch offers already running. An offer you switch off
+        above can only be switched on again here.
+      </p>
+      <label className="check" style={{ marginBottom: 14 }}>
+        <input type="checkbox" disabled={!canEdit} checked={f.enabled} onChange={(e) => setForm({ ...f, enabled: e.target.checked })} />
+        Restaurants can make new offers
+      </label>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "0 12px", alignItems: "end" }}>
+        {LIMITS.map(([k, label, min, max]) => (
+          <div className="field" key={k}>
+            <label htmlFor={`limit-${k}`}>{label}</label>
+            <input
+              id={`limit-${k}`}
+              type="number"
+              required
+              min={min}
+              max={max}
+              disabled={!canEdit}
+              value={f.n[k]}
+              onChange={(e) => setForm({ ...f, n: { ...f.n, [k]: e.target.value } })}
+            />
+          </div>
+        ))}
+      </div>
+      {save.isError && <ErrorNote error={save.error} />}
+      {canEdit && (
+        <button className="btn btn-primary" disabled={!form || save.isPending}>
+          {save.isPending ? "Saving…" : "Save limits"}
+        </button>
+      )}
+    </form>
   );
 }

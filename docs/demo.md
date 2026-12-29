@@ -80,6 +80,13 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
 2. **Account, Gift cards**: buy one with a test payment and press **Send**. Open the link in the other window and add it to the wallet.
 3. In the admin panel, **Invites** changes the rewards and **Gift cards** shows what unused cards still owe.
 
+### A restaurant's own offer
+
+1. In the restaurant dashboard open **Offers**, press **New offer** and pick what you want: new customers, bigger orders or more orders.
+2. Change the numbers if you like and press **Start offer**. It appears in the customer's cart and, within a minute, on the restaurant's card.
+3. After a delivered order that used it, the card shows orders, food sold, what you gave and new customers. **Pause** stops it at once.
+4. In the admin panel, **Coupons** lists it, can stop it, and sets the limits for every restaurant.
+
 ### Restaurant team
 
 1. In the restaurant dashboard open **Team**, type an email, pick **Kitchen** and press **Make invite link**.

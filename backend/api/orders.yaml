@@ -820,6 +820,19 @@ paths:
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Coupon" } } } }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/admin/coupons/limits:
+    get:
+      operationId: adminGetOfferLimits
+      summary: What restaurants may do with their own offers (admin)
+      responses:
+        "200": { description: Limits, content: { application/json: { schema: { $ref: "#/components/schemas/OfferLimits" } } } }
+    put:
+      operationId: adminPutOfferLimits
+      summary: Change the limits; offers already running keep going (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/OfferLimits" } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/OfferLimits" } } } }
+        "400": { $ref: "#/components/responses/Error" }
   /v1/admin/coupons/{couponID}:
     put:
       operationId: adminUpdateCoupon
@@ -1161,6 +1174,48 @@ paths:
         "200": { description: Sales, content: { application/json: { schema: { $ref: "#/components/schemas/Sales" } } } }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{restaurantID}/offers:
+    parameters: [{ name: restaurantID, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      operationId: restaurantOffers
+      summary: One outlet's offers with what each brought in, newest first (owner)
+      responses:
+        "200": { description: Offers, content: { application/json: { schema: { $ref: "#/components/schemas/OwnOffers" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createRestaurantOffer
+      summary: Make an offer the outlet pays for, within the platform's limits (owner). 400 carries field errors.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/NewOffer" } } } }
+      responses:
+        "201": { description: Created and running, content: { application/json: { schema: { $ref: "#/components/schemas/OwnOffer" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{restaurantID}/offers/{offerID}:
+    put:
+      operationId: changeRestaurantOffer
+      summary: Pause, resume, extend or end an offer the outlet made (owner). What it gives never changes.
+      parameters:
+        - { name: restaurantID, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: offerID, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [is_active, ends_at, total_limit]
+              additionalProperties: false
+              properties:
+                is_active: { type: boolean }
+                ends_at: { type: string, format: date-time }
+                total_limit: { type: [integer, "null"], minimum: 1 }
+      responses:
+        "204": { description: Saved }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /v1/sales:
     get:
       operationId: combinedSales
@@ -1838,7 +1893,7 @@ components:
         mismatches: { type: integer }
         items: { type: array, items: { $ref: "#/components/schemas/ReconItem" } }
     CouponKind: { type: string, enum: [percent, flat, free_delivery] }
-    CouponProblem: { type: string, enum: [not_found, expired, other_restaurant, min_order, used_up, sold_out, first_order, delivery_only, member_better] }
+    CouponProblem: { type: string, enum: [not_found, expired, other_restaurant, min_order, used_up, sold_out, first_order, new_here, delivery_only, member_better] }
     CouponResult:
       type: object
       required: [code, applied]
@@ -2217,7 +2272,7 @@ components:
     Coupon:
       type: object
       required: [id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit,
-        total_limit, first_order_only, is_public, starts_at, ends_at, is_active, uses, discount_given_paise, live_now]
+        total_limit, first_order_only, is_public, starts_at, ends_at, is_active, uses, discount_given_paise, live_now, self_serve, stopped, new_here_only]
       properties:
         id: { type: string, format: uuid }
         code: { type: string }
@@ -2239,6 +2294,49 @@ components:
         uses: { type: integer, description: "Orders that used it, not counting cancelled or rejected" }
         discount_given_paise: { type: integer }
         live_now: { type: boolean }
+        self_serve: { type: boolean, description: Made by the restaurant itself }
+        stopped: { type: boolean, description: "Switched off by our team, so the restaurant can't switch it on" }
+        new_here_only: { type: boolean, description: Only for people who never ordered from the restaurant }
+    OfferLimits:
+      type: object
+      required: [enabled, max_percent, max_off_paise, max_live, max_days]
+      properties:
+        enabled: { type: boolean, description: "false: no new offers; running ones keep going" }
+        max_percent: { type: integer, minimum: 5, maximum: 100 }
+        max_off_paise: { type: integer, minimum: 1000, maximum: 50000, description: The most one order can get off }
+        max_live: { type: integer, minimum: 1, maximum: 20, description: Running or planned at once in one outlet }
+        max_days: { type: integer, minimum: 1, maximum: 365 }
+    OwnOffer:
+      allOf:
+        - $ref: "#/components/schemas/Coupon"
+        - type: object
+          required: [delivered, sales_paise, new_customers]
+          properties:
+            delivered: { type: integer }
+            sales_paise: { type: integer, description: "Food delivered with it, after the discount" }
+            new_customers: { type: integer, description: People whose first delivered order here used it }
+    OwnOffers:
+      type: object
+      required: [limits, offers]
+      properties:
+        limits: { $ref: "#/components/schemas/OfferLimits" }
+        offers: { type: array, items: { $ref: "#/components/schemas/OwnOffer" } }
+    NewOffer:
+      type: object
+      required: [code, title, kind, value, min_order_paise, ends_at]
+      additionalProperties: false
+      properties:
+        code: { type: string, description: "3-20 letters or digits; upper-cased" }
+        title: { type: string, minLength: 3, maxLength: 60 }
+        kind: { type: string, enum: [percent, flat] }
+        value: { type: integer, description: "percent: basis points; flat: paise" }
+        max_discount_paise: { type: integer, description: Required for percent }
+        min_order_paise: { type: integer }
+        new_here_only: { type: boolean }
+        per_user_limit: { type: integer, minimum: 1, maximum: 100, default: 1 }
+        total_limit: { type: [integer, "null"], minimum: 1 }
+        starts_at: { type: [string, "null"], format: date-time }
+        ends_at: { type: string, format: date-time }
     Quote:
       type: object
       required: [restaurant_name, lines, bill, eta_minutes, offers, wallet_balance_paise, pickup_available]

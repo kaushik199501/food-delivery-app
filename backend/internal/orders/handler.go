@@ -77,6 +77,7 @@ func (h *Handler) Routes(r chi.Router) {
 	h.supportRoutes(r)
 	h.ratingRoutes(r)
 	h.opsRoutes(r)
+	h.ownOfferRoutes(r)
 	h.membershipRoutes(r)
 	h.referralRoutes(r)
 	h.giftRoutes(r)

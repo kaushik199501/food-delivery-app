@@ -83,6 +83,7 @@ type Service struct {
 	opsRules    *settings.Store[OpsRules]
 	referral    *settings.Store[ReferralRules]
 	party       *settings.Store[PartyRules]
+	ownOffers   *settings.Store[OfferLimits]
 	giftSecret  []byte
 	blobs       blob.Store // private files: complaint photos
 	badges      badgeCache
@@ -111,8 +112,9 @@ func NewService(pool *pgxpool.Pool, catalog Catalog, pricing Pricing, pay *payme
 	ratingRules := settings.New("ratings", backend, DefaultRatingRules, 30*time.Second, log)
 	opsRules := settings.New("restaurant_ops", backend, DefaultOpsRules, 30*time.Second, log)
 	svc := &Service{pool: pool, q: q, catalog: catalog, pricing: store, guards: guards, support: support, ratingRules: ratingRules, opsRules: opsRules, pay: pay,
-		referral: settings.New("referral", backend, DefaultReferralRules, 30*time.Second, log),
-		party:    settings.New("party", backend, DefaultPartyRules, 30*time.Second, log), log: log}
+		referral:  settings.New("referral", backend, DefaultReferralRules, 30*time.Second, log),
+		party:     settings.New("party", backend, DefaultPartyRules, 30*time.Second, log),
+		ownOffers: settings.New("restaurant_offers", backend, DefaultOfferLimits, 30*time.Second, log), log: log}
 	pay.SetOrders(svc)
 	return svc
 }

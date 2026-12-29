@@ -29,6 +29,7 @@ const (
 	CouponUsedUp       = "used_up"
 	CouponSoldOut      = "sold_out"
 	CouponFirstOrder   = "first_order"
+	CouponNewHere      = "new_here"      // only for people new to the restaurant (#45)
 	CouponDeliveryOnly = "delivery_only" // free delivery on a pickup order
 	CouponMemberBetter = "member_better" // the membership already saves as much
 	maxOffersInCart    = 10
@@ -72,15 +73,20 @@ type Offer struct {
 // couponUse is how often a coupon has been used, in all and by one customer.
 type couponUse struct{ total, mine int32 }
 
+// liveOrders is how many orders a customer already has, in all and at the restaurant.
+type liveOrders = ordersdb.CountLiveOrdersRow
+
 // checkCoupon says why a coupon can't be used on this cart ("" = it can).
-func checkCoupon(c ordersdb.OrdersCoupon, restaurantID uuid.UUID, itemsPaise int64, use couponUse, liveOrders int32, now time.Time) (string, int64) {
+func checkCoupon(c ordersdb.OrdersCoupon, restaurantID uuid.UUID, itemsPaise int64, use couponUse, had liveOrders, now time.Time) (string, int64) {
 	switch {
 	case !c.IsActive || (c.StartsAt != nil && now.Before(*c.StartsAt)) || (c.EndsAt != nil && !now.Before(*c.EndsAt)):
 		return CouponExpired, 0
 	case c.RestaurantID.Valid && c.RestaurantID.UUID != restaurantID:
 		return CouponNotHere, 0
-	case c.FirstOrderOnly && liveOrders > 0:
+	case c.FirstOrderOnly && had.Everywhere > 0:
 		return CouponFirstOrder, 0
+	case c.NewHereOnly && had.Here > 0:
+		return CouponNewHere, 0
 	case use.mine >= c.PerUserLimit:
 		return CouponUsedUp, 0
 	case c.TotalLimit.Valid && use.total >= c.TotalLimit.Int32:
@@ -105,6 +111,8 @@ func couponMessage(problem string, gap int64) string {
 		return "this coupon is for another restaurant"
 	case CouponFirstOrder:
 		return "this coupon is for your first order"
+	case CouponNewHere:
+		return "this coupon is for your first order from this restaurant"
 	case CouponUsedUp:
 		return "you've already used this coupon"
 	case CouponSoldOut:
@@ -151,9 +159,9 @@ func (s *Service) applyCoupon(ctx context.Context, customerID uuid.UUID, code st
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	var live int32
-	if c.FirstOrderOnly {
-		if live, err = s.q.CountLiveOrders(ctx, customerID); err != nil {
+	var live liveOrders
+	if c.FirstOrderOnly || c.NewHereOnly {
+		if live, err = s.q.CountLiveOrders(ctx, ordersdb.CountLiveOrdersParams{CustomerID: customerID, RestaurantID: restaurantID}); err != nil {
 			return nil, nil, nil, err
 		}
 	}
@@ -176,15 +184,15 @@ func (s *Service) offers(ctx context.Context, customerID, restaurantID uuid.UUID
 	first := false
 	for i, c := range cs {
 		ids[i] = c.ID
-		first = first || c.FirstOrderOnly
+		first = first || c.FirstOrderOnly || c.NewHereOnly
 	}
 	u, err := uses(ctx, s.q, customerID, ids)
 	if err != nil {
 		return nil, err
 	}
-	var live int32
+	var live liveOrders
 	if first {
-		if live, err = s.q.CountLiveOrders(ctx, customerID); err != nil {
+		if live, err = s.q.CountLiveOrders(ctx, ordersdb.CountLiveOrdersParams{CustomerID: customerID, RestaurantID: restaurantID}); err != nil {
 			return nil, err
 		}
 	}
@@ -243,9 +251,9 @@ func redeem(ctx context.Context, q *ordersdb.Queries, couponID, customerID, rest
 	if err != nil {
 		return err
 	}
-	var live int32
-	if c.FirstOrderOnly {
-		if live, err = q.CountLiveOrders(ctx, customerID); err != nil {
+	var live liveOrders
+	if c.FirstOrderOnly || c.NewHereOnly {
+		if live, err = q.CountLiveOrders(ctx, ordersdb.CountLiveOrdersParams{CustomerID: customerID, RestaurantID: restaurantID}); err != nil {
 			return err
 		}
 	}
@@ -356,6 +364,10 @@ type Coupon struct {
 	Uses               int32      `json:"uses"`
 	DiscountGivenPaise int64      `json:"discount_given_paise"`
 	LiveNow            bool       `json:"live_now"`
+	// SelfServe: made by the restaurant. Stopped: our team switched it off.
+	SelfServe   bool `json:"self_serve"`
+	Stopped     bool `json:"stopped"`
+	NewHereOnly bool `json:"new_here_only"` // only people new to the restaurant
 }
 
 // CouponInput is what the admin form sends.
@@ -450,7 +462,7 @@ func couponView(c ordersdb.OrdersCoupon, usesN int32, given int64, now time.Time
 	v := Coupon{ID: c.ID, Code: c.Code, Title: c.Title, Description: c.Description, Kind: c.Kind, Value: c.Value,
 		MaxDiscountPaise: c.MaxDiscountPaise, MinOrderPaise: c.MinOrderPaise, FundedBy: c.FundedBy,
 		PerUserLimit: c.PerUserLimit, FirstOrderOnly: c.FirstOrderOnly, IsPublic: c.IsPublic,
-		StartsAt: c.StartsAt, EndsAt: c.EndsAt, IsActive: c.IsActive, Uses: usesN, DiscountGivenPaise: given}
+		StartsAt: c.StartsAt, EndsAt: c.EndsAt, IsActive: c.IsActive, SelfServe: c.SelfServe, Stopped: c.Stopped, NewHereOnly: c.NewHereOnly, Uses: usesN, DiscountGivenPaise: given}
 	if c.RestaurantID.Valid {
 		id := c.RestaurantID.UUID
 		v.RestaurantID = &id
@@ -459,7 +471,7 @@ func couponView(c ordersdb.OrdersCoupon, usesN int32, given int64, now time.Time
 		n := c.TotalLimit.Int32
 		v.TotalLimit = &n
 	}
-	p, _ := checkCoupon(c, c.RestaurantID.UUID, c.MinOrderPaise, couponUse{total: usesN}, 0, now)
+	p, _ := checkCoupon(c, c.RestaurantID.UUID, c.MinOrderPaise, couponUse{total: usesN}, liveOrders{}, now)
 	v.LiveNow = p == ""
 	return v
 }
@@ -476,7 +488,8 @@ func (s *Service) ListCoupons(ctx context.Context) ([]Coupon, error) {
 		c := ordersdb.OrdersCoupon{ID: r.ID, Code: r.Code, Title: r.Title, Description: r.Description, Kind: r.Kind,
 			Value: r.Value, MaxDiscountPaise: r.MaxDiscountPaise, MinOrderPaise: r.MinOrderPaise, FundedBy: r.FundedBy,
 			RestaurantID: r.RestaurantID, PerUserLimit: r.PerUserLimit, TotalLimit: r.TotalLimit,
-			FirstOrderOnly: r.FirstOrderOnly, IsPublic: r.IsPublic, StartsAt: r.StartsAt, EndsAt: r.EndsAt, IsActive: r.IsActive}
+			FirstOrderOnly: r.FirstOrderOnly, IsPublic: r.IsPublic, StartsAt: r.StartsAt, EndsAt: r.EndsAt, IsActive: r.IsActive,
+			SelfServe: r.SelfServe, Stopped: r.Stopped, NewHereOnly: r.NewHereOnly}
 		out[i] = couponView(c, r.Uses, r.DiscountGivenPaise, now)
 	}
 	return out, nil

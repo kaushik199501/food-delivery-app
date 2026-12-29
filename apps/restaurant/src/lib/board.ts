@@ -56,6 +56,7 @@ export const PAGE_ACCESS: Record<string, "owner" | "manager"> = {
   "/reviews": "manager",
   "/complaints": "manager",
   "/sales": "manager",
+  "/offers": "owner",
   "/payouts": "owner",
   "/team": "owner",
 };

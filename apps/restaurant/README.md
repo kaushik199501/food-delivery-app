@@ -62,6 +62,8 @@ page reloads for 30 days through an httpOnly cookie.
   cancelled and the customer refunded. The header warns after a couple of misses and explains
   it when we pause the restaurant; switch **Taking orders** back on when someone is watching.
   On tablets the board shows two columns upright and three on its side, with bigger buttons.
+- **Offers** (#45, owners only, `src/app/(dash)/offers/`): make a discount your outlet pays for, starting from a goal; see orders, food sold,
+  cost and new customers for each; pause it or move its last day. The rules are in `src/lib/offers.ts`.
 - **Team** (#44, owners only, `src/app/(dash)/team/`): invite people with a link, pick **Kitchen** or **Manager** for each outlet,
   remove them, and add another outlet. The invited person opens `/invite`. Who sees which page is `PAGE_ACCESS` in `src/lib/board.ts`.
 - **Several outlets** (#44): the menu at the top left switches between them.

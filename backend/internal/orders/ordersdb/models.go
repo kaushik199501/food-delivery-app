@@ -597,6 +597,9 @@ type OrdersCoupon struct {
 	CreatedBy        uuid.NullUUID `json:"created_by"`
 	CreatedAt        time.Time     `json:"created_at"`
 	UpdatedAt        time.Time     `json:"updated_at"`
+	SelfServe        bool          `json:"self_serve"`
+	Stopped          bool          `json:"stopped"`
+	NewHereOnly      bool          `json:"new_here_only"`
 }
 
 type OrdersCouponRedemption struct {

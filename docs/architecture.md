@@ -78,6 +78,17 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   look at it and pay it at `/referrals` in the admin panel. Checks by device and phone come with #53.
 - Past the monthly limit the friend is still paid and the referrer isn't. Rules are the settings row `referral`, edited at `/referrals`.
 
+### Offers restaurants make themselves (#45)
+
+- An owner's offer is an ordinary row in `orders.coupons` with `self_serve = true`, so the cart checks, the use limits and the ledger
+  split (off the restaurant's share, commission on what is left) are the same as for coupons our team makes. Code: `orders/own_offers.go`.
+- The platform's limits (highest percent, most off one order, offers at once, longest run) are the settings row `restaurant_offers`,
+  edited on `/coupons` in the admin panel. A lower limit doesn't touch running offers, but a paused one must fit it to resume.
+- What an offer gives can't change after it is made, so its results describe one offer. Owners can pause it, resume it or move its last day.
+- `new_here_only` is for people with no live order at that restaurant; it is checked again in the order's transaction.
+- When our team switches an offer off it is marked `stopped`, and the owner can't switch it back on.
+- Results count delivered orders. A new customer is somebody whose first delivered order at the outlet used the offer.
+
 ### Restaurant teams and outlets (#44)
 
 - Three restaurant logins, each scoped to one outlet in `identity.user_roles`. `restaurant_staff` is the **kitchen**: orders, sold-out

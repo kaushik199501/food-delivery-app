@@ -1104,6 +1104,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/coupons/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What restaurants may do with their own offers (admin) */
+        get: operations["adminGetOfferLimits"];
+        /** Change the limits; offers already running keep going (admin) */
+        put: operations["adminPutOfferLimits"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/coupons/{couponID}": {
         parameters: {
             query?: never;
@@ -1560,6 +1578,43 @@ export interface paths {
         /** Sales dashboard for the last few Kolkata days (owner or manager) */
         get: operations["restaurantSales"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        /** One outlet's offers with what each brought in, newest first (owner) */
+        get: operations["restaurantOffers"];
+        put?: never;
+        /** Make an offer the outlet pays for, within the platform's limits (owner). 400 carries field errors. */
+        post: operations["createRestaurantOffer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{restaurantID}/offers/{offerID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pause, resume, extend or end an offer the outlet made (owner). What it gives never changes. */
+        put: operations["changeRestaurantOffer"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2312,7 +2367,7 @@ export interface components {
         /** @enum {string} */
         CouponKind: "percent" | "flat" | "free_delivery";
         /** @enum {string} */
-        CouponProblem: "not_found" | "expired" | "other_restaurant" | "min_order" | "used_up" | "sold_out" | "first_order" | "delivery_only" | "member_better";
+        CouponProblem: "not_found" | "expired" | "other_restaurant" | "min_order" | "used_up" | "sold_out" | "first_order" | "new_here" | "delivery_only" | "member_better";
         CouponResult: {
             code: string;
             applied: boolean;
@@ -2735,6 +2790,53 @@ export interface components {
             uses: number;
             discount_given_paise: number;
             live_now: boolean;
+            /** @description Made by the restaurant itself */
+            self_serve: boolean;
+            /** @description Switched off by our team, so the restaurant can't switch it on */
+            stopped: boolean;
+            /** @description Only for people who never ordered from the restaurant */
+            new_here_only: boolean;
+        };
+        OfferLimits: {
+            /** @description false: no new offers; running ones keep going */
+            enabled: boolean;
+            max_percent: number;
+            /** @description The most one order can get off */
+            max_off_paise: number;
+            /** @description Running or planned at once in one outlet */
+            max_live: number;
+            max_days: number;
+        };
+        OwnOffer: components["schemas"]["Coupon"] & {
+            delivered: number;
+            /** @description Food delivered with it, after the discount */
+            sales_paise: number;
+            /** @description People whose first delivered order here used it */
+            new_customers: number;
+        };
+        OwnOffers: {
+            limits: components["schemas"]["OfferLimits"];
+            offers: components["schemas"]["OwnOffer"][];
+        };
+        NewOffer: {
+            /** @description 3-20 letters or digits; upper-cased */
+            code: string;
+            title: string;
+            /** @enum {string} */
+            kind: "percent" | "flat";
+            /** @description percent: basis points; flat: paise */
+            value: number;
+            /** @description Required for percent */
+            max_discount_paise?: number;
+            min_order_paise: number;
+            new_here_only?: boolean;
+            /** @default 1 */
+            per_user_limit: number;
+            total_limit?: number | null;
+            /** Format: date-time */
+            starts_at?: string | null;
+            /** Format: date-time */
+            ends_at: string;
         };
         Quote: {
             restaurant_name: string;
@@ -4694,6 +4796,51 @@ export interface operations {
             400: components["responses"]["Error"];
         };
     };
+    adminGetOfferLimits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Limits */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferLimits"];
+                };
+            };
+        };
+    };
+    adminPutOfferLimits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferLimits"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferLimits"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
     adminUpdateCoupon: {
         parameters: {
             query?: never;
@@ -5499,6 +5646,92 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    restaurantOffers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Offers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnOffers"];
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    createRestaurantOffer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewOffer"];
+            };
+        };
+        responses: {
+            /** @description Created and running */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnOffer"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    changeRestaurantOffer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurantID: string;
+                offerID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    is_active: boolean;
+                    /** Format: date-time */
+                    ends_at: string;
+                    total_limit: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     combinedSales: {

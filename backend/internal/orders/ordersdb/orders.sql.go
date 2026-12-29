@@ -409,6 +409,56 @@ func (q *Queries) CancelMembership(ctx context.Context, arg CancelMembershipPara
 	return i, err
 }
 
+const changeRestaurantOffer = `-- name: ChangeRestaurantOffer :one
+UPDATE orders.coupons SET
+    is_active = $1, ends_at = $2, total_limit = $3, updated_at = now()
+WHERE id = $4
+RETURNING id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at, self_serve, stopped, new_here_only
+`
+
+type ChangeRestaurantOfferParams struct {
+	IsActive   bool        `json:"is_active"`
+	EndsAt     *time.Time  `json:"ends_at"`
+	TotalLimit pgtype.Int4 `json:"total_limit"`
+	ID         uuid.UUID   `json:"id"`
+}
+
+func (q *Queries) ChangeRestaurantOffer(ctx context.Context, arg ChangeRestaurantOfferParams) (OrdersCoupon, error) {
+	row := q.db.QueryRow(ctx, changeRestaurantOffer,
+		arg.IsActive,
+		arg.EndsAt,
+		arg.TotalLimit,
+		arg.ID,
+	)
+	var i OrdersCoupon
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Title,
+		&i.Description,
+		&i.Kind,
+		&i.Value,
+		&i.MaxDiscountPaise,
+		&i.MinOrderPaise,
+		&i.FundedBy,
+		&i.RestaurantID,
+		&i.PerUserLimit,
+		&i.TotalLimit,
+		&i.FirstOrderOnly,
+		&i.IsPublic,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.IsActive,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SelfServe,
+		&i.Stopped,
+		&i.NewHereOnly,
+	)
+	return i, err
+}
+
 const claimEndingGiftCards = `-- name: ClaimEndingGiftCards :many
 UPDATE orders.gift_cards SET reminded_at = now()
 WHERE id IN (SELECT x.id FROM orders.gift_cards x WHERE x.status = 'active' AND x.reminded_at IS NULL
@@ -650,13 +700,40 @@ func (q *Queries) CloseParty(ctx context.Context, arg ClosePartyParams) (OrdersP
 }
 
 const countLiveOrders = `-- name: CountLiveOrders :one
-SELECT count(*)::int FROM orders.orders
-WHERE customer_id = $1 AND status NOT IN ('cancelled', 'rejected')
+SELECT count(*)::int AS everywhere, (count(*) FILTER (WHERE restaurant_id = $1))::int AS here FROM orders.orders
+WHERE customer_id = $2 AND status NOT IN ('cancelled', 'rejected')
 `
 
-// Orders that weren't cancelled or rejected: 0 means a first order.
-func (q *Queries) CountLiveOrders(ctx context.Context, customerID uuid.UUID) (int32, error) {
-	row := q.db.QueryRow(ctx, countLiveOrders, customerID)
+type CountLiveOrdersParams struct {
+	RestaurantID uuid.UUID `json:"restaurant_id"`
+	CustomerID   uuid.UUID `json:"customer_id"`
+}
+
+type CountLiveOrdersRow struct {
+	Everywhere int32 `json:"everywhere"`
+	Here       int32 `json:"here"`
+}
+
+// Orders that weren't cancelled or rejected, in all and at this restaurant: 0 means a first order.
+func (q *Queries) CountLiveOrders(ctx context.Context, arg CountLiveOrdersParams) (CountLiveOrdersRow, error) {
+	row := q.db.QueryRow(ctx, countLiveOrders, arg.RestaurantID, arg.CustomerID)
+	var i CountLiveOrdersRow
+	err := row.Scan(&i.Everywhere, &i.Here)
+	return i, err
+}
+
+const countLiveRestaurantOffers = `-- name: CountLiveRestaurantOffers :one
+SELECT count(*)::int FROM orders.coupons
+WHERE restaurant_id = $1 AND self_serve AND is_active AND (ends_at IS NULL OR ends_at > now()) AND id <> $2
+`
+
+type CountLiveRestaurantOffersParams struct {
+	RestaurantID uuid.NullUUID `json:"restaurant_id"`
+	ExceptID     uuid.UUID     `json:"except_id"`
+}
+
+func (q *Queries) CountLiveRestaurantOffers(ctx context.Context, arg CountLiveRestaurantOffersParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countLiveRestaurantOffers, arg.RestaurantID, arg.ExceptID)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -746,7 +823,7 @@ INSERT INTO orders.coupons (
     $1, $2, $3, $4, $5, $6, $7, $8, $9,
     $10, $11, $12, $13, $14, $15, $16, $17
 )
-RETURNING id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at
+RETURNING id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at, self_serve, stopped, new_here_only
 `
 
 type CreateCouponParams struct {
@@ -811,6 +888,9 @@ func (q *Queries) CreateCoupon(ctx context.Context, arg CreateCouponParams) (Ord
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SelfServe,
+		&i.Stopped,
+		&i.NewHereOnly,
 	)
 	return i, err
 }
@@ -1123,6 +1203,80 @@ type CreateReferralCodeParams struct {
 func (q *Queries) CreateReferralCode(ctx context.Context, arg CreateReferralCodeParams) error {
 	_, err := q.db.Exec(ctx, createReferralCode, arg.CustomerID, arg.Code)
 	return err
+}
+
+const createRestaurantOffer = `-- name: CreateRestaurantOffer :one
+INSERT INTO orders.coupons (
+    code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id,
+    per_user_limit, total_limit, new_here_only, starts_at, ends_at, created_by, self_serve
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7, 'restaurant', $8,
+    $9, $10, $11, $12, $13, $14, true
+)
+RETURNING id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at, self_serve, stopped, new_here_only
+`
+
+type CreateRestaurantOfferParams struct {
+	Code             string        `json:"code"`
+	Title            string        `json:"title"`
+	Description      string        `json:"description"`
+	Kind             string        `json:"kind"`
+	Value            int64         `json:"value"`
+	MaxDiscountPaise int64         `json:"max_discount_paise"`
+	MinOrderPaise    int64         `json:"min_order_paise"`
+	RestaurantID     uuid.NullUUID `json:"restaurant_id"`
+	PerUserLimit     int32         `json:"per_user_limit"`
+	TotalLimit       pgtype.Int4   `json:"total_limit"`
+	NewHereOnly      bool          `json:"new_here_only"`
+	StartsAt         *time.Time    `json:"starts_at"`
+	EndsAt           *time.Time    `json:"ends_at"`
+	CreatedBy        uuid.NullUUID `json:"created_by"`
+}
+
+func (q *Queries) CreateRestaurantOffer(ctx context.Context, arg CreateRestaurantOfferParams) (OrdersCoupon, error) {
+	row := q.db.QueryRow(ctx, createRestaurantOffer,
+		arg.Code,
+		arg.Title,
+		arg.Description,
+		arg.Kind,
+		arg.Value,
+		arg.MaxDiscountPaise,
+		arg.MinOrderPaise,
+		arg.RestaurantID,
+		arg.PerUserLimit,
+		arg.TotalLimit,
+		arg.NewHereOnly,
+		arg.StartsAt,
+		arg.EndsAt,
+		arg.CreatedBy,
+	)
+	var i OrdersCoupon
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Title,
+		&i.Description,
+		&i.Kind,
+		&i.Value,
+		&i.MaxDiscountPaise,
+		&i.MinOrderPaise,
+		&i.FundedBy,
+		&i.RestaurantID,
+		&i.PerUserLimit,
+		&i.TotalLimit,
+		&i.FirstOrderOnly,
+		&i.IsPublic,
+		&i.StartsAt,
+		&i.EndsAt,
+		&i.IsActive,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SelfServe,
+		&i.Stopped,
+		&i.NewHereOnly,
+	)
+	return i, err
 }
 
 const createTicket = `-- name: CreateTicket :one
@@ -1546,7 +1700,7 @@ func (q *Queries) ExpireParties(ctx context.Context) ([]OrdersParty, error) {
 
 const getCouponByCode = `-- name: GetCouponByCode :one
 
-SELECT id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at FROM orders.coupons WHERE code = $1
+SELECT id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at, self_serve, stopped, new_here_only FROM orders.coupons WHERE code = $1
 `
 
 // ---------- coupons (#21) ----------
@@ -1574,6 +1728,9 @@ func (q *Queries) GetCouponByCode(ctx context.Context, code string) (OrdersCoupo
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SelfServe,
+		&i.Stopped,
+		&i.NewHereOnly,
 	)
 	return i, err
 }
@@ -2668,7 +2825,7 @@ func (q *Queries) ListAcceptExpired(ctx context.Context, before time.Time) ([]uu
 }
 
 const listCoupons = `-- name: ListCoupons :many
-SELECT c.id, c.code, c.title, c.description, c.kind, c.value, c.max_discount_paise, c.min_order_paise, c.funded_by, c.restaurant_id, c.per_user_limit, c.total_limit, c.first_order_only, c.is_public, c.starts_at, c.ends_at, c.is_active, c.created_by, c.created_at, c.updated_at,
+SELECT c.id, c.code, c.title, c.description, c.kind, c.value, c.max_discount_paise, c.min_order_paise, c.funded_by, c.restaurant_id, c.per_user_limit, c.total_limit, c.first_order_only, c.is_public, c.starts_at, c.ends_at, c.is_active, c.created_by, c.created_at, c.updated_at, c.self_serve, c.stopped, c.new_here_only,
        (SELECT count(*) FROM orders.coupon_redemptions r JOIN orders.orders o ON o.id = r.order_id
         WHERE r.coupon_id = c.id AND o.status NOT IN ('cancelled', 'rejected'))::int AS uses,
        (SELECT coalesce(sum(r.discount_paise), 0) FROM orders.coupon_redemptions r JOIN orders.orders o ON o.id = r.order_id
@@ -2699,6 +2856,9 @@ type ListCouponsRow struct {
 	CreatedBy          uuid.NullUUID `json:"created_by"`
 	CreatedAt          time.Time     `json:"created_at"`
 	UpdatedAt          time.Time     `json:"updated_at"`
+	SelfServe          bool          `json:"self_serve"`
+	Stopped            bool          `json:"stopped"`
+	NewHereOnly        bool          `json:"new_here_only"`
 	Uses               int32         `json:"uses"`
 	DiscountGivenPaise int64         `json:"discount_given_paise"`
 }
@@ -2734,6 +2894,9 @@ func (q *Queries) ListCoupons(ctx context.Context) ([]ListCouponsRow, error) {
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SelfServe,
+			&i.Stopped,
+			&i.NewHereOnly,
 			&i.Uses,
 			&i.DiscountGivenPaise,
 		); err != nil {
@@ -2983,7 +3146,7 @@ func (q *Queries) ListItemsForOrders(ctx context.Context, orderIds []uuid.UUID) 
 }
 
 const listLiveCoupons = `-- name: ListLiveCoupons :many
-SELECT id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at FROM orders.coupons
+SELECT id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at, self_serve, stopped, new_here_only FROM orders.coupons
 WHERE is_active AND is_public
   AND (starts_at IS NULL OR starts_at <= now())
   AND (ends_at IS NULL OR ends_at > now())
@@ -3022,6 +3185,9 @@ func (q *Queries) ListLiveCoupons(ctx context.Context) ([]OrdersCoupon, error) {
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SelfServe,
+			&i.Stopped,
+			&i.NewHereOnly,
 		); err != nil {
 			return nil, err
 		}
@@ -3137,7 +3303,7 @@ func (q *Queries) ListMemberPlans(ctx context.Context) ([]ListMemberPlansRow, er
 }
 
 const listOfferableCoupons = `-- name: ListOfferableCoupons :many
-SELECT id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at FROM orders.coupons
+SELECT id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at, self_serve, stopped, new_here_only FROM orders.coupons
 WHERE is_active AND is_public
   AND (restaurant_id IS NULL OR restaurant_id = $1)
   AND (starts_at IS NULL OR starts_at <= now())
@@ -3177,6 +3343,9 @@ func (q *Queries) ListOfferableCoupons(ctx context.Context, restaurantID uuid.Nu
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SelfServe,
+			&i.Stopped,
+			&i.NewHereOnly,
 		); err != nil {
 			return nil, err
 		}
@@ -3310,6 +3479,85 @@ func (q *Queries) ListRefusedReferrals(ctx context.Context, arg ListRefusedRefer
 			&i.DecidedAt,
 			&i.DecidedBy,
 			&i.OrderCode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRestaurantOffers = `-- name: ListRestaurantOffers :many
+SELECT c.id, c.code, c.title, c.description, c.kind, c.value, c.max_discount_paise, c.min_order_paise, c.funded_by, c.restaurant_id, c.per_user_limit, c.total_limit, c.first_order_only, c.is_public, c.starts_at, c.ends_at, c.is_active, c.created_by, c.created_at, c.updated_at, c.self_serve, c.stopped, c.new_here_only, u.uses, u.delivered, u.discount_paise, u.sales_paise, u.new_customers
+FROM orders.coupons c
+CROSS JOIN LATERAL (
+    SELECT (count(*) FILTER (WHERE o.status NOT IN ('cancelled', 'rejected')))::int AS uses,
+           (count(*) FILTER (WHERE o.status = 'delivered'))::int AS delivered,
+           coalesce(sum(o.restaurant_discount_paise) FILTER (WHERE o.status = 'delivered'), 0)::bigint AS discount_paise,
+           coalesce(sum(o.items_total_paise - o.restaurant_discount_paise) FILTER (WHERE o.status = 'delivered'), 0)::bigint AS sales_paise,
+           (count(*) FILTER (WHERE o.status = 'delivered' AND NOT EXISTS (
+               SELECT 1 FROM orders.orders p
+               WHERE p.customer_id = o.customer_id AND p.restaurant_id = o.restaurant_id AND p.status = 'delivered' AND p.placed_at < o.placed_at)))::int AS new_customers
+    FROM orders.coupon_redemptions r JOIN orders.orders o ON o.id = r.order_id
+    WHERE r.coupon_id = c.id
+) u
+WHERE c.restaurant_id = $1::uuid
+ORDER BY c.created_at DESC
+LIMIT 100
+`
+
+type ListRestaurantOffersRow struct {
+	OrdersCoupon  OrdersCoupon `json:"orders_coupon"`
+	Uses          int32        `json:"uses"`
+	Delivered     int32        `json:"delivered"`
+	DiscountPaise int64        `json:"discount_paise"`
+	SalesPaise    int64        `json:"sales_paise"`
+	NewCustomers  int32        `json:"new_customers"`
+}
+
+// One outlet's coupons with what each brought in, newest first. A new
+// customer is somebody whose first delivered order here used the coupon.
+func (q *Queries) ListRestaurantOffers(ctx context.Context, restaurantID uuid.UUID) ([]ListRestaurantOffersRow, error) {
+	rows, err := q.db.Query(ctx, listRestaurantOffers, restaurantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRestaurantOffersRow{}
+	for rows.Next() {
+		var i ListRestaurantOffersRow
+		if err := rows.Scan(
+			&i.OrdersCoupon.ID,
+			&i.OrdersCoupon.Code,
+			&i.OrdersCoupon.Title,
+			&i.OrdersCoupon.Description,
+			&i.OrdersCoupon.Kind,
+			&i.OrdersCoupon.Value,
+			&i.OrdersCoupon.MaxDiscountPaise,
+			&i.OrdersCoupon.MinOrderPaise,
+			&i.OrdersCoupon.FundedBy,
+			&i.OrdersCoupon.RestaurantID,
+			&i.OrdersCoupon.PerUserLimit,
+			&i.OrdersCoupon.TotalLimit,
+			&i.OrdersCoupon.FirstOrderOnly,
+			&i.OrdersCoupon.IsPublic,
+			&i.OrdersCoupon.StartsAt,
+			&i.OrdersCoupon.EndsAt,
+			&i.OrdersCoupon.IsActive,
+			&i.OrdersCoupon.CreatedBy,
+			&i.OrdersCoupon.CreatedAt,
+			&i.OrdersCoupon.UpdatedAt,
+			&i.OrdersCoupon.SelfServe,
+			&i.OrdersCoupon.Stopped,
+			&i.OrdersCoupon.NewHereOnly,
+			&i.Uses,
+			&i.Delivered,
+			&i.DiscountPaise,
+			&i.SalesPaise,
+			&i.NewCustomers,
 		); err != nil {
 			return nil, err
 		}
@@ -3674,7 +3922,7 @@ func (q *Queries) LivePeriods(ctx context.Context, customerID uuid.UUID) ([]Orde
 }
 
 const lockCoupon = `-- name: LockCoupon :one
-SELECT id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at FROM orders.coupons WHERE id = $1 FOR UPDATE
+SELECT id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at, self_serve, stopped, new_here_only FROM orders.coupons WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockCoupon(ctx context.Context, id uuid.UUID) (OrdersCoupon, error) {
@@ -3701,6 +3949,9 @@ func (q *Queries) LockCoupon(ctx context.Context, id uuid.UUID) (OrdersCoupon, e
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SelfServe,
+		&i.Stopped,
+		&i.NewHereOnly,
 	)
 	return i, err
 }
@@ -3906,6 +4157,16 @@ func (q *Queries) LockReferralByID(ctx context.Context, id uuid.UUID) (OrdersRef
 		&i.DecidedBy,
 	)
 	return i, err
+}
+
+const lockRestaurantOffers = `-- name: LockRestaurantOffers :exec
+SELECT pg_advisory_xact_lock(hashtextextended('offers:' || CAST($1::uuid AS text), 0))
+`
+
+// One change at a time per restaurant, so the limit on live offers holds.
+func (q *Queries) LockRestaurantOffers(ctx context.Context, restaurantID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockRestaurantOffers, restaurantID)
+	return err
 }
 
 const lockRestaurantOps = `-- name: LockRestaurantOps :exec
@@ -5798,9 +6059,11 @@ UPDATE orders.coupons SET
     max_discount_paise = $5, min_order_paise = $6,
     funded_by = $7, restaurant_id = $8, per_user_limit = $9,
     total_limit = $10, first_order_only = $11, is_public = $12,
-    starts_at = $13, ends_at = $14, is_active = $15, updated_at = now()
+    starts_at = $13, ends_at = $14,
+    stopped = CASE WHEN $15 THEN false WHEN is_active THEN true ELSE stopped END,
+    is_active = $15, updated_at = now()
 WHERE id = $16
-RETURNING id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at
+RETURNING id, code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id, per_user_limit, total_limit, first_order_only, is_public, starts_at, ends_at, is_active, created_by, created_at, updated_at, self_serve, stopped, new_here_only
 `
 
 type UpdateCouponParams struct {
@@ -5864,6 +6127,9 @@ func (q *Queries) UpdateCoupon(ctx context.Context, arg UpdateCouponParams) (Ord
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SelfServe,
+		&i.Stopped,
+		&i.NewHereOnly,
 	)
 	return i, err
 }

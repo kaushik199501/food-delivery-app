@@ -19,7 +19,7 @@ describe("offerText", () => {
 
 describe("keys", () => {
   it("has a message for every coupon problem and surge reason", () => {
-    for (const p of ["not_found", "expired", "other_restaurant", "min_order", "used_up", "sold_out", "first_order"] as const) {
+    for (const p of ["not_found", "expired", "other_restaurant", "min_order", "used_up", "sold_out", "first_order", "new_here"] as const) {
       expect(t(problemKey(p), { amount: "₹40" })).not.toBe(problemKey(p));
     }
     for (const r of ["rain", "demand", "late_night"] as const) {

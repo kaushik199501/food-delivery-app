@@ -163,8 +163,8 @@ WHERE r.coupon_id = ANY(@coupon_ids::uuid[])
 GROUP BY r.coupon_id;
 
 -- name: CountLiveOrders :one
--- Orders that weren't cancelled or rejected: 0 means a first order.
-SELECT count(*)::int FROM orders.orders
+-- Orders that weren't cancelled or rejected, in all and at this restaurant: 0 means a first order.
+SELECT count(*)::int AS everywhere, (count(*) FILTER (WHERE restaurant_id = @restaurant_id))::int AS here FROM orders.orders
 WHERE customer_id = @customer_id AND status NOT IN ('cancelled', 'rejected');
 
 -- name: InsertRedemption :exec
@@ -199,7 +199,53 @@ UPDATE orders.coupons SET
     max_discount_paise = @max_discount_paise, min_order_paise = @min_order_paise,
     funded_by = @funded_by, restaurant_id = @restaurant_id, per_user_limit = @per_user_limit,
     total_limit = @total_limit, first_order_only = @first_order_only, is_public = @is_public,
-    starts_at = @starts_at, ends_at = @ends_at, is_active = @is_active, updated_at = now()
+    starts_at = @starts_at, ends_at = @ends_at,
+    stopped = CASE WHEN @is_active THEN false WHEN is_active THEN true ELSE stopped END,
+    is_active = @is_active, updated_at = now()
+WHERE id = @id
+RETURNING *;
+
+-- name: LockRestaurantOffers :exec
+-- One change at a time per restaurant, so the limit on live offers holds.
+SELECT pg_advisory_xact_lock(hashtextextended('offers:' || CAST(@restaurant_id::uuid AS text), 0));
+
+-- name: CountLiveRestaurantOffers :one
+SELECT count(*)::int FROM orders.coupons
+WHERE restaurant_id = @restaurant_id AND self_serve AND is_active AND (ends_at IS NULL OR ends_at > now()) AND id <> @except_id;
+
+-- name: ListRestaurantOffers :many
+-- One outlet's coupons with what each brought in, newest first. A new
+-- customer is somebody whose first delivered order here used the coupon.
+SELECT sqlc.embed(c), u.uses, u.delivered, u.discount_paise, u.sales_paise, u.new_customers
+FROM orders.coupons c
+CROSS JOIN LATERAL (
+    SELECT (count(*) FILTER (WHERE o.status NOT IN ('cancelled', 'rejected')))::int AS uses,
+           (count(*) FILTER (WHERE o.status = 'delivered'))::int AS delivered,
+           coalesce(sum(o.restaurant_discount_paise) FILTER (WHERE o.status = 'delivered'), 0)::bigint AS discount_paise,
+           coalesce(sum(o.items_total_paise - o.restaurant_discount_paise) FILTER (WHERE o.status = 'delivered'), 0)::bigint AS sales_paise,
+           (count(*) FILTER (WHERE o.status = 'delivered' AND NOT EXISTS (
+               SELECT 1 FROM orders.orders p
+               WHERE p.customer_id = o.customer_id AND p.restaurant_id = o.restaurant_id AND p.status = 'delivered' AND p.placed_at < o.placed_at)))::int AS new_customers
+    FROM orders.coupon_redemptions r JOIN orders.orders o ON o.id = r.order_id
+    WHERE r.coupon_id = c.id
+) u
+WHERE c.restaurant_id = @restaurant_id::uuid
+ORDER BY c.created_at DESC
+LIMIT 100;
+
+-- name: CreateRestaurantOffer :one
+INSERT INTO orders.coupons (
+    code, title, description, kind, value, max_discount_paise, min_order_paise, funded_by, restaurant_id,
+    per_user_limit, total_limit, new_here_only, starts_at, ends_at, created_by, self_serve
+) VALUES (
+    @code, @title, @description, @kind, @value, @max_discount_paise, @min_order_paise, 'restaurant', @restaurant_id,
+    @per_user_limit, @total_limit, @new_here_only, @starts_at, @ends_at, @created_by, true
+)
+RETURNING *;
+
+-- name: ChangeRestaurantOffer :one
+UPDATE orders.coupons SET
+    is_active = @is_active, ends_at = @ends_at, total_limit = @total_limit, updated_at = now()
 WHERE id = @id
 RETURNING *;
 

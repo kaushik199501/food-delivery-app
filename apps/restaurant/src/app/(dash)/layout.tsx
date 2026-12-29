@@ -27,6 +27,7 @@ const TABS: [string, MessageKey][] = [
   ["/reviews", "rest.tab.reviews"],
   ["/complaints", "rest.tab.complaints"],
   ["/sales", "rest.tab.sales"],
+  ["/offers", "rest.tab.offers"],
   ["/payouts", "rest.tab.payouts"],
   ["/team", "rest.tab.team"],
 ];
