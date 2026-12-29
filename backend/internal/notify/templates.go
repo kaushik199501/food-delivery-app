@@ -22,6 +22,16 @@ var templates = map[string]map[string]text{
 		"bn": {"পৌঁছে গেছে। ভালো করে খান!", "অর্ডার {code} পৌঁছে গেছে। অ্যাপে জানান কেমন লাগল।"},
 		"hi": {"पहुँच गया। खाने का आनंद लें!", "ऑर्डर {code} पहुँच गया। ऐप में बताएँ कैसा लगा।"},
 	},
+	"order.ready": {
+		"en": {"Your food is ready", "Collect order {code} and show your pickup code at the counter."},
+		"bn": {"আপনার খাবার তৈরি", "অর্ডার {code} নিয়ে যান, কাউন্টারে পিকআপ কোডটি দেখান।"},
+		"hi": {"आपका खाना तैयार है", "ऑर्डर {code} ले जाएँ और काउंटर पर पिकअप कोड दिखाएँ।"},
+	},
+	"order.collected": {
+		"en": {"Enjoy your meal!", "You collected order {code}. Tell us how it was in the app."},
+		"bn": {"ভালো করে খান!", "আপনি অর্ডার {code} নিয়েছেন। অ্যাপে জানান কেমন লাগল।"},
+		"hi": {"खाने का आनंद लें!", "आपने ऑर्डर {code} ले लिया। ऐप में बताएँ कैसा लगा।"},
+	},
 	"order.cancelled": {
 		"en": {"Order {code} cancelled", "{text}"},
 		"bn": {"অর্ডার {code} বাতিল", "{text}"},

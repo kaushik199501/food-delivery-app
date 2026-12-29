@@ -46,8 +46,10 @@ type OrderEvent struct {
 	CancelReason string `json:"cancel_reason"`
 	// Added in #25: GST on the food alone (paid by us under section 9(5)); the
 	// rest of TaxPaise is GST on our fees. Older events have 0.
-	FoodTaxPaise int64     `json:"food_tax_paise"`
-	At           time.Time `json:"at"`
+	FoodTaxPaise int64 `json:"food_tax_paise"`
+	// Added in #36: "pickup" orders are prepaid and have no rider.
+	Fulfilment string    `json:"fulfilment"`
+	At         time.Time `json:"at"`
 }
 
 // MoneyEvent is a rider money event from dispatch (topic dispatch.rider_money).
@@ -147,12 +149,16 @@ func (s *Service) HandleMessage(ctx context.Context, topic string, value []byte)
 // replay: each entry kind is written at most once per order.
 func (s *Service) HandleOrderEvent(ctx context.Context, e OrderEvent) error {
 	switch {
-	case e.Status == "placed" && (e.PaymentMethod == "online" || e.PaymentMethod == "wallet") && e.PaymentStatus == "paid":
+	case (e.Status == "placed" || e.Status == "scheduled") && (e.PaymentMethod == "online" || e.PaymentMethod == "wallet") && e.PaymentStatus == "paid":
 		_, err := s.Post(ctx, KindPaymentCaptured, e.OrderID, "Online payment for "+e.Code, s.capture(e))
 		return err
 	case e.Status == "delivered":
-		if e.RiderID == nil {
+		pickup := e.Fulfilment == "pickup"
+		if e.RiderID == nil && !pickup {
 			return ErrNoRider
+		}
+		if pickup && (e.PaymentMethod == "cod" || e.TipPaise != 0) {
+			return fmt.Errorf("%w: %s is a pickup order with cash or a tip", ErrBadEvent, e.OrderID)
 		}
 		if e.RestaurantDiscountPaise < 0 || e.RestaurantDiscountPaise > e.DiscountPaise || e.RestaurantDiscountPaise > e.ItemsTotalPaise {
 			return fmt.Errorf("%w: %s restaurant discount %d out of range", ErrBadEvent, e.OrderID, e.RestaurantDiscountPaise)
@@ -167,6 +173,9 @@ func (s *Service) HandleOrderEvent(ctx context.Context, e OrderEvent) error {
 		lines, sale := s.delivered(e, rules)
 		if _, err := s.PostWith(ctx, KindOrderDelivered, e.OrderID, "Delivered "+e.Code, lines, sale); err != nil {
 			return err
+		}
+		if pickup {
+			return nil
 		}
 		return s.payTrip(ctx, e, "Trip pay for "+e.Code)
 	case e.Status == "cancelled" || e.Status == "rejected":
@@ -306,7 +315,9 @@ func (s *Service) delivered(e OrderEvent, rules Rules) ([]Line, func(context.Con
 		cr(accGST, e.TaxPaise+sp.CommissionGSTPaise),
 		cr(accDeliveryFees, e.DeliveryFeePaise+e.SurgeFeePaise),
 		cr(accPlatformFees, e.PlatformFeePaise+e.SmallCartFeePaise),
-		cr(accRiderPayable(*e.RiderID), e.TipPaise),
+	}
+	if e.RiderID != nil {
+		lines = append(lines, cr(accRiderPayable(*e.RiderID), e.TipPaise))
 	}
 	foodGST := e.FoodTaxPaise
 	if foodGST == 0 && e.TaxPaise > 0 {

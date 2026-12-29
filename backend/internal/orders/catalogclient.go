@@ -36,7 +36,9 @@ type CatalogRestaurant struct {
 	Lat               float64   `json:"lat"`
 	Lng               float64   `json:"lng"`
 	IsAcceptingOrders bool      `json:"is_accepting_orders"`
-	PrepTimeMinutes   int32     `json:"prep_time_minutes"`
+	// The customer can collect at the counter (#36).
+	OffersPickup    bool  `json:"offers_pickup"`
+	PrepTimeMinutes int32 `json:"prep_time_minutes"`
 	// Extra minutes while the kitchen is in busy mode (0 otherwise).
 	BusyMinutes int32 `json:"busy_minutes"`
 }
@@ -65,9 +67,16 @@ type Serviceability struct {
 	SameZone bool `json:"same_zone"`
 }
 
+// Destination is where and when an order should reach the customer.
+type Destination struct {
+	geo.Point
+	Pickup bool       // collected at the counter; Point is ignored
+	At     *time.Time // start of the chosen slot; nil = as soon as possible
+}
+
 // Catalog prices carts. Orders never trust prices sent by the app.
 type Catalog interface {
-	PriceCheck(ctx context.Context, restaurantID uuid.UUID, lines []CartLine, to geo.Point) (*PriceCheck, error)
+	PriceCheck(ctx context.Context, restaurantID uuid.UUID, lines []CartLine, to Destination) (*PriceCheck, error)
 }
 
 // ErrRestaurantNotFound means the catalog has no such restaurant.
@@ -80,7 +89,7 @@ type HTTPCatalog struct {
 	Client      *http.Client
 }
 
-func (c *HTTPCatalog) PriceCheck(ctx context.Context, restaurantID uuid.UUID, lines []CartLine, to geo.Point) (*PriceCheck, error) {
+func (c *HTTPCatalog) PriceCheck(ctx context.Context, restaurantID uuid.UUID, lines []CartLine, to Destination) (*PriceCheck, error) {
 	type choice struct {
 		ItemID    uuid.UUID   `json:"item_id"`
 		VariantID *uuid.UUID  `json:"variant_id,omitempty"`
@@ -90,7 +99,16 @@ func (c *HTTPCatalog) PriceCheck(ctx context.Context, restaurantID uuid.UUID, li
 	for i, l := range lines {
 		cs[i] = choice{ItemID: l.ItemID, VariantID: l.VariantID, AddonIDs: l.AddonIDs}
 	}
-	body, _ := json.Marshal(map[string]any{"restaurant_id": restaurantID, "lines": cs, "deliver_to": to})
+	in := map[string]any{"restaurant_id": restaurantID, "lines": cs}
+	if to.Pickup {
+		in["pickup"] = true
+	} else {
+		in["deliver_to"] = to.Point
+	}
+	if to.At != nil {
+		in["at"] = to.At
+	}
+	body, _ := json.Marshal(in)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/internal/v1/price-check", bytes.NewReader(body))
 	if err != nil {
 		return nil, err

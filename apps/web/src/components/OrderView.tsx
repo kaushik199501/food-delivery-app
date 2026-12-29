@@ -3,15 +3,15 @@
 import type { Order, OrderStatus } from "@fd/api-client";
 import { errorKey } from "@fd/customer-core/errors";
 import { timeLeft } from "@fd/customer-core/payments";
+import { directionsUrl, hasRider, isOpenStatus as isOpen, slotText, statusKey, stepKey, stepsOf } from "@fd/customer-core/orderKinds";
 import { reasonText } from "@fd/customer-core/reasons";
 import { distanceM, etaMinutes } from "@fd/customer-core/tracking";
-import type { MessageKey } from "@fd/i18n/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { useI18n } from "@/lib/i18n";
-import { isOpen, isTracking, STATUS_TEXT, STEPS, useOrder, useReorder } from "@/lib/orders";
+import { useOrder, useReorder } from "@/lib/orders";
 import { goPay } from "@/lib/payments";
 import { type ApiFailure, fail } from "@/lib/place";
 import { useSocket } from "@/lib/realtime";
@@ -19,10 +19,10 @@ import { mine, useSession } from "@/lib/session";
 
 import { BillDetails } from "./BillDetails";
 import { NeedLogin } from "./NeedLogin";
+import { SlotPicker } from "./SlotPicker";
 import { TrackMap } from "./TrackMap";
 import { Button, Dialog, Retry, Spinner, VegMark } from "./ui";
 
-const STEP_TEXT: Record<string, MessageKey> = { placed: "order.placed", accepted: "order.accepted", ready: "order.ready", picked_up: "order.pickedUp", delivered: "order.delivered" };
 const CLOCK = { hour: "numeric", minute: "2-digit" } as const;
 
 export function OrderView({ id }: { id: string }) {
@@ -90,11 +90,25 @@ function Live({ id }: { id: string }) {
   return <View o={o} ping={ping} live={joined} payMsg={payMsg} setPayMsg={setPayMsg} />;
 }
 
-function View({ o, ping, live, payMsg, setPayMsg }: { o: Order; ping: { lat: number; lng: number } | null; live: boolean; payMsg: string | null; setPayMsg: (m: string | null) => void }) {
-  const { t, money, distance, date } = useI18n();
+function View({
+  o,
+  ping,
+  live,
+  payMsg,
+  setPayMsg,
+}: {
+  o: Order;
+  ping: { lat: number; lng: number } | null;
+  live: boolean;
+  payMsg: string | null;
+  setPayMsg: (m: string | null) => void;
+}) {
+  const { t, money, distance, date, locale } = useI18n();
   const { api } = useSession();
   const qc = useQueryClient();
   const [asking, setAsking] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const again = useReorder();
   const id = o.id;
@@ -103,7 +117,7 @@ function View({ o, ping, live, payMsg, setPayMsg }: { o: Order; ping: { lat: num
   const rider = useQuery({
     queryKey: ["order", id, "rider", o.rider_id], // asked again the moment a rider takes it
     meta: mine,
-    enabled: isTracking(o.status),
+    enabled: hasRider(o),
     refetchInterval: live ? 60_000 : 10_000,
     queryFn: async () => (await api.dispatch.GET("/v1/dispatch/orders/{orderID}/rider", { params: { path: { orderID: id } } })).data ?? null,
   }).data;
@@ -130,7 +144,10 @@ function View({ o, ping, live, payMsg, setPayMsg }: { o: Order; ping: { lat: num
   });
   const cancel = useMutation({
     mutationFn: async (refundTo: "source" | "wallet" | undefined) => {
-      const { error } = await api.orders.POST("/v1/orders/{id}/cancel", { params: { path: { id } }, body: { reason: t("order.cancelReason"), ...(refundTo ? { refund_to: refundTo } : {}) } });
+      const { error } = await api.orders.POST("/v1/orders/{id}/cancel", {
+        params: { path: { id } },
+        body: { reason: t("order.cancelReason"), ...(refundTo ? { refund_to: refundTo } : {}) },
+      });
       if (error) fail(error);
     },
     ...optimistic({ status: "cancelled" }),
@@ -140,8 +157,39 @@ function View({ o, ping, live, payMsg, setPayMsg }: { o: Order; ping: { lat: num
       const { error } = await api.orders.POST("/v1/orders/{id}/pay-cash", { params: { path: { id } } });
       if (error) fail(error);
     },
-    ...optimistic({ status: "placed", payment_method: "cod" }),
+    ...optimistic({ status: o.scheduled_for ? "scheduled" : "placed", payment_method: "cod" }),
   });
+  const move = useMutation({
+    mutationFn: async (scheduled_for: string) => {
+      const { error } = await api.orders.POST("/v1/orders/{id}/schedule", { params: { path: { id } }, body: { scheduled_for } });
+      if (error) fail(error);
+    },
+    onMutate: async (scheduled_for: string) => {
+      setProblem(null);
+      await qc.cancelQueries({ queryKey: ["order", id], exact: true });
+      const prev = qc.getQueryData<Order>(["order", id]);
+      if (prev) qc.setQueryData<Order>(["order", id], { ...prev, scheduled_for });
+      return { prev };
+    },
+    onError: (e: Error, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["order", id], ctx.prev);
+      setProblem(t(errorKey((e as ApiFailure).body)));
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["order", id], exact: true }),
+  });
+  // The phone's share sheet where there is one, else copy the link.
+  async function shareLink(url: string, name: string) {
+    const text = t("gift.shareText", { name, url });
+    try {
+      if (navigator.share) await navigator.share({ text });
+      else {
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+      }
+    } catch {
+      /* they closed the share sheet */
+    }
+  }
   const pay = useMutation({
     mutationFn: () => goPay(api, id),
     onMutate: () => setPayMsg(null),
@@ -168,7 +216,9 @@ function View({ o, ping, live, payMsg, setPayMsg }: { o: Order; ping: { lat: num
     return () => clearInterval(h);
   }, [ticking]);
 
-  const reached = STEPS.indexOf(o.status);
+  const pickup = o.fulfilment === "pickup";
+  const steps = stepsOf(o);
+  const reached = steps.indexOf(o.status);
   const stepTime = (s: OrderStatus) => {
     const h = o.history?.find((x) => x.status === s)?.at;
     return h ? date(h, CLOCK) : "";
@@ -193,8 +243,13 @@ function View({ o, ping, live, payMsg, setPayMsg }: { o: Order; ping: { lat: num
           <p className="muted">
             {t("order.code", { code: o.code })}, <Link href={`/restaurant/${o.restaurant_id}`}>{o.restaurant_name}</Link>
           </p>
-          <h1 aria-live="polite">{t(STATUS_TEXT[o.status])}</h1>
-          {o.arrive_by && isOpen(o.status) && o.status !== "awaiting_payment" ? <p className="strong">{t("order.arriveBy", { time: date(o.arrive_by, CLOCK) })}</p> : null}
+          <h1 aria-live="polite">{t(statusKey(o.status, o.fulfilment))}</h1>
+          {!isOpen(o.status) ? null : o.scheduled_for ? (
+            <p className="strong">{slotText(t, locale, o.scheduled_for)}</p>
+          ) : o.arrive_by && o.status !== "awaiting_payment" ? (
+            <p className="strong">{t(pickup ? "how.readyBy" : "order.arriveBy", { time: date(o.arrive_by, CLOCK) })}</p>
+          ) : null}
+          {o.receiver ? <p>{t("gift.for", { name: o.receiver.name })}</p> : null}
         </div>
         {problem ? (
           <p className="notice bad-box" role="alert">
@@ -214,21 +269,52 @@ function View({ o, ping, live, payMsg, setPayMsg }: { o: Order; ping: { lat: num
               <Button busy={pay.isPending} onClick={() => pay.mutate()}>
                 {t("order.payNow", { amount: total })}
               </Button>
-              <Button kind="link" onClick={() => payCash.mutate()}>
-                {t("order.payCash")}
+              {pickup || o.hide_bill ? null : (
+                <Button kind="link" onClick={() => payCash.mutate()}>
+                  {t("order.payCash")}
+                </Button>
+              )}
+            </div>
+          </div>
+        ) : null}
+
+        {o.status === "scheduled" ? (
+          <div className="panel">
+            <p>{t("when.changeHint")}</p>
+            <div>
+              <Button kind="plain" busy={move.isPending} onClick={() => setMoving(true)}>
+                {t("when.change")}
               </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {o.track_url && o.receiver && isOpen(o.status) && o.status !== "awaiting_payment" ? (
+          <div className="panel">
+            <p>{t("gift.shareHint", { name: o.receiver.name })}</p>
+            <div className="row">
+              <Button onClick={() => void shareLink(o.track_url!, o.receiver!.name)}>{t("gift.share")}</Button>
+              <span role="status">{copied ? t("gift.copied") : ""}</span>
             </div>
           </div>
         ) : null}
 
         {o.delivery_otp && isOpen(o.status) && o.status !== "awaiting_payment" ? (
           <div className="otp">
-            <span>{t("order.deliveryOtp", { otp: "" }).replace(/[:：]\s*$/, "")}</span>
+            <span>{pickup ? t("how.code") : t("order.deliveryOtp", { otp: "" }).replace(/[:：]\s*$/, "")}</span>
             <b>{o.delivery_otp}</b>
           </div>
         ) : null}
 
-        {isTracking(o.status) ? (
+        {pickup && isOpen(o.status) && o.status !== "awaiting_payment" ? (
+          <div>
+            <a className="btn plain" href={directionsUrl(o.restaurant_lat, o.restaurant_lng)} target="_blank" rel="noreferrer">
+              {t("how.directions")}
+            </a>
+          </div>
+        ) : null}
+
+        {hasRider(o) ? (
           <>
             <TrackMap restaurant={restaurant} home={home} rider={at} label={t("web.map")} />
             <p className="strong" role="status">
@@ -262,9 +348,9 @@ function View({ o, ping, live, payMsg, setPayMsg }: { o: Order; ping: { lat: num
 
         {reached >= 0 ? (
           <ol className="steps">
-            {STEPS.map((s, i) => (
+            {steps.map((s, i) => (
               <li key={s} className={i <= reached ? "done" : undefined}>
-                <span>{t(STEP_TEXT[s]!)}</span>
+                <span>{t(stepKey(s, o.fulfilment))}</span>
                 <span className="muted">{i <= reached ? stepTime(s) : ""}</span>
               </li>
             ))}
@@ -277,7 +363,11 @@ function View({ o, ping, live, payMsg, setPayMsg }: { o: Order; ping: { lat: num
             {o.fault === "customer" && o.payment_status === "paid" && !o.refund_paise ? <p>{t("order.noRefundLate")}</p> : null}
             {o.payment_status === "refunded" ? (
               <p className="notice good-box">
-                {o.refund_to === "wallet" || o.payment_method === "wallet" ? t("order.refundedWallet", { amount: refund }) : o.refund_to === "source" ? t("order.refundedSource", { amount: refund }) : t("order.refunded")}
+                {o.refund_to === "wallet" || o.payment_method === "wallet"
+                  ? t("order.refundedWallet", { amount: refund })
+                  : o.refund_to === "source"
+                    ? t("order.refundedSource", { amount: refund })
+                    : t("order.refunded")}
               </p>
             ) : null}
           </div>
@@ -299,7 +389,7 @@ function View({ o, ping, live, payMsg, setPayMsg }: { o: Order; ping: { lat: num
               {t("order.cancel")}
             </Button>
           ) : null}
-          {o.status !== "awaiting_payment" && !(o.status === "placed" && canCancel) ? (
+          {o.status !== "awaiting_payment" && !((o.status === "placed" || o.status === "scheduled") && canCancel) ? (
             <Link className="link" href={`/orders/${id}/help`}>
               {t("order.getHelp")}
             </Link>
@@ -309,7 +399,9 @@ function View({ o, ping, live, payMsg, setPayMsg }: { o: Order; ping: { lat: num
         {!canCancel && (o.status === "accepted" || o.status === "ready") ? <p className="muted">{t("order.cantCancel")}</p> : null}
         {again.result ? (
           <div className="notice" role="alert">
-            <p>{again.result.kind === "some" ? t("order.reorderMissing", { names: again.result.names }) : t(again.result.kind === "none" ? "order.reorderNone" : "common.offline")}</p>
+            <p>
+              {again.result.kind === "some" ? t("order.reorderMissing", { names: again.result.names }) : t(again.result.kind === "none" ? "order.reorderNone" : "common.offline")}
+            </p>
             {again.result.kind === "some" ? <Link href="/cart">{t("cart.viewCart")}</Link> : null}
           </div>
         ) : null}
@@ -329,11 +421,15 @@ function View({ o, ping, live, payMsg, setPayMsg }: { o: Order; ping: { lat: num
           ))}
         </ul>
         <h2 style={{ marginTop: 8 }}>{t("order.bill")}</h2>
-        <BillDetails bill={o.bill} />
+        <BillDetails bill={o.bill} pickup={pickup} />
         <p className="muted">
-          {o.payment_method === "cod" && o.payment_status === "pending" && isOpen(o.status) ? t("order.paidCash", { amount: total }) : o.payment_status === "paid" && o.payment_method !== "cod" ? t(o.payment_method === "wallet" ? "order.paidWallet" : "order.paidOnline") : ""}
+          {o.payment_method === "cod" && o.payment_status === "pending" && isOpen(o.status)
+            ? t("order.paidCash", { amount: total })
+            : o.payment_status === "paid" && o.payment_method !== "cod"
+              ? t(o.payment_method === "wallet" ? "order.paidWallet" : "order.paidOnline")
+              : ""}
         </p>
-        {o.delivery_address ? (
+        {o.delivery_address && !pickup ? (
           <>
             <h2 style={{ marginTop: 8 }}>{t("cart.address")}</h2>
             <p>{o.delivery_address}</p>
@@ -341,6 +437,16 @@ function View({ o, ping, live, payMsg, setPayMsg }: { o: Order; ping: { lat: num
         ) : null}
       </aside>
 
+      {moving ? (
+        <SlotPicker
+          restaurantId={o.restaurant_id}
+          at={{ lat: o.delivery_lat ?? 0, lng: o.delivery_lng ?? 0 }}
+          fulfilment={o.fulfilment}
+          value={o.scheduled_for}
+          onPick={(s) => move.mutate(s)}
+          onClose={() => setMoving(false)}
+        />
+      ) : null}
       {asking ? (
         <Dialog
           title={t("web.cancelTitle")}

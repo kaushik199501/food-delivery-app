@@ -13,7 +13,6 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/payments"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
-	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 )
 
 type fakeItem struct {
@@ -30,7 +29,7 @@ type fakeCatalog struct {
 	menu map[uuid.UUID]fakeItem
 }
 
-func (f *fakeCatalog) PriceCheck(_ context.Context, rid uuid.UUID, lines []CartLine, _ geo.Point) (*PriceCheck, error) {
+func (f *fakeCatalog) PriceCheck(_ context.Context, rid uuid.UUID, lines []CartLine, _ Destination) (*PriceCheck, error) {
 	if rid != f.pc.Restaurant.ID {
 		return nil, ErrRestaurantNotFound
 	}

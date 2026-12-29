@@ -110,6 +110,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/orders/{id}/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a scheduled order to another slot, before its kitchen has it (customer). The price stays. */
+        post: operations["rescheduleOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/track/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the receiver of an order for someone else sees by link (no login). Stops 24 hours after the order ends. */
+        get: operations["trackOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/orders/{id}/pay": {
         parameters: {
             query?: never;
@@ -287,7 +321,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Restaurant hands food to the rider after checking the rider's pickup OTP */
+        /** Restaurant hands food to the rider after checking the rider's pickup OTP; on pickup orders, to the customer after checking theirs (that completes the order) */
         post: operations["handOverOrder"];
         delete?: never;
         options?: never;
@@ -984,7 +1018,7 @@ export interface components {
             };
         };
         /** @enum {string} */
-        OrderStatus: "awaiting_payment" | "placed" | "accepted" | "ready" | "picked_up" | "delivered" | "rejected" | "cancelled";
+        OrderStatus: "awaiting_payment" | "scheduled" | "placed" | "accepted" | "ready" | "picked_up" | "delivered" | "rejected" | "cancelled";
         Address: {
             text: string;
             lat: number;
@@ -1010,11 +1044,58 @@ export interface components {
             tip_paise?: number;
             /** @description As typed; case and spaces don't matter */
             coupon_code?: string;
+            fulfilment?: components["schemas"]["Fulfilment"];
+            /**
+             * Format: date-time
+             * @description Start of a slot from GET /v1/restaurants/{id}/slots; left out = as soon as possible
+             */
+            scheduled_for?: string;
+        };
+        /**
+         * @description pickup: the customer collects at the counter; no delivery fee, tip or rider, and paid in advance. The address is ignored.
+         * @enum {string}
+         */
+        Fulfilment: "delivery" | "pickup";
+        /** @description Who an order for someone else goes to. Restaurants never see it; riders see the phone until delivery. */
+        Receiver: {
+            name: string;
+            /** @description Indian mobile number (required when ordering) */
+            phone?: string;
+            /** @description Shown on the receiver's tracking page */
+            message?: string;
+            /** @description No prices on the tracking page and no bill in the bag; needs paying in advance */
+            hide_bill: boolean;
+        };
+        Tracking: {
+            code: string;
+            status: components["schemas"]["OrderStatus"];
+            restaurant_name: string;
+            receiver_name: string;
+            message?: string;
+            items: {
+                name: string;
+                options: string;
+                quantity: number;
+                is_veg: boolean;
+            }[];
+            /** Format: date-time */
+            scheduled_for?: string;
+            /** Format: date-time */
+            arrive_by?: string;
+            /** Format: date-time */
+            delivered_at?: string;
+            /** @description Code to tell the delivery partner */
+            delivery_otp?: string;
+            /** @description Left out when the bill is hidden */
+            total_paise?: number;
+            /** @description To pay at the door */
+            cash_due_paise: number;
         };
         PlaceRequest: components["schemas"]["Cart"] & {
             /** @enum {string} */
             payment_method: "cod" | "online" | "wallet";
             delivery_note?: string;
+            receiver?: components["schemas"]["Receiver"];
             idempotency_key: string;
         };
         Line: {
@@ -1445,7 +1526,7 @@ export interface components {
         /** @enum {string} */
         CouponKind: "percent" | "flat" | "free_delivery";
         /** @enum {string} */
-        CouponProblem: "not_found" | "expired" | "other_restaurant" | "min_order" | "used_up" | "sold_out" | "first_order";
+        CouponProblem: "not_found" | "expired" | "other_restaurant" | "min_order" | "used_up" | "sold_out" | "first_order" | "delivery_only";
         CouponResult: {
             code: string;
             applied: boolean;
@@ -1549,6 +1630,8 @@ export interface components {
             bill: components["schemas"]["Bill"];
             eta_minutes: number;
             coupon?: components["schemas"]["CouponResult"];
+            /** @description This restaurant lets customers collect */
+            pickup_available: boolean;
             /** @description Offer 'pay from wallet' when it covers the total */
             wallet_balance_paise: number;
             delays?: components["schemas"]["Delays"];
@@ -1587,9 +1670,20 @@ export interface components {
             payment_expires_at?: string;
             /** @enum {string} */
             refund_to?: "source" | "wallet";
+            fulfilment: components["schemas"]["Fulfilment"];
             /**
              * Format: date-time
-             * @description Promised delivery time of an open order
+             * @description Start of the half-hour slot the customer picked
+             */
+            scheduled_for?: string;
+            receiver?: components["schemas"]["Receiver"];
+            /** @description Restaurant: leave the bill out of the bag */
+            hide_bill?: boolean;
+            /** @description Customer: the receiver's tracking link, to share */
+            track_url?: string;
+            /**
+             * Format: date-time
+             * @description Promised delivery (or pickup) time of an open order
              */
             arrive_by?: string;
             /** @description Customer: the Cancel button works now */
@@ -1614,7 +1708,7 @@ export interface components {
             delivery_lat?: number;
             delivery_lng?: number;
             delivery_note?: string;
-            /** @description Customer only */
+            /** @description Customer only: for the rider, or for the counter on pickup orders */
             delivery_otp?: string;
             /** @description Assigned rider only */
             pickup_otp?: string;
@@ -1878,6 +1972,56 @@ export interface operations {
         responses: {
             200: components["responses"]["Order"];
             409: components["responses"]["Error"];
+        };
+    };
+    rescheduleOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["OrderID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: date-time
+                     * @description Start of a slot from GET /v1/restaurants/{id}/slots
+                     */
+                    scheduled_for: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Order"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    trackOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Order progress */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tracking"];
+                };
+            };
+            404: components["responses"]["Error"];
         };
     };
     payOrder: {

@@ -60,7 +60,9 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
    or choose cash.
 4. Tap the heart on a restaurant or dish. It shows on the home page and under **Account > Favourites**,
    where you can group favourites into collections.
-5. Accept the order on the restaurant dashboard. The order page changes on its own.
+5. In the cart, try **Pickup**, **Choose a time**, or **Order for someone else** and share the tracking link.
+   A scheduled order reaches the kitchen shortly before its time.
+6. Accept the order on the restaurant dashboard. The order page changes on its own.
 
 ## 3. Put the apps on Android phones
 

@@ -68,6 +68,25 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   `PAYMENTS_RETURN_ORIGINS`, so a forged return address can't send a customer elsewhere.
 - `GET /v1/offers` is public: the restaurant page shows offers before login.
 
+### Scheduled, pickup and gift orders (#35 to #37)
+
+- **Scheduled.** An order for later has the status `scheduled` before `placed`. Slots are half an hour,
+  today and the next two days, computed by catalog from the opening hours
+  (`GET /v1/restaurants/{id}/slots`). `release_at` = slot − ETA − 10 minutes; the orders worker
+  `RunScheduled` (every 20 s, partial index on `release_at`) moves it to `placed`, and only then does
+  the kitchen see it. Until then the customer can change the slot (`POST /v1/orders/{id}/schedule`) or
+  cancel for free; the price stays as agreed. A restaurant closed by its hours can still take an order
+  for later. Busy mode, zone delays and surge don't apply to slots over two hours away.
+- **Pickup.** `fulfilment: pickup` has no delivery, small-cart or surge fee, no tip and no dispatch job, and is
+  paid in advance. The customer shows their code at the counter; the restaurant's handover with that code
+  completes the order. Restaurants switch it on or off (`PUT /v1/restaurants/{id}/pickup`).
+- **For someone else.** `receiver` holds a name, phone, message and `hide_bill` (needs paying in advance).
+  The customer shares `track_url` (`CUSTOMER_WEB_URL` + `/t/<token>`); the public `GET /v1/track/{token}`
+  shows progress and the delivery code, never the address, no prices when the bill is hidden, and stops 24 hours
+  after the order ends. Only the rider on the order sees the receiver's phone, until delivery. The
+  restaurant sees only that the bill stays out of the bag. Account deletion removes the receiver's details.
+- Shared screen rules (steps, wording, slots, gift checks) are in `@fd/customer-core/orderKinds`.
+
 ### Favourites and collections (#34)
 
 - Catalog owns them (`catalog.favourites`, `favourite_lists`, `favourite_list_entries`): a favourite is
@@ -594,7 +613,7 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   "Cart pricing and coupons (#21)" above.
 - Placing is idempotent: the app sends an `idempotency_key`; a retry returns the same order.
 - Status flow and who may move it are one table in `internal/orders/states.go`
-  ([awaiting_payment,] placed, accepted, ready, picked_up, delivered; exits rejected and
+  ([awaiting_payment,] [scheduled,] placed, accepted, ready, picked_up, delivered; pickup orders skip picked_up; exits rejected and
   cancelled). Customers can cancel only before the restaurant accepts; see "Payments" above for
   `awaiting_payment`.
 - Two 4-digit OTPs per order: the rider shows the pickup OTP to the restaurant at handover,

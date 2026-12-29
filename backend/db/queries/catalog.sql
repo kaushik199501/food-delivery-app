@@ -23,7 +23,7 @@ LIMIT @max_results::int;
 SELECT
     r.id, r.slug, r.name, r.description, r.cuisines, r.address, r.area,
     r.avg_cost_for_two_paise, r.rating, r.rating_count, r.prep_time_minutes,
-    r.is_pure_veg, r.is_accepting_orders, r.image_url,
+    r.is_pure_veg, r.is_accepting_orders, r.offers_pickup, r.image_url,
     CASE WHEN r.busy_until > now() THEN r.busy_extra_minutes ELSE 0 END::int AS busy_minutes,
     CASE WHEN r.busy_until > now() THEN r.busy_until END::timestamptz AS busy_until,
     ST_Y(r.location::geometry)::float8 AS lat,
@@ -97,6 +97,9 @@ WHERE i.restaurant_id = @restaurant_id AND i.id = ANY(@ids::uuid[]);
 -- name: SetRestaurantAccepting :execrows
 UPDATE catalog.restaurants SET is_accepting_orders = @accepting, updated_at = now() WHERE id = @id;
 
+-- name: SetRestaurantPickup :execrows
+UPDATE catalog.restaurants SET offers_pickup = @offers_pickup, updated_at = now() WHERE id = @id;
+
 -- name: SetMenuItemAvailable :execrows
 -- Scoped by restaurant so staff of one restaurant can't touch another's menu.
 UPDATE catalog.menu_items SET is_available = @available
@@ -107,7 +110,7 @@ WHERE id = @id AND restaurant_id = @restaurant_id;
 SELECT
     r.id, r.slug, r.name, r.description, r.cuisines, r.address, r.area,
     r.avg_cost_for_two_paise, r.rating, r.rating_count, r.prep_time_minutes,
-    r.is_pure_veg, r.is_accepting_orders, r.image_url,
+    r.is_pure_veg, r.is_accepting_orders, r.offers_pickup, r.image_url,
     CASE WHEN r.busy_until > now() THEN r.busy_extra_minutes ELSE 0 END::int AS busy_minutes,
     CASE WHEN r.busy_until > now() THEN r.busy_until END::timestamptz AS busy_until,
     ST_Y(r.location::geometry)::float8 AS lat,

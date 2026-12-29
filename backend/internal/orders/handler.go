@@ -28,7 +28,8 @@ func NewHandler(svc *Service, v *auth.Verifier, log *slog.Logger) *Handler {
 
 // Routes mounts the public endpoints. All but the offer list need a valid access token.
 func (h *Handler) Routes(r chi.Router) {
-	r.Get("/v1/offers", h.badges) // public offers only: the website shows them before login
+	r.Get("/v1/offers", h.badges)       // public offers only: the website shows them before login
+	r.Get("/v1/track/{token}", h.track) // the receiver of a gift order has no account
 	r.Group(func(r chi.Router) {
 		r.Use(h.verifier.Middleware(auth.RoleCustomer))
 		r.Post("/v1/orders/quote", h.quote)
@@ -36,6 +37,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/orders", h.listMine)
 		r.Get("/v1/orders/my-data", h.myData)
 		r.Post("/v1/orders/{id}/cancel", h.change(StatusCancelled))
+		r.Post("/v1/orders/{id}/schedule", h.reschedule)
 		r.Post("/v1/orders/{id}/pay", h.payOrder)
 		r.Post("/v1/orders/{id}/pay-cash", h.payCash)
 		r.Post("/v1/orders/{id}/payment-check", h.paymentCheck)

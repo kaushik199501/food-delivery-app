@@ -1,10 +1,10 @@
 "use client";
 
+import { isOpenStatus, slotText, statusKey } from "@fd/customer-core/orderKinds";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
 import { useI18n } from "@/lib/i18n";
-import { isOpen, STATUS_TEXT } from "@/lib/orders";
 import { mine, useSession } from "@/lib/session";
 
 import { Account } from "./Account";
@@ -21,7 +21,7 @@ export function Orders() {
 }
 
 function List() {
-  const { t, money, date } = useI18n();
+  const { t, money, date, locale } = useI18n();
   const { api } = useSession();
   const orders = useInfiniteQuery({
     queryKey: ["orders"],
@@ -59,7 +59,10 @@ function List() {
               <span>{money(o.bill.total_paise)}</span>
               <span className="muted clip">{o.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")}</span>
               <span className="muted">{date(o.placed_at, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span>
-              <span className={isOpen(o.status) ? "good strong" : "muted"}>{t(STATUS_TEXT[o.status])}</span>
+              <span className={isOpenStatus(o.status) ? "good strong" : "muted"}>
+                {t(statusKey(o.status, o.fulfilment))}
+                {o.status === "scheduled" && o.scheduled_for ? `. ${slotText(t, locale, o.scheduled_for)}` : ""}
+              </span>
             </Link>
           </li>
         ))}

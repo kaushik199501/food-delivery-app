@@ -11,13 +11,13 @@ import { colors, fontFamily, radius, space } from "@/lib/theme";
  * Every line of a bill, the same in the cart and on a placed order. Fees that
  * are 0 are left out; each extra fee says why it is there.
  */
-export function BillDetails({ bill, hints = false }: { bill: Bill; hints?: boolean }) {
+export function BillDetails({ bill, hints = false, pickup = false }: { bill: Bill; hints?: boolean; pickup?: boolean }) {
   const { t, locale } = useI18n();
   const money = (p: number) => formatMoney(locale, p);
   return (
     <View style={styles.wrap}>
       <Row label={t("cart.itemTotal")} value={money(bill.items_total_paise)} />
-      <Row label={t("cart.deliveryFee")} value={money(bill.delivery_fee_paise)} />
+      {pickup ? null : <Row label={t("cart.deliveryFee")} value={money(bill.delivery_fee_paise)} />}
       {bill.surge_fee_paise ? (
         <Row label={t(surgeKey(bill.surge_reason))} value={money(bill.surge_fee_paise)} hint={hints ? t("cart.surgeHint") : undefined} />
       ) : null}

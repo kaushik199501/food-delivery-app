@@ -62,7 +62,10 @@ func (g *Gateway) Forward(topic string, value []byte) error {
 		if err := json.Unmarshal(value, &e); err != nil {
 			return fmt.Errorf("realtime: %s: %w", topic, err)
 		}
-		rooms := []socket.Room{RoomOrder(e.OrderID), RoomRestaurant(e.RestaurantID), RoomUser(e.CustomerID), RoomAdmin}
+		rooms := []socket.Room{RoomOrder(e.OrderID), RoomUser(e.CustomerID), RoomAdmin}
+		if e.Status != "scheduled" { // the kitchen hears about it when it's time to cook
+			rooms = append(rooms, RoomRestaurant(e.RestaurantID))
+		}
 		if e.RiderID != nil {
 			rooms = append(rooms, RoomRider(*e.RiderID))
 		}

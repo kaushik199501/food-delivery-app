@@ -55,6 +55,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/restaurants/{id}/slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Half-hour slots an order can be scheduled for, today and the next two days; for delivery to a point, or for pickup */
+        get: operations["listOrderSlots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{id}/pickup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Let customers collect at the counter, or stop it (owner or staff) */
+        put: operations["setOffersPickup"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/restaurants/{id}/busy": {
         parameters: {
             query?: never;
@@ -1063,6 +1097,13 @@ export interface components {
             /** @description Extra cooking minutes while the kitchen is busy; 0 normally */
             busy_minutes: number;
         };
+        /** @description The food arrives (or is ready to collect) in this half hour. */
+        OrderSlot: {
+            /** Format: date-time */
+            start: string;
+            /** Format: date-time */
+            end: string;
+        };
         Restaurant: {
             /** Format: uuid */
             id: string;
@@ -1083,6 +1124,8 @@ export interface components {
             lng: number;
             /** @description Extra cooking minutes while the kitchen is busy; 0 normally */
             busy_minutes: number;
+            /** @description Customers can collect at the counter */
+            offers_pickup: boolean;
             /**
              * Format: date-time
              * @description When busy mode ends (null when not busy)
@@ -1448,6 +1491,70 @@ export interface operations {
                 content: {
                     "application/json": {
                         is_accepting_orders: boolean;
+                    };
+                };
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    listOrderSlots: {
+        parameters: {
+            query?: {
+                /** @description Required for delivery */
+                lat?: number;
+                /** @description Required for delivery */
+                lng?: number;
+                pickup?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Slots, soonest first (empty when closed for new orders) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        slots: components["schemas"]["OrderSlot"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    setOffersPickup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    offers_pickup: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        offers_pickup: boolean;
                     };
                 };
             };

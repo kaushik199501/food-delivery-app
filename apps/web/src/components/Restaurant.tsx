@@ -59,7 +59,8 @@ export function Restaurant({ initial, offers, dish }: { initial: RestaurantPage;
     if (dish) document.getElementById(`dish-${dish}`)?.scrollIntoView({ block: "center" });
   }, [dish]);
 
-  const closed = !r.is_accepting_orders || !open.open_now;
+  // Outside opening hours people can still order for a later time.
+  const closed = !r.is_accepting_orders;
   const inThisCart = cart.restaurant?.id === id;
 
   return (
@@ -114,13 +115,13 @@ export function Restaurant({ initial, offers, dish }: { initial: RestaurantPage;
       </div>
 
       <div className="wrap">
-        {!open.open_now ? (
+        {!closed && !open.open_now ? (
           <div className="notice" role="status" style={{ marginTop: 20 }}>
             <strong>
               {t("open.closedNow")}
               {open.opens_at ? `. ${opensAt(open.opens_at)}` : ""}
             </strong>
-            <p>{t("open.closedCantOrder")}</p>
+            <p>{t("when.canPlan")}</p>
           </div>
         ) : closed ? (
           <p className="notice bad-box" role="status" style={{ marginTop: 20 }}>
@@ -156,7 +157,7 @@ export function Restaurant({ initial, offers, dish }: { initial: RestaurantPage;
                 <h2>{c.name}</h2>
                 {c.serves && !c.served_now ? <p className="muted">{t("dish.servedBetween", { from: c.serves.from, until: c.serves.until })}</p> : null}
                 {c.items.map((i) => (
-                  <Dish key={i.id} item={i} found={i.id === dish} qty={inThisCart ? cartRules.quantityOf(cart, i.id) : 0} closed={closed} onAdd={() => add(i)} onRemove={() => remove(i)} />
+                  <Dish key={i.id} item={i} found={i.id === dish} qty={inThisCart ? cartRules.quantityOf(cart, i.id) : 0} closed={closed} later={!open.open_now} onAdd={() => add(i)} onRemove={() => remove(i)} />
                 ))}
               </section>
             ))}
@@ -192,7 +193,7 @@ export function Restaurant({ initial, offers, dish }: { initial: RestaurantPage;
   );
 }
 
-function Dish({ item, found, qty, closed, onAdd, onRemove }: { item: MenuItem; found: boolean; qty: number; closed: boolean; onAdd: () => void; onRemove: () => void }) {
+function Dish({ item, found, qty, closed, later, onAdd, onRemove }: { item: MenuItem; found: boolean; qty: number; closed: boolean; later: boolean; onAdd: () => void; onRemove: () => void }) {
   const { t, money } = useI18n();
   return (
     <article className={found ? "dish found" : "dish"} id={`dish-${item.id}`}>
@@ -213,7 +214,7 @@ function Dish({ item, found, qty, closed, onAdd, onRemove }: { item: MenuItem; f
       </div>
       <div className="dish-side">
         {item.image_url ? <img src={item.image_url} alt="" loading="lazy" decoding="async" /> : null}
-        <QtyStepper qty={qty} name={item.name} onAdd={onAdd} onRemove={onRemove} disabled={closed || !item.is_available || !item.served_now} />
+        <QtyStepper qty={qty} name={item.name} onAdd={onAdd} onRemove={onRemove} disabled={closed || !item.is_available || (!item.served_now && !later)} />
         {needsSheet(item) ? <span className="muted small">{t("pick.customisable")}</span> : null}
       </div>
     </article>

@@ -59,6 +59,8 @@ type Querier interface {
 	// Search and discovery (#20)
 	SearchDishes(ctx context.Context, arg catalogdb.SearchDishesParams) ([]catalogdb.SearchDishesRow, error)
 	ListLiveBanners(ctx context.Context) ([]catalogdb.ListLiveBannersRow, error)
+	// Pickup (#36)
+	SetRestaurantPickup(ctx context.Context, arg catalogdb.SetRestaurantPickupParams) (int64, error)
 	// Ratings (#28)
 	SetRestaurantRating(ctx context.Context, arg catalogdb.SetRestaurantRatingParams) (int64, error)
 }
@@ -295,10 +297,20 @@ type PriceCheck struct {
 	Serviceability *Serviceability `json:"serviceability,omitempty"`
 }
 
+// PriceWhen says how and when an order should reach the customer. The zero
+// value is a delivery as soon as possible.
+type PriceWhen struct {
+	// At is the start of the slot the customer picked (#35); nil = now.
+	At *time.Time
+	// Pickup orders are collected at the counter: zones don't matter.
+	Pickup bool
+}
+
 // PriceLines prices cart lines with their sizes and add-ons, checks each dish
-// is in stock and served now, and (with a delivery point) whether the
-// restaurant delivers there now. Four menu queries whatever the cart size.
-func (s *Service) PriceLines(ctx context.Context, restaurantID uuid.UUID, choices []Choice, to *geo.Point) (PriceCheck, error) {
+// is in stock and served when it would be cooked, and (with a delivery point
+// or for pickup) whether the restaurant can fulfil the order then. Four menu
+// queries whatever the cart size.
+func (s *Service) PriceLines(ctx context.Context, restaurantID uuid.UUID, choices []Choice, to *geo.Point, when PriceWhen) (PriceCheck, error) {
 	r, err := s.q.GetRestaurant(ctx, restaurantID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return PriceCheck{}, ErrNotFound
@@ -341,17 +353,36 @@ func (s *Service) PriceLines(ctx context.Context, restaurantID uuid.UUID, choice
 		}
 	}
 	now := s.now()
+	cook := now // when the kitchen would start
+	if when.At != nil {
+		cook = when.At.Add(-time.Duration(leadMinutes(r, to, when.Pickup)) * time.Minute)
+	}
 	lines := make([]PricedLine, len(choices))
 	for i, c := range choices {
-		lines[i] = priceChoice(byID[c.ItemID], c, now)
+		lines[i] = priceChoice(byID[c.ItemID], c, cook)
 	}
 	pc := PriceCheck{Restaurant: r, Lines: lines}
-	if to != nil {
-		sv, err := s.serviceability(ctx, restaurantID, to.Lat, to.Lng, s.now())
+	switch {
+	case when.Pickup:
+		open, err := s.openAt(ctx, restaurantID, cook)
+		if err != nil {
+			return PriceCheck{}, err
+		}
+		pc.Serviceability = &Serviceability{OpenState: open, Zone: ZoneInfo{Status: ZoneOK}, SameZone: true}
+	case to != nil:
+		sv, err := s.serviceability(ctx, restaurantID, to.Lat, to.Lng, cook)
 		if err != nil {
 			return PriceCheck{}, err
 		}
 		pc.Serviceability = &sv
+	}
+	if when.At != nil && when.At.Sub(now) > conditionsHold {
+		// Today's rain or rush says nothing about tomorrow's dinner.
+		pc.Restaurant.BusyMinutes = 0
+		if sv := pc.Serviceability; sv != nil && sv.Zone.Status != ZoneOutside {
+			sv.Zone.Status, sv.Zone.Reason = ZoneOK, ""
+			sv.Zone.DelayMinutes, sv.Zone.DelayReason, sv.Zone.ExtraFeePaise = 0, "", 0
+		}
 	}
 	return pc, nil
 }

@@ -150,7 +150,7 @@ export default function RestaurantScreen() {
                   {t("open.closedNow")}
                   {open.opens_at ? ` · ${formatOpensAt(locale, open.opens_at)}` : ""}
                 </T>
-                <T variant="muted">{t("open.closedCantOrder")}</T>
+                <T variant="muted">{t(r.is_accepting_orders ? "when.canPlan" : "open.closedCantOrder")}</T>
               </View>
             ) : closed ? (
               <T variant="error">{t("restaurant.closed")}</T>
@@ -167,6 +167,8 @@ export default function RestaurantScreen() {
         )}
         renderItem={({ item }) => {
           const later = !item.served_now;
+          // Closed by its hours: the dish can still be ordered for a later time.
+          const planned = closedByHours && r.is_accepting_orders;
           return (
             <View style={[styles.item, item.id === dish && styles.found]}>
               <View style={styles.itemText}>
@@ -188,7 +190,7 @@ export default function RestaurantScreen() {
                   qty={cartRules.quantityOf(cart, item.id)}
                   onAdd={() => add(item)}
                   onRemove={() => remove(item)}
-                  disabled={closed || !item.is_available || later}
+                  disabled={!r.is_accepting_orders || !item.is_available || (later && !planned)}
                 />
                 {needsSheet(item) ? <T variant="muted" style={styles.small}>{t("pick.customisable")}</T> : null}
               </View>

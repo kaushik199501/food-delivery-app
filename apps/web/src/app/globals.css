@@ -89,6 +89,13 @@ select.chip { appearance: auto; padding-inline: 12px; }
 .input::placeholder { color: #84757f; }
 textarea.input { min-height: 88px; resize: vertical; }
 .input[aria-invalid="true"] { border-color: var(--chilli); }
+.times { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; max-height: 46vh; overflow-y: auto; padding: 3px; }
+.times button { width: 100%; min-height: 46px; border: 1px solid #b9a9b7; border-radius: 10px; background: var(--paper); font: inherit; color: inherit; cursor: pointer; }
+.times button:hover { border-color: var(--ink); }
+.times button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.gift-note { margin: 0; padding: 16px 20px; border-radius: 14px; background: var(--tint); }
+.gift-note figcaption { font-size: 0.875rem; }
+.gift-note blockquote { margin: 4px 0 0; font-size: 1.25rem; white-space: pre-line; overflow-wrap: anywhere; }
 .option { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
 .option input { width: 20px; height: 20px; accent-color: var(--ink); flex: none; }
 .option:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }

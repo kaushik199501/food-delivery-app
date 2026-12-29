@@ -1,12 +1,14 @@
 "use client";
 
-import type { Quote } from "@fd/api-client";
+import type { Fulfilment, Quote } from "@fd/api-client";
 import { labelOf } from "@fd/customer-core/addresses";
 import { cartRules } from "@fd/customer-core/cart";
 import { delayTexts } from "@fd/customer-core/delays";
 import { errorKey } from "@fd/customer-core/errors";
 import { offerText, problemKey } from "@fd/customer-core/offers";
+import { directionsUrl, EMPTY_GIFT, type GiftForm, giftProblems, slotText, toReceiver } from "@fd/customer-core/orderKinds";
 import { type PayChoice, walletCovers } from "@fd/customer-core/payments";
+import { distanceM } from "@fd/customer-core/tracking";
 import type { MessageKey } from "@fd/i18n/format";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -23,11 +25,13 @@ import { loginPath } from "@/lib/urls";
 import { AddressForm } from "./AddressForm";
 import { BillDetails } from "./BillDetails";
 import { CartLines } from "./CartLines";
+import { GiftFields } from "./GiftFields";
+import { SlotPicker } from "./SlotPicker";
 import { Button, Dialog, Field, RadioChip, Spinner } from "./ui";
 
 const TIPS = [0, 2000, 3000, 5000];
 
-/** Cart and checkout on one page: items, address, tip, note, payment, bill, one button. */
+/** Cart and checkout on one page: items, delivery or pickup, time, address, tip, note, payment, bill, one button. */
 export function Checkout() {
   const { t, locale, money, distance } = useI18n();
   const { api, ready, signedIn } = useSession();
@@ -43,18 +47,30 @@ export function Checkout() {
   const [tip, setTip] = useState(0);
   const [payment, setPayment] = useState<PayChoice>("online");
   const [coupon, setCoupon] = useState("");
-  const [open, setOpen] = useState<"offers" | "address" | "edit" | null>(null);
+  const [fulfilment, setFulfilment] = useState<Fulfilment>("delivery");
+  const [slot, setSlot] = useState<string | null>(null); // null = as soon as possible
+  const [gift, setGift] = useState<GiftForm | null>(null);
+  const [checkGift, setCheckGift] = useState(false);
+  const [open, setOpen] = useState<"offers" | "address" | "edit" | "time" | null>(null);
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // One key per visit to this page: a retry after a network blip can't order twice.
   const [idempotencyKey] = useState(newKey);
 
+  const changeGift = (g: GiftForm | null) => {
+    setGift(g);
+    setError(null);
+  };
+  const pickup = fulfilment === "pickup";
+  const to = pickup ? null : gift; // orders for someone else are delivered
   const lines = cartRules.toLines(cart);
   const body = {
     restaurant_id: cart.restaurant?.id ?? "",
     lines,
     address: { text: saved?.text ?? place.label, lat: place.lat, lng: place.lng },
-    tip_paise: tip,
+    fulfilment,
+    ...(slot ? { scheduled_for: slot } : {}),
+    tip_paise: pickup ? 0 : tip,
     ...(coupon ? { coupon_code: coupon } : {}),
   };
   const quote = useQuery({
@@ -80,6 +96,18 @@ export function Checkout() {
     },
   });
 
+  // Where to collect: only asked for when someone picks pickup.
+  const counter = useQuery({
+    queryKey: ["restaurant", cart.restaurant?.id],
+    enabled: pickup && !!cart.restaurant,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data, error: e } = await api.catalog.GET("/v1/restaurants/{id}", { params: { path: { id: cart.restaurant!.id } } });
+      if (e) fail(e);
+      return data;
+    },
+  }).data?.restaurant;
+
   if (!cartReady) return <Spinner />;
   if (!cart.restaurant || !cart.items.length) {
     if (placing) return <Placing />;
@@ -101,17 +129,27 @@ export function Checkout() {
   const problem = q?.coupon && !q.coupon.applied ? q.coupon : undefined;
   const best = q?.offers.find((o) => o.usable);
   const canWallet = walletCovers(q?.wallet_balance_paise, bill?.total_paise);
-  const method: PayChoice = payment === "wallet" && !canWallet ? "online" : payment;
+  const prepay = pickup || !!to?.hideBill;
+  const method: PayChoice = (payment === "wallet" && !canWallet) || (payment === "cod" && prepay) ? "online" : payment;
+  const quoteCode = quote.isError ? (quote.error as ApiFailure).body?.error?.code : undefined;
 
   async function placeOrder() {
-    if (!saved) {
+    if (!saved && !pickup) {
       setError(t("cart.addressNeeded"));
+      return;
+    }
+    const wrong = to ? Object.values(giftProblems(to))[0] : undefined;
+    if (wrong) {
+      setCheckGift(true);
+      setError(t(wrong));
       return;
     }
     setPlacing(true);
     setError(null);
     try {
-      const { data, error: e } = await api.orders.POST("/v1/orders", { body: { ...body, payment_method: method, delivery_note: note.trim(), idempotency_key: idempotencyKey } });
+      const { data, error: e } = await api.orders.POST("/v1/orders", {
+        body: { ...body, payment_method: method, delivery_note: note.trim(), idempotency_key: idempotencyKey, ...(to ? { receiver: toReceiver(to) } : {}) },
+      });
       if (!data) {
         setError(t(errorKey(e)));
         if (e?.error.code === "coupon_invalid") void quote.refetch(); // show why on the bill
@@ -151,61 +189,112 @@ export function Checkout() {
           </section>
           {signedIn ? (
             <>
-              <section className="section">
-                <h2>{t("cart.address")}</h2>
-                {addresses.isLoading ? (
-                  <Spinner />
-                ) : saved ? (
-                  <>
-                    <p>
-                      <strong>{labelOf(t, saved)}</strong>
-                      <br />
-                      {saved.text}
-                    </p>
-                    {check.data?.warnings.map((w) => (
-                      <p key={w.code} className="notice">
-                        {t(`address.warn.${w.code}` as MessageKey, { place: check.data?.place?.area ?? "" })}
+              <fieldset className="section" style={{ borderBottom: "1px solid var(--line)" }}>
+                <legend className="sr">{t("how.title")}</legend>
+                <h2 aria-hidden="true">{t("how.title")}</h2>
+                <div className="chips">
+                  <RadioChip name="how" checked={!pickup} onChange={() => setFulfilment("delivery")}>
+                    {t("how.delivery")}
+                  </RadioChip>
+                  {q?.pickup_available || pickup ? (
+                    <RadioChip name="how" checked={pickup} onChange={() => setFulfilment("pickup")}>
+                      {t("how.pickup")}
+                    </RadioChip>
+                  ) : null}
+                </div>
+                {pickup ? (
+                  <div>
+                    <p>{t("how.noFee")}</p>
+                    {counter ? (
+                      <p>
+                        {t("how.from")}: <strong>{counter.address || counter.area}</strong>
+                        <br />
+                        {t("how.away", { distance: distance(distanceM(place, counter)) })}.{" "}
+                        <a href={directionsUrl(counter.lat, counter.lng)} target="_blank" rel="noreferrer">
+                          {t("how.directions")}
+                        </a>
                       </p>
-                    ))}
-                    <div className="row">
-                      <Button kind="link" onClick={() => setPicking(true)}>
-                        {t("address.change")}
-                      </Button>
-                      <Button kind="link" onClick={() => setOpen("edit")}>
-                        {t("address.edit")}
-                      </Button>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <p>{t("cart.addressNeeded")}</p>
-                    <div className="row">
-                      <Button kind="plain" onClick={() => setOpen("address")}>
-                        {t("address.add")}
-                      </Button>
-                      {addresses.data?.length ? (
+                    ) : null}
+                  </div>
+                ) : null}
+              </fieldset>
+              <fieldset className="section" style={{ borderBottom: "1px solid var(--line)" }}>
+                <legend className="sr">{t("when.title")}</legend>
+                <h2 aria-hidden="true">{t("when.title")}</h2>
+                <div className="chips">
+                  <RadioChip name="when" checked={!slot} onChange={() => setSlot(null)}>
+                    {t("when.asap")}
+                  </RadioChip>
+                  <button type="button" className="chip" aria-pressed={!!slot} onClick={() => setOpen("time")}>
+                    {slot ? slotText(t, locale, slot) : t("when.later")}
+                  </button>
+                </div>
+                {slot ? <p className="muted">{t("when.changeHint")}</p> : null}
+              </fieldset>
+              {pickup ? null : (
+                <section className="section">
+                  <h2>{t("cart.address")}</h2>
+                  {addresses.isLoading ? (
+                    <Spinner />
+                  ) : saved ? (
+                    <>
+                      <p>
+                        <strong>{labelOf(t, saved)}</strong>
+                        <br />
+                        {saved.text}
+                      </p>
+                      {check.data?.warnings.map((w) => (
+                        <p key={w.code} className="notice">
+                          {t(`address.warn.${w.code}` as MessageKey, { place: check.data?.place?.area ?? "" })}
+                        </p>
+                      ))}
+                      <div className="row">
                         <Button kind="link" onClick={() => setPicking(true)}>
-                          {t("web.chooseSaved")}
+                          {t("address.change")}
                         </Button>
-                      ) : null}
-                    </div>
-                  </>
-                )}
-              </section>
+                        <Button kind="link" onClick={() => setOpen("edit")}>
+                          {t("address.edit")}
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p>{t("cart.addressNeeded")}</p>
+                      <div className="row">
+                        <Button kind="plain" onClick={() => setOpen("address")}>
+                          {t("address.add")}
+                        </Button>
+                        {addresses.data?.length ? (
+                          <Button kind="link" onClick={() => setPicking(true)}>
+                            {t("web.chooseSaved")}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </>
+                  )}
+                  <label className="option">
+                    <input type="checkbox" checked={!!gift} onChange={(e) => changeGift(e.target.checked ? EMPTY_GIFT : null)} />
+                    {t("gift.toggle")}
+                  </label>
+                  {gift ? <GiftFields value={gift} onChange={changeGift} showErrors={checkGift} /> : null}
+                </section>
+              )}
               <section className="section">
                 <Field label={t("cart.note")} placeholder={t("cart.notePlaceholder")} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
               </section>
-              <fieldset className="section" style={{ borderBottom: "1px solid var(--line)" }}>
-                <legend className="sr">{t("cart.tip")}</legend>
-                <h2 aria-hidden="true">{t("cart.tip")}</h2>
-                <div className="chips">
-                  {TIPS.map((v) => (
-                    <RadioChip key={v} name="tip" checked={tip === v} onChange={() => setTip(v)}>
-                      {v ? money(v) : t("cart.noTip")}
-                    </RadioChip>
-                  ))}
-                </div>
-              </fieldset>
+              {pickup ? null : (
+                <fieldset className="section" style={{ borderBottom: "1px solid var(--line)" }}>
+                  <legend className="sr">{t("cart.tip")}</legend>
+                  <h2 aria-hidden="true">{t("cart.tip")}</h2>
+                  <div className="chips">
+                    {TIPS.map((v) => (
+                      <RadioChip key={v} name="tip" checked={tip === v} onChange={() => setTip(v)}>
+                        {v ? money(v) : t("cart.noTip")}
+                      </RadioChip>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
               <fieldset className="section">
                 <legend className="sr">{t("cart.payment")}</legend>
                 <h2 aria-hidden="true">{t("cart.payment")}</h2>
@@ -213,10 +302,13 @@ export function Checkout() {
                   <input type="radio" name="pay" checked={method === "online"} onChange={() => setPayment("online")} />
                   {t("cart.online")}
                 </label>
-                <label className="option">
-                  <input type="radio" name="pay" checked={method === "cod"} onChange={() => setPayment("cod")} />
-                  {t("cart.cod")}
-                </label>
+                {prepay ? null : (
+                  <label className="option">
+                    <input type="radio" name="pay" checked={method === "cod"} onChange={() => setPayment("cod")} />
+                    {t("cart.cod")}
+                  </label>
+                )}
+                {pickup ? <p className="muted">{t("how.prepay")}</p> : null}
                 {canWallet ? (
                   <label className="option">
                     <input type="radio" name="pay" checked={method === "wallet"} onChange={() => setPayment("wallet")} />
@@ -282,18 +374,29 @@ export function Checkout() {
               <div className="panel" aria-busy={quote.isPlaceholderData}>
                 <h2>{t("order.bill")}</h2>
                 {quote.isError ? (
-                  <p className="bad" role="alert">
-                    {t(errorKey((quote.error as ApiFailure).body))}
-                  </p>
+                  <>
+                    <p className="bad" role="alert">
+                      {quoteCode === "restaurant_closed" && !slot ? t("when.closedNow") : t(errorKey((quote.error as ApiFailure).body))}
+                    </p>
+                    {quoteCode === "restaurant_closed" || quoteCode === "slot_unavailable" ? (
+                      <Button kind="plain" onClick={() => setOpen("time")}>
+                        {t("when.later")}
+                      </Button>
+                    ) : null}
+                  </>
                 ) : bill ? (
-                  <BillDetails bill={bill} hints />
+                  <BillDetails bill={bill} hints pickup={pickup} />
                 ) : (
                   <Spinner />
                 )}
               </div>
               {q && !quote.isError ? (
                 <p>
-                  {t("cart.eta", { minutes: q.eta_minutes })} ({t("cart.distance", { distance: distance(q.bill.distance_m) })})
+                  {slot
+                    ? slotText(t, locale, slot)
+                    : pickup
+                      ? t("how.readyIn", { minutes: q.eta_minutes })
+                      : `${t("cart.eta", { minutes: q.eta_minutes })} (${t("cart.distance", { distance: distance(q.bill.distance_m) })})`}
                 </p>
               ) : null}
               {delayTexts(t, q?.delays).map((d) => (
@@ -307,13 +410,20 @@ export function Checkout() {
                 </p>
               ) : null}
               <Button wide busy={placing} disabled={!bill || quote.isError || quote.isPlaceholderData} onClick={() => void placeOrder()}>
-                {!bill ? t("cart.placeOrder") : method === "online" ? t("cart.payAndOrder", { amount: money(bill.total_paise) }) : `${t("cart.placeOrder")}, ${money(bill.total_paise)}`}
+                {!bill
+                  ? t("cart.placeOrder")
+                  : method === "online"
+                    ? t("cart.payAndOrder", { amount: money(bill.total_paise) })
+                    : `${t("cart.placeOrder")}, ${money(bill.total_paise)}`}
               </Button>
             </>
           )}
         </aside>
       </div>
 
+      {open === "time" ? (
+        <SlotPicker restaurantId={cart.restaurant.id} at={place} fulfilment={fulfilment} value={slot ?? undefined} onPick={setSlot} onClose={() => setOpen(null)} />
+      ) : null}
       {open === "offers" ? <Offers offers={q?.offers ?? []} text={(o) => offerText(t, locale, o)} onApply={setCoupon} onClose={() => setOpen(null)} /> : null}
       {open === "address" || (open === "edit" && saved) ? (
         <Dialog title={t(open === "edit" ? "address.editTitle" : "address.addTitle")} onClose={() => setOpen(null)}>
@@ -346,7 +456,17 @@ function newKey(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function Offers({ offers, text, onApply, onClose }: { offers: Quote["offers"]; text: (o: Quote["offers"][number]) => string; onApply: (code: string) => void; onClose: () => void }) {
+function Offers({
+  offers,
+  text,
+  onApply,
+  onClose,
+}: {
+  offers: Quote["offers"];
+  text: (o: Quote["offers"][number]) => string;
+  onApply: (code: string) => void;
+  onClose: () => void;
+}) {
   const { t, money } = useI18n();
   const [code, setCode] = useState("");
   const apply = (c: string) => {
@@ -364,7 +484,14 @@ function Offers({ offers, text, onApply, onClose }: { offers: Quote["offers"]; t
         }}
       >
         <div className="grow">
-          <Field label={t("offer.haveCode")} placeholder={t("offer.codePlaceholder")} value={code} maxLength={20} autoComplete="off" onChange={(e) => setCode(e.target.value.replace(/\s/g, "").toUpperCase())} />
+          <Field
+            label={t("offer.haveCode")}
+            placeholder={t("offer.codePlaceholder")}
+            value={code}
+            maxLength={20}
+            autoComplete="off"
+            onChange={(e) => setCode(e.target.value.replace(/\s/g, "").toUpperCase())}
+          />
         </div>
         <Button type="submit" disabled={code.length < 3}>
           {t("offer.apply")}
@@ -382,7 +509,9 @@ function Offers({ offers, text, onApply, onClose }: { offers: Quote["offers"]; t
                   {o.restaurant_only ? `. ${t("offer.restaurantOnly")}` : ""}
                   {o.min_order_paise ? `. ${t("offer.minOrder", { amount: money(o.min_order_paise) })}` : ""}
                 </p>
-                <p className={o.usable ? "good strong" : "offer"}>{o.usable ? t("offer.youSave", { amount: money(o.savings_paise) }) : t("offer.addMore", { amount: money(o.gap_paise ?? 0) })}</p>
+                <p className={o.usable ? "good strong" : "offer"}>
+                  {o.usable ? t("offer.youSave", { amount: money(o.savings_paise) }) : t("offer.addMore", { amount: money(o.gap_paise ?? 0) })}
+                </p>
               </div>
               {o.usable ? (
                 <Button kind="plain" onClick={() => apply(o.code)}>

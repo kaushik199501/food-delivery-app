@@ -1,4 +1,5 @@
 import type { Order, Unreachable } from "@fd/api-client";
+import { slotTimes } from "@fd/customer-core/orderKinds";
 import { formatMoney } from "@fd/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
@@ -174,6 +175,8 @@ export default function TripScreen() {
               {t("rider.trip.toCustomer")}
             </T>
             <Card>
+              {o.receiver ? <T style={styles.place}>{t("rider.trip.receiver", { name: o.receiver.name })}</T> : null}
+              {o.scheduled_for ? <T>{t("rider.trip.promised", slotTimes(locale, o.scheduled_for))}</T> : null}
               <T style={styles.place}>{o.delivery_address}</T>
               {o.delivery_note ? <T style={styles.note}>{o.delivery_note}</T> : null}
               {o.delivery_lat !== undefined && o.delivery_lng !== undefined ? (
@@ -184,6 +187,10 @@ export default function TripScreen() {
               ) : null}
             </Card>
             <Card>
+              {/* The food is for someone else: ring the person at the door, not the one who paid. */}
+              {o.receiver?.phone ? (
+                <Button title={t("rider.trip.callReceiver", { name: o.receiver.name })} onPress={() => void Linking.openURL(`tel:${o.receiver!.phone}`).catch(() => undefined)} />
+              ) : null}
               <View style={styles.contact}>
                 <View style={styles.flex}>
                   <Button kind="outline" title={t("rider.trip.chat")} onPress={() => router.push({ pathname: "/chat", params: { thread: `order:${o.id}` } })} />

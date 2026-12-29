@@ -17,7 +17,7 @@ import (
 // a deletion; a wallet balance needs the customer's say-so.
 func (s *Service) Standing(ctx context.Context, customerID uuid.UUID) (open int, walletPaise int64, err error) {
 	if err = s.pool.QueryRow(ctx, `SELECT count(*) FROM orders.orders
-		WHERE customer_id = $1 AND status IN ('awaiting_payment', 'placed', 'accepted', 'ready', 'picked_up')`, customerID).Scan(&open); err != nil {
+		WHERE customer_id = $1 AND status IN ('awaiting_payment', 'scheduled', 'placed', 'accepted', 'ready', 'picked_up')`, customerID).Scan(&open); err != nil {
 		return 0, 0, err
 	}
 	walletPaise, err = s.pay.Balance(ctx, customerID)
@@ -33,6 +33,7 @@ const myDataSQL = `SELECT json_build_object(
              x.delivery_address, x.delivery_note, x.payment_method, x.payment_status, x.coupon_code,
              x.items_total_paise, x.delivery_fee_paise, x.platform_fee_paise, x.small_cart_fee_paise, x.surge_fee_paise,
              x.tax_paise, x.tip_paise, x.discount_paise, x.total_paise, x.refund_paise,
+             x.fulfilment, x.scheduled_for, x.receiver_name, x.receiver_phone, x.gift_message,
              (SELECT json_agg(json_build_object('name', i.name, 'quantity', i.quantity, 'options', i.options,
                  'unit_price_paise', i.unit_price_paise) ORDER BY i.line_no) FROM orders.order_items i WHERE i.order_id = x.id) AS items
       FROM orders.orders x WHERE x.customer_id = $1) o), '[]'),
@@ -69,6 +70,7 @@ func (s *Service) MyData(ctx context.Context, customerID uuid.UUID) (json.RawMes
 func (s *Service) Erase(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	for _, q := range []string{
 		`UPDATE orders.orders SET delivery_address = 'Deleted account', delivery_note = '',
+			receiver_name = '', receiver_phone = '', gift_message = '', track_token = NULL,
 			delivery_lat = round(delivery_lat::numeric, 2), delivery_lng = round(delivery_lng::numeric, 2) WHERE customer_id = $1`,
 		`UPDATE orders.ratings SET review = '', review_status = CASE WHEN review_status = 'none' THEN 'none' ELSE 'hidden' END WHERE customer_id = $1`,
 	} {

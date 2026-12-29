@@ -139,6 +139,8 @@ type OrderEvent struct {
 	TotalPaise    int64      `json:"total_paise"`
 	TipPaise      int64      `json:"tip_paise"`
 	PaymentMethod string     `json:"payment_method"`
+	// "pickup" orders (#36) need no rider.
+	Fulfilment string `json:"fulfilment"`
 }
 
 // HandleOrderEvent reacts to an order change. Safe to call more than once
@@ -146,7 +148,7 @@ type OrderEvent struct {
 func (s *Service) HandleOrderEvent(ctx context.Context, e OrderEvent) error {
 	switch e.Status {
 	case "accepted", "ready":
-		if e.RiderID != nil {
+		if e.RiderID != nil || e.Fulfilment == "pickup" {
 			return nil
 		}
 		return s.open(ctx, e)

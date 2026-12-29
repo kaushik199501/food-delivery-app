@@ -403,3 +403,34 @@ func TestFailedOrders(t *testing.T) {
 	}
 	trial(t, s)
 }
+
+// A pickup order (#36) has no rider, no trip pay and no delivery fee; a
+// scheduled one (#35) is captured as soon as it is paid.
+func TestScheduledPickup(t *testing.T) {
+	s, _, _ := setup(t)
+	ctx := context.Background()
+	e := order("wallet", uuid.New())
+	e.RiderID, e.Fulfilment, e.DeliveryFeePaise, e.TipPaise = nil, "pickup", 0, 0
+	e.TaxPaise, e.TotalPaise = 2690, 52000+500+2690
+	for _, st := range []string{"scheduled", "placed", "delivered"} {
+		e.Status = st
+		if err := s.HandleOrderEvent(ctx, e); err != nil {
+			t.Fatal(st, err)
+		}
+	}
+	if got := balance(t, s, accPrepaid(e.CustomerID).Code); got != 0 {
+		t.Errorf("prepaid left = %d", got)
+	}
+	if got := balance(t, s, accRestaurant(e.RestaurantID).Code); got != 39728 {
+		t.Errorf("restaurant share = %d", got)
+	}
+	if got := balance(t, s, accRiderPayouts.Code); got != 0 {
+		t.Errorf("trip pay = %d", got)
+	}
+	trial(t, s)
+
+	e.OrderID, e.PaymentMethod = uuid.New(), "cod"
+	if err := s.HandleOrderEvent(ctx, e); !errors.Is(err, ErrBadEvent) {
+		t.Errorf("cash pickup: %v", err)
+	}
+}

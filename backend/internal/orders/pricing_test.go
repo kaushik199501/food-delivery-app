@@ -109,6 +109,7 @@ func TestTransitions(t *testing.T) {
 		{StatusPlaced, StatusDelivered, ActorRider},
 		{StatusDelivered, StatusCancelled, ActorAdmin},
 		{StatusPickedUp, StatusDelivered, ActorRestaurant},
+		{StatusScheduled, StatusAccepted, ActorRestaurant},
 	}
 	for _, c := range ok {
 		if !CanTransition(c[0], c[1], c[2]) {

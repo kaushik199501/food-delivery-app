@@ -6,16 +6,20 @@ import { feesTax, surgeKey } from "@fd/customer-core/offers";
 import { useI18n } from "@/lib/i18n";
 
 /** Every line of a bill. Fees that are 0 are left out; each extra fee says why it is there. */
-export function BillDetails({ bill, hints }: { bill: Bill; hints?: boolean }) {
+export function BillDetails({ bill, hints, pickup }: { bill: Bill; hints?: boolean; pickup?: boolean }) {
   const { t, money } = useI18n();
   return (
     <div className="bill">
       <Row label={t("cart.itemTotal")} value={money(bill.items_total_paise)} />
-      <Row label={t("cart.deliveryFee")} value={money(bill.delivery_fee_paise)} />
+      {pickup ? null : <Row label={t("cart.deliveryFee")} value={money(bill.delivery_fee_paise)} />}
       {bill.surge_fee_paise ? <Row label={t(surgeKey(bill.surge_reason))} value={money(bill.surge_fee_paise)} hint={hints ? t("cart.surgeHint") : undefined} /> : null}
       <Row label={t("cart.platformFee")} value={money(bill.platform_fee_paise)} />
       {bill.small_cart_fee_paise ? (
-        <Row label={t("cart.smallCartFee")} value={money(bill.small_cart_fee_paise)} hint={hints && bill.small_cart_gap_paise ? t("cart.smallCartHint", { amount: money(bill.small_cart_gap_paise) }) : undefined} />
+        <Row
+          label={t("cart.smallCartFee")}
+          value={money(bill.small_cart_fee_paise)}
+          hint={hints && bill.small_cart_gap_paise ? t("cart.smallCartHint", { amount: money(bill.small_cart_gap_paise) }) : undefined}
+        />
       ) : null}
       <Row label={t("cart.taxes")} value={money(bill.tax_paise)} hint={t("web.taxDetail", { food: money(bill.food_tax_paise), fees: money(feesTax(bill)) })} />
       {bill.tip_paise ? <Row label={t("cart.tip")} value={money(bill.tip_paise)} /> : null}

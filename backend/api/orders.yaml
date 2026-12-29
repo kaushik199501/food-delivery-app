@@ -4,7 +4,7 @@ info:
   version: 0.1.0
   description: |
     Quotes, placement and the order lifecycle. Money is integer paise.
-    Status flow: [awaiting_payment ->] placed -> accepted -> ready -> picked_up -> delivered, with exits
+    Status flow: [awaiting_payment ->] [scheduled ->] placed -> accepted -> ready -> picked_up -> delivered, with exits
     rejected (restaurant) and cancelled (customer before acceptance, or admin).
     Handover: the restaurant enters the rider's pickup OTP. Delivery: the rider
     enters the customer's delivery OTP.
@@ -95,6 +95,34 @@ paths:
                 reason: { type: string, maxLength: 200 }
                 refund_to: { type: string, enum: [source, wallet], description: "Default source (3-5 working days); wallet is instant" }
       responses: { "200": { $ref: "#/components/responses/Order" }, "409": { $ref: "#/components/responses/Error" } }
+  /v1/orders/{id}/schedule:
+    post:
+      operationId: rescheduleOrder
+      summary: Move a scheduled order to another slot, before its kitchen has it (customer). The price stays.
+      parameters: [{ $ref: "#/components/parameters/OrderID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [scheduled_for]
+              properties: { scheduled_for: { type: string, format: date-time, description: "Start of a slot from GET /v1/restaurants/{id}/slots" } }
+      responses:
+        "200": { $ref: "#/components/responses/Order" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/track/{token}:
+    get:
+      operationId: trackOrder
+      summary: What the receiver of an order for someone else sees by link (no login). Stops 24 hours after the order ends.
+      security: []
+      parameters: [{ name: token, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Order progress, content: { application/json: { schema: { $ref: "#/components/schemas/Tracking" } } } }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/orders/{id}/pay:
     post:
       operationId: payOrder
@@ -215,7 +243,7 @@ paths:
   /v1/orders/{id}/handover:
     post:
       operationId: handOverOrder
-      summary: Restaurant hands food to the rider after checking the rider's pickup OTP
+      summary: Restaurant hands food to the rider after checking the rider's pickup OTP; on pickup orders, to the customer after checking theirs (that completes the order)
       parameters: [{ $ref: "#/components/parameters/OrderID" }]
       requestBody: { $ref: "#/components/requestBodies/OTP" }
       responses:
@@ -770,7 +798,7 @@ components:
             code: { type: string }
             message: { type: string }
             fields: { type: object, additionalProperties: { type: string }, description: "Field name -> message, for forms" }
-    OrderStatus: { type: string, enum: [awaiting_payment, placed, accepted, ready, picked_up, delivered, rejected, cancelled] }
+    OrderStatus: { type: string, enum: [awaiting_payment, scheduled, placed, accepted, ready, picked_up, delivered, rejected, cancelled] }
     Address:
       type: object
       required: [text, lat, lng]
@@ -793,6 +821,42 @@ components:
         address: { $ref: "#/components/schemas/Address" }
         tip_paise: { type: integer, minimum: 0, maximum: 50000 }
         coupon_code: { type: string, maxLength: 40, description: "As typed; case and spaces don't matter" }
+        fulfilment: { $ref: "#/components/schemas/Fulfilment" }
+        scheduled_for: { type: string, format: date-time, description: "Start of a slot from GET /v1/restaurants/{id}/slots; left out = as soon as possible" }
+    Fulfilment:
+      type: string
+      enum: [delivery, pickup]
+      description: "pickup: the customer collects at the counter; no delivery fee, tip or rider, and paid in advance. The address is ignored."
+    Receiver:
+      type: object
+      description: "Who an order for someone else goes to. Restaurants never see it; riders see the phone until delivery."
+      required: [name, hide_bill]
+      properties:
+        name: { type: string, maxLength: 60 }
+        phone: { type: string, description: Indian mobile number (required when ordering) }
+        message: { type: string, maxLength: 200, description: Shown on the receiver's tracking page }
+        hide_bill: { type: boolean, description: "No prices on the tracking page and no bill in the bag; needs paying in advance" }
+    Tracking:
+      type: object
+      required: [code, status, restaurant_name, receiver_name, items, cash_due_paise]
+      properties:
+        code: { type: string }
+        status: { $ref: "#/components/schemas/OrderStatus" }
+        restaurant_name: { type: string }
+        receiver_name: { type: string }
+        message: { type: string }
+        items:
+          type: array
+          items:
+            type: object
+            required: [name, options, quantity, is_veg]
+            properties: { name: { type: string }, options: { type: string }, quantity: { type: integer }, is_veg: { type: boolean } }
+        scheduled_for: { type: string, format: date-time }
+        arrive_by: { type: string, format: date-time }
+        delivered_at: { type: string, format: date-time }
+        delivery_otp: { type: string, description: Code to tell the delivery partner }
+        total_paise: { type: integer, description: Left out when the bill is hidden }
+        cash_due_paise: { type: integer, description: To pay at the door }
     PlaceRequest:
       allOf:
         - { $ref: "#/components/schemas/Cart" }
@@ -801,6 +865,7 @@ components:
           properties:
             payment_method: { type: string, enum: [cod, online, wallet] }
             delivery_note: { type: string, maxLength: 200 }
+            receiver: { $ref: "#/components/schemas/Receiver" }
             idempotency_key: { type: string, minLength: 8, maxLength: 64 }
     Line:
       type: object
@@ -1183,7 +1248,7 @@ components:
         mismatches: { type: integer }
         items: { type: array, items: { $ref: "#/components/schemas/ReconItem" } }
     CouponKind: { type: string, enum: [percent, flat, free_delivery] }
-    CouponProblem: { type: string, enum: [not_found, expired, other_restaurant, min_order, used_up, sold_out, first_order] }
+    CouponProblem: { type: string, enum: [not_found, expired, other_restaurant, min_order, used_up, sold_out, first_order, delivery_only] }
     CouponResult:
       type: object
       required: [code, applied]
@@ -1272,13 +1337,14 @@ components:
         live_now: { type: boolean }
     Quote:
       type: object
-      required: [restaurant_name, lines, bill, eta_minutes, offers, wallet_balance_paise]
+      required: [restaurant_name, lines, bill, eta_minutes, offers, wallet_balance_paise, pickup_available]
       properties:
         restaurant_name: { type: string }
         lines: { type: array, items: { $ref: "#/components/schemas/Line" } }
         bill: { $ref: "#/components/schemas/Bill" }
         eta_minutes: { type: integer }
         coupon: { $ref: "#/components/schemas/CouponResult" }
+        pickup_available: { type: boolean, description: This restaurant lets customers collect }
         wallet_balance_paise: { type: integer, description: "Offer 'pay from wallet' when it covers the total" }
         delays: { $ref: "#/components/schemas/Delays" }
         offers: { type: array, items: { $ref: "#/components/schemas/Offer" } }
@@ -1293,7 +1359,7 @@ components:
     Order:
       type: object
       description: Fields a party may not see (OTPs, address) are left out for them.
-      required: [id, code, status, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, items, bill, payment_method, payment_status, placed_at]
+      required: [id, code, status, restaurant_id, restaurant_name, restaurant_lat, restaurant_lng, items, bill, payment_method, payment_status, fulfilment, placed_at]
       properties:
         id: { type: string, format: uuid }
         code: { type: string, description: "Short code to read out, e.g. K7Q-241" }
@@ -1308,7 +1374,12 @@ components:
         payment_status: { type: string, enum: [pending, paid, refunded] }
         payment_expires_at: { type: string, format: date-time, description: "awaiting_payment: pay by then" }
         refund_to: { type: string, enum: [source, wallet] }
-        arrive_by: { type: string, format: date-time, description: "Promised delivery time of an open order" }
+        fulfilment: { $ref: "#/components/schemas/Fulfilment" }
+        scheduled_for: { type: string, format: date-time, description: "Start of the half-hour slot the customer picked" }
+        receiver: { $ref: "#/components/schemas/Receiver" }
+        hide_bill: { type: boolean, description: "Restaurant: leave the bill out of the bag" }
+        track_url: { type: string, description: "Customer: the receiver's tracking link, to share" }
+        arrive_by: { type: string, format: date-time, description: "Promised delivery (or pickup) time of an open order" }
         can_cancel: { type: boolean, description: "Customer: the Cancel button works now" }
         cancel_until: { type: string, format: date-time, description: "Customer: free-cancel time ends (accepted orders)" }
         fault: { $ref: "#/components/schemas/Fault" }
@@ -1320,7 +1391,7 @@ components:
         delivery_lat: { type: number }
         delivery_lng: { type: number }
         delivery_note: { type: string }
-        delivery_otp: { type: string, description: Customer only }
+        delivery_otp: { type: string, description: "Customer only: for the rider, or for the counter on pickup orders" }
         pickup_otp: { type: string, description: Assigned rider only }
         prep_time_minutes: { type: integer }
         rider_id: { type: string, format: uuid }

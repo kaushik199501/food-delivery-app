@@ -47,12 +47,21 @@ export default function OrderShow() {
             <Link href={`/restaurants/${o.restaurant_id}`}>{o.restaurant_name}</Link>
           </p>
           <h2>Customer</h2>
-          <p>{o.delivery_address}</p>
+          {o.scheduled_for && <p>Wanted at {when(o.scheduled_for)}</p>}
+          <p>{o.fulfilment === "pickup" ? "Collects at the restaurant" : o.delivery_address}</p>
+          {o.receiver && (
+            <p>
+              For {o.receiver.name}, {o.receiver.phone}
+              {o.receiver.hide_bill ? " (bill hidden)" : ""}
+            </p>
+          )}
           {o.delivery_note && <p className="note">{o.delivery_note}</p>}
           <h2>Rider</h2>
           <p>
-            {o.rider_id ? <code>{o.rider_id}</code> : <span className="muted">Not assigned</span>}{" "}
-            {["accepted", "ready", "picked_up"].includes(o.status) && <Link href={`/live?order=${o.id}`}>See on the live map</Link>}
+            {o.fulfilment === "pickup" ? (
+              <span className="muted">Not needed, the customer collects</span>
+            ) : o.rider_id ? <code>{o.rider_id}</code> : <span className="muted">Not assigned</span>}{" "}
+            {o.fulfilment !== "pickup" && ["accepted", "ready", "picked_up"].includes(o.status) && <Link href={`/live?order=${o.id}`}>See on the live map</Link>}
           </p>
           {o.cancel_reason && (
             <>
@@ -66,7 +75,7 @@ export default function OrderShow() {
             </>
           )}
           {o.arrive_by && <p className="muted">Promised by {when(o.arrive_by)}</p>}
-          {["awaiting_payment", "placed", "accepted", "ready", "picked_up"].includes(o.status) && (
+          {["awaiting_payment", "scheduled", "placed", "accepted", "ready", "picked_up"].includes(o.status) && (
             <CancelOrder o={o} onDone={() => void query.refetch()} />
           )}
           <OrderActions o={o} onDone={() => void query.refetch()} />

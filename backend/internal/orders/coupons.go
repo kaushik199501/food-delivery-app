@@ -29,6 +29,7 @@ const (
 	CouponUsedUp       = "used_up"
 	CouponSoldOut      = "sold_out"
 	CouponFirstOrder   = "first_order"
+	CouponDeliveryOnly = "delivery_only" // free delivery on a pickup order
 	maxOffersInCart    = 10
 	offersCacheFor     = time.Minute
 	couponCodePattern  = `^[A-Z0-9]{3,20}$`
@@ -91,6 +92,8 @@ func checkCoupon(c ordersdb.OrdersCoupon, restaurantID uuid.UUID, itemsPaise int
 
 func couponMessage(problem string, gap int64) string {
 	switch problem {
+	case CouponDeliveryOnly:
+		return "this coupon is for deliveries"
 	case CouponNotFound:
 		return "we couldn't find this coupon"
 	case CouponExpired:
@@ -161,7 +164,7 @@ func (s *Service) applyCoupon(ctx context.Context, customerID uuid.UUID, code st
 
 // offers lists the public coupons this customer could use here, best first:
 // usable ones by savings, then the ones a little more food would unlock.
-func (s *Service) offers(ctx context.Context, customerID, restaurantID uuid.UUID, p Pricing, lines []Line, distanceM int, tip int64, itemsPaise int64) ([]Offer, error) {
+func (s *Service) offers(ctx context.Context, customerID, restaurantID uuid.UUID, p Pricing, lines []Line, distanceM int, tip int64, itemsPaise int64, pickup bool) ([]Offer, error) {
 	cs, err := s.q.ListOfferableCoupons(ctx, uuid.NullUUID{UUID: restaurantID, Valid: true})
 	if err != nil || len(cs) == 0 {
 		return []Offer{}, err
@@ -188,6 +191,9 @@ func (s *Service) offers(ctx context.Context, customerID, restaurantID uuid.UUID
 		problem, gap := checkCoupon(c, restaurantID, itemsPaise, u[c.ID], live, now)
 		if problem != "" && problem != CouponMinOrder {
 			continue // nothing the customer can do about it in this cart
+		}
+		if pickup && c.Kind == "free_delivery" {
+			continue
 		}
 		o := Offer{Code: c.Code, Title: c.Title, Description: c.Description, Kind: c.Kind, Value: c.Value,
 			MaxDiscountPaise: c.MaxDiscountPaise, MinOrderPaise: c.MinOrderPaise, RestaurantOnly: c.RestaurantID.Valid,

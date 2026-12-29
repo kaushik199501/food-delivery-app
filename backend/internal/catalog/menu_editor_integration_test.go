@@ -135,7 +135,7 @@ func TestMenuEditor(t *testing.T) {
 	if _, err := m.SaveItem(ctx, rid, &itemID, in); err != nil {
 		t.Fatal(err)
 	}
-	pc, err := svc.PriceLines(ctx, rid, []Choice{{ItemID: itemID, VariantID: &full, AddonIDs: []uuid.UUID{egg}}}, nil)
+	pc, err := svc.PriceLines(ctx, rid, []Choice{{ItemID: itemID, VariantID: &full, AddonIDs: []uuid.UUID{egg}}}, nil, PriceWhen{})
 	if err != nil {
 		t.Fatal(err)
 	}

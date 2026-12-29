@@ -99,6 +99,7 @@ type orderEvent struct {
 	RefundPaise   int64      `json:"refund_paise"`
 	TotalPaise    int64      `json:"total_paise"`
 	PaymentStatus string     `json:"payment_status"`
+	Fulfilment    string     `json:"fulfilment"`
 	At            time.Time  `json:"at"`
 }
 
@@ -238,6 +239,14 @@ func (s *Service) onOrder(ctx context.Context, e orderEvent) error {
 	switch e.Status {
 	case "accepted", "picked_up", "delivered", "rejected":
 		tmpl = "order." + e.Status
+		if e.Status == "delivered" && e.Fulfilment == "pickup" {
+			tmpl = "order.collected"
+		}
+	case "ready":
+		if e.Fulfilment != "pickup" {
+			return nil // the rider's news, not the customer's
+		}
+		tmpl = "order.ready"
 	case "cancelled":
 		if e.Fault == "customer" {
 			return nil // they cancelled it themselves (or never paid): no need to tell them

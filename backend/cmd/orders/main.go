@@ -120,8 +120,10 @@ func run(log *slog.Logger) error {
 	} else {
 		svc.SetBlobs(blob.Disk{Dir: config.Env("BLOB_DIR", "./data/blobs")})
 	}
+	svc.SetWebURL(config.Env("CUSTOMER_WEB_URL", "http://localhost:3002"))
 	go pay.Run(ctx)
 	go svc.RunPaymentExpiry(ctx)
+	go svc.RunScheduled(ctx)                                                    // orders for a later slot reach their kitchens (#35)
 	go svc.RunAcceptTimeout(ctx)                                                // orders the kitchen never answered (#29)
 	go privacy.RunErasures(ctx, pool, "orders", 15*time.Second, svc.Erase, log) // deleted accounts (#31)
 

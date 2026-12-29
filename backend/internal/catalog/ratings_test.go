@@ -12,6 +12,10 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/cache"
 )
 
+func (f *fakeQuerier) SetRestaurantPickup(context.Context, catalogdb.SetRestaurantPickupParams) (int64, error) {
+	return 1, nil
+}
+
 func (f *fakeQuerier) SetRestaurantRating(_ context.Context, p catalogdb.SetRestaurantRatingParams) (int64, error) {
 	f.calls++
 	r, ok := f.restaurants[p.ID]

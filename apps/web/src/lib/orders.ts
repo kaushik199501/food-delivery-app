@@ -1,8 +1,7 @@
 "use client";
 
-import type { Order, OrderStatus } from "@fd/api-client";
+import type { Order } from "@fd/api-client";
 import { reorderLines } from "@fd/customer-core/reorder";
-import type { MessageKey } from "@fd/i18n/format";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -10,20 +9,6 @@ import { useState } from "react";
 import { useCart } from "./cart";
 import { fail } from "./place";
 import { mine, useSession } from "./session";
-
-export const STEPS: OrderStatus[] = ["placed", "accepted", "ready", "picked_up", "delivered"];
-export const STATUS_TEXT: Record<OrderStatus, MessageKey> = {
-  awaiting_payment: "order.awaitingPayment",
-  placed: "order.waiting",
-  accepted: "order.preparing",
-  ready: "order.ready",
-  picked_up: "order.pickedUp",
-  delivered: "order.delivered",
-  rejected: "order.rejected",
-  cancelled: "order.cancelled",
-};
-export const isOpen = (s: OrderStatus) => s !== "delivered" && s !== "rejected" && s !== "cancelled";
-export const isTracking = (s: OrderStatus) => s === "accepted" || s === "ready" || s === "picked_up";
 
 export function useOrder(id: string, every?: (o: Order) => number | false) {
   const { api } = useSession();

@@ -75,6 +75,43 @@ paths:
           content: { application/json: { schema: { type: object, required: [is_accepting_orders], properties: { is_accepting_orders: { type: boolean } } } } }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}/slots:
+    get:
+      operationId: listOrderSlots
+      summary: Half-hour slots an order can be scheduled for, today and the next two days; for delivery to a point, or for pickup
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: lat, in: query, schema: { type: number }, description: Required for delivery }
+        - { name: lng, in: query, schema: { type: number }, description: Required for delivery }
+        - { name: pickup, in: query, schema: { type: boolean } }
+      responses:
+        "200":
+          description: Slots, soonest first (empty when closed for new orders)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [slots]
+                properties: { slots: { type: array, items: { $ref: "#/components/schemas/OrderSlot" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/restaurants/{id}/pickup:
+    put:
+      operationId: setOffersPickup
+      summary: Let customers collect at the counter, or stop it (owner or staff)
+      security: [{ bearer: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [offers_pickup], properties: { offers_pickup: { type: boolean } } }
+      responses:
+        "200":
+          description: Saved
+          content: { application/json: { schema: { type: object, required: [offers_pickup], properties: { offers_pickup: { type: boolean } } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/restaurants/{id}/busy:
     put:
       operationId: setRestaurantBusy
@@ -1080,11 +1117,16 @@ components:
         always_open: { type: boolean }
         eta_minutes: { type: integer, description: "Cooking time (+ busy minutes) + about 4 min per km + 5 min (+ the zone's delay)" }
         busy_minutes: { type: integer, description: "Extra cooking minutes while the kitchen is busy; 0 normally" }
+    OrderSlot:
+      type: object
+      description: The food arrives (or is ready to collect) in this half hour.
+      required: [start, end]
+      properties: { start: { type: string, format: date-time }, end: { type: string, format: date-time } }
     Restaurant:
       type: object
       required: [id, slug, name, description, cuisines, address, area, avg_cost_for_two_paise, rating,
                  rating_count, prep_time_minutes, is_pure_veg, is_accepting_orders, image_url, lat, lng,
-                 busy_minutes, busy_until]
+                 busy_minutes, busy_until, offers_pickup]
       properties:
         id: { type: string, format: uuid }
         slug: { type: string }
@@ -1103,6 +1145,7 @@ components:
         lat: { type: number }
         lng: { type: number }
         busy_minutes: { type: integer, description: "Extra cooking minutes while the kitchen is busy; 0 normally" }
+        offers_pickup: { type: boolean, description: Customers can collect at the counter }
         busy_until: { type: string, format: date-time, nullable: true, description: "When busy mode ends (null when not busy)" }
     Window:
       type: object

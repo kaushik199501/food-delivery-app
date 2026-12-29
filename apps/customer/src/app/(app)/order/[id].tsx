@@ -1,12 +1,14 @@
 import type { Order, OrderStatus } from "@fd/api-client";
-import { formatMoney, type MessageKey } from "@fd/i18n";
+import { directionsUrl, hasRider, isOpenStatus as isOpen, slotText, statusKey, stepKey, stepsOf } from "@fd/customer-core/orderKinds";
+import { formatMoney } from "@fd/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Alert, Linking, ScrollView, Share, StyleSheet, View } from "react-native";
 
 import { BillDetails } from "@/components/BillDetails";
 import { VegMark } from "@/components/food";
+import { SlotSheet } from "@/components/SlotSheet";
 import { RiderTracker } from "@/components/tracker";
 import { Button, Screen, T } from "@/components/ui";
 import { reasonText } from "@fd/customer-core/reasons";
@@ -21,28 +23,6 @@ import { reorderLines } from "@fd/customer-core/reorder";
 import { type RiderPing, useOrderLive } from "@/lib/realtime";
 import { api } from "@/lib/session";
 import { colors, fontFamily, radius, space } from "@/lib/theme";
-
-const STEPS: OrderStatus[] = ["placed", "accepted", "ready", "picked_up", "delivered"];
-const STATUS_TEXT: Record<OrderStatus, MessageKey> = {
-  awaiting_payment: "order.awaitingPayment",
-  placed: "order.waiting",
-  accepted: "order.preparing",
-  ready: "order.ready",
-  picked_up: "order.pickedUp",
-  delivered: "order.delivered",
-  rejected: "order.rejected",
-  cancelled: "order.cancelled",
-};
-const STEP_TEXT: Record<string, MessageKey> = {
-  placed: "order.placed",
-  accepted: "order.accepted",
-  ready: "order.ready",
-  picked_up: "order.pickedUp",
-  delivered: "order.delivered",
-};
-
-const isOpen = (s: OrderStatus) => s !== "delivered" && s !== "rejected" && s !== "cancelled";
-const tracking = (s: OrderStatus) => s === "accepted" || s === "ready" || s === "picked_up";
 
 /**
  * Live order status. Changes and the rider's position arrive over the socket;
@@ -88,7 +68,7 @@ export default function OrderScreen() {
       if (error || !data) return null;
       return data;
     },
-    enabled: !!order.data && tracking(order.data.status),
+    enabled: !!order.data && hasRider(order.data),
     refetchInterval: live.connected ? 60_000 : 10_000,
   });
   // Masked call: our number plus a PIN, so neither side sees the other's number.
@@ -158,12 +138,32 @@ export default function OrderScreen() {
     onMutate: async () => {
       await qc.cancelQueries({ queryKey: ["order", id] });
       const prev = qc.getQueryData<Order>(["order", id]);
-      if (prev) qc.setQueryData<Order>(["order", id], { ...prev, status: "placed", payment_method: "cod" });
+      if (prev) qc.setQueryData<Order>(["order", id], { ...prev, status: prev.scheduled_for ? "scheduled" : "placed", payment_method: "cod" });
       return { prev };
     },
     onError: (_e, _v, ctx) => {
       if (ctx?.prev) qc.setQueryData(["order", id], ctx.prev);
       Alert.alert(t("common.error"));
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ["order", id] }),
+  });
+
+  // A new time shows at once; it goes back if the server refuses.
+  const [moving, setMoving] = useState(false);
+  const move = useMutation({
+    mutationFn: async (scheduled_for: string) => {
+      const { error } = await api.orders.POST("/v1/orders/{id}/schedule", { params: { path: { id } }, body: { scheduled_for } });
+      if (error) throw Object.assign(new Error(error.error.message), { body: error });
+    },
+    onMutate: async (scheduled_for: string) => {
+      await qc.cancelQueries({ queryKey: ["order", id] });
+      const prev = qc.getQueryData<Order>(["order", id]);
+      if (prev) qc.setQueryData<Order>(["order", id], { ...prev, scheduled_for });
+      return { prev };
+    },
+    onError: (e: Error & { body?: { error?: { code?: string } } }, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["order", id], ctx.prev);
+      Alert.alert(t(errorKey(e.body)));
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["order", id] }),
   });
@@ -241,7 +241,9 @@ export default function OrderScreen() {
   }
 
   const o = order.data;
-  const reached = STEPS.indexOf(o.status);
+  const pickup = o.fulfilment === "pickup";
+  const steps = stepsOf(o);
+  const reached = steps.indexOf(o.status);
   const semibold = { fontFamily: fontFamily(locale, "semibold") };
 
   return (
@@ -250,12 +252,16 @@ export default function OrderScreen() {
         <Button kind="link" title={`‹ ${t("order.backHome")}`} onPress={() => router.replace("/")} />
         <T variant="muted">{t("order.code", { code: o.code })}</T>
         <T variant="title" accessibilityRole="header" accessibilityLiveRegion="polite">
-          {t(STATUS_TEXT[o.status])}
+          {t(statusKey(o.status, o.fulfilment))}
         </T>
         <T variant="muted">{o.restaurant_name}</T>
-        {o.arrive_by && o.status !== "awaiting_payment" ? (
-          <T style={semibold}>{t("order.arriveBy", { time: clockTime(locale, o.arrive_by) })}</T>
+        {!isOpen(o.status) ? null : o.scheduled_for ? (
+          <T style={semibold}>{slotText(t, locale, o.scheduled_for)}</T>
+        ) : o.arrive_by && o.status !== "awaiting_payment" ? (
+          <T style={semibold}>{t(pickup ? "how.readyBy" : "order.arriveBy", { time: clockTime(locale, o.arrive_by) })}</T>
         ) : null}
+
+        {o.receiver ? <T>{t("gift.for", { name: o.receiver.name })}</T> : null}
 
         {o.status === "awaiting_payment" ? (
           <View style={styles.payBox}>
@@ -275,15 +281,36 @@ export default function OrderScreen() {
                 pay.mutate();
               }}
             />
-            <Button kind="link" title={t("order.payCash")} loading={payCash.isPending} onPress={() => payCash.mutate()} />
+            {pickup || o.hide_bill ? null : <Button kind="link" title={t("order.payCash")} loading={payCash.isPending} onPress={() => payCash.mutate()} />}
+          </View>
+        ) : null}
+
+        {o.status === "scheduled" ? (
+          <View style={styles.box}>
+            <T>{t("when.changeHint")}</T>
+            <Button kind="link" title={t("when.change")} loading={move.isPending} onPress={() => setMoving(true)} />
+          </View>
+        ) : null}
+
+        {o.track_url && o.receiver && isOpen(o.status) && o.status !== "awaiting_payment" ? (
+          <View style={styles.box}>
+            <T>{t("gift.shareHint", { name: o.receiver.name })}</T>
+            <Button
+              title={t("gift.share")}
+              onPress={() => void Share.share({ message: t("gift.shareText", { name: o.receiver!.name, url: o.track_url! }) }).catch(() => undefined)}
+            />
           </View>
         ) : null}
 
         {o.delivery_otp && isOpen(o.status) && o.status !== "awaiting_payment" ? (
-          <View style={styles.otp} accessible accessibilityLabel={t("order.deliveryOtp", { otp: o.delivery_otp.split("").join(" ") })}>
-            <T>{t("order.deliveryOtp", { otp: "" }).replace(/[:：]\s*$/, "")}</T>
+          <View style={styles.otp} accessible accessibilityLabel={pickup ? `${t("how.code")}: ${o.delivery_otp.split("").join(" ")}` : t("order.deliveryOtp", { otp: o.delivery_otp.split("").join(" ") })}>
+            <T>{pickup ? t("how.code") : t("order.deliveryOtp", { otp: "" }).replace(/[:：]\s*$/, "")}</T>
             <T style={[styles.otpDigits, semibold]}>{o.delivery_otp}</T>
           </View>
+        ) : null}
+
+        {pickup && isOpen(o.status) && o.status !== "awaiting_payment" ? (
+          <Button title={t("how.directions")} onPress={() => void Linking.openURL(directionsUrl(o.restaurant_lat, o.restaurant_lng)).catch(() => undefined)} />
         ) : null}
 
         {o.rider_id && isOpen(o.status) ? (
@@ -306,14 +333,14 @@ export default function OrderScreen() {
           </View>
         ) : null}
 
-        {tracking(o.status) ? <RiderTracker order={o} rider={riderAt} searching={rider.data?.searching ?? !o.rider_id} /> : null}
+        {hasRider(o) ? <RiderTracker order={o} rider={riderAt} searching={rider.data?.searching ?? !o.rider_id} /> : null}
 
         {isOpen(o.status) || o.status === "delivered" ? (
           <View style={styles.box}>
-            {STEPS.map((s, i) => (
+            {steps.map((s, i) => (
               <View key={s} style={styles.step}>
                 <View style={[styles.dot, i <= reached && styles.dotOn]} />
-                <T style={[styles.flex, i <= reached ? semibold : styles.muted]}>{t(STEP_TEXT[s]!)}</T>
+                <T style={[styles.flex, i <= reached ? semibold : styles.muted]}>{t(stepKey(s, o.fulfilment))}</T>
                 {i <= reached ? <T variant="muted">{stepTime(s)}</T> : null}
               </View>
             ))}
@@ -351,7 +378,7 @@ export default function OrderScreen() {
             </View>
           ))}
           <View style={styles.divider} />
-          <BillDetails bill={o.bill} />
+          <BillDetails bill={o.bill} pickup={pickup} />
           <T variant="muted">
             {o.payment_method === "cod" && o.payment_status === "pending"
               ? t("order.paidCash", { amount: formatMoney(locale, o.bill.total_paise) })
@@ -361,6 +388,15 @@ export default function OrderScreen() {
           </T>
         </View>
       </ScrollView>
+      <SlotSheet
+        visible={moving}
+        restaurantId={o.restaurant_id}
+        at={{ lat: o.delivery_lat ?? o.restaurant_lat, lng: o.delivery_lng ?? o.restaurant_lng }}
+        fulfilment={o.fulfilment}
+        value={o.scheduled_for}
+        onPick={(at) => move.mutate(at)}
+        onClose={() => setMoving(false)}
+      />
       {!isOpen(o.status) ? (
         <View style={styles.footer}>
           {o.status === "delivered" ? (

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -45,6 +46,7 @@ func (h *Handler) Routes(r chi.Router) {
 	r.Get("/v1/home", h.home)
 	r.Get("/v1/search", h.search)
 	r.Get("/v1/restaurants/{id}", h.restaurantPage)
+	r.Get("/v1/restaurants/{id}/slots", h.slots)
 	r.Get("/v1/serviceability", h.serviceability)
 	r.Get("/v1/zones", h.zoneNames)
 	r.Group(func(r chi.Router) {
@@ -53,6 +55,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Put("/v1/restaurants/{id}/hours", h.putHours)
 		r.Put("/v1/restaurants/{id}/accepting-orders", h.setAccepting)
 		r.Put("/v1/restaurants/{id}/busy", h.setBusy)
+		r.Put("/v1/restaurants/{id}/pickup", h.setPickup)
 		r.Put("/v1/restaurants/{id}/items/{itemID}/availability", h.setAvailable)
 	})
 	r.Group(func(r chi.Router) {
@@ -196,6 +199,8 @@ func (h *Handler) priceCheck(w http.ResponseWriter, r *http.Request) {
 		RestaurantID uuid.UUID  `json:"restaurant_id"`
 		Lines        []Choice   `json:"lines"`
 		DeliverTo    *geo.Point `json:"deliver_to"`
+		At           *time.Time `json:"at"`
+		Pickup       bool       `json:"pickup"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b); err != nil || len(b.Lines) == 0 || len(b.Lines) > 100 {
 		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "restaurant_id and 1 to 100 lines are required")
@@ -207,7 +212,7 @@ func (h *Handler) priceCheck(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	pc, err := h.svc.PriceLines(r.Context(), b.RestaurantID, b.Lines, b.DeliverTo)
+	pc, err := h.svc.PriceLines(r.Context(), b.RestaurantID, b.Lines, b.DeliverTo, PriceWhen{At: b.At, Pickup: b.Pickup})
 	if errors.Is(err, ErrNotFound) {
 		httpx.Fail(w, http.StatusNotFound, "not_found", "restaurant not found")
 		return

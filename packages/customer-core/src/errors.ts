@@ -34,6 +34,14 @@ export function errorKey(body: unknown): MessageKey {
       return "cart.couponInvalid";
     case "wallet_low":
       return "cart.walletLow";
+    case "slot_unavailable":
+      return "when.gone";
+    case "too_late_to_change":
+      return "when.locked";
+    case "pickup_unavailable":
+      return "how.unavailable";
+    case "prepay_only":
+      return "order.prepayOnly";
     case "payment_expired":
       return "order.paymentExpired";
     case "not_awaiting_payment":

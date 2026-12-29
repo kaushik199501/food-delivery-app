@@ -76,7 +76,7 @@ const adminListRestaurants = `-- name: AdminListRestaurants :many
 SELECT
     r.id, r.slug, r.name, r.description, r.cuisines, r.address, r.area,
     r.avg_cost_for_two_paise, r.rating, r.rating_count, r.prep_time_minutes,
-    r.is_pure_veg, r.is_accepting_orders, r.image_url,
+    r.is_pure_veg, r.is_accepting_orders, r.offers_pickup, r.image_url,
     CASE WHEN r.busy_until > now() THEN r.busy_extra_minutes ELSE 0 END::int AS busy_minutes,
     CASE WHEN r.busy_until > now() THEN r.busy_until END::timestamptz AS busy_until,
     ST_Y(r.location::geometry)::float8 AS lat,
@@ -107,6 +107,7 @@ type AdminListRestaurantsRow struct {
 	PrepTimeMinutes    int32              `json:"prep_time_minutes"`
 	IsPureVeg          bool               `json:"is_pure_veg"`
 	IsAcceptingOrders  bool               `json:"is_accepting_orders"`
+	OffersPickup       bool               `json:"offers_pickup"`
 	ImageUrl           string             `json:"image_url"`
 	BusyMinutes        int32              `json:"busy_minutes"`
 	BusyUntil          pgtype.Timestamptz `json:"busy_until"`
@@ -138,6 +139,7 @@ func (q *Queries) AdminListRestaurants(ctx context.Context, arg AdminListRestaur
 			&i.PrepTimeMinutes,
 			&i.IsPureVeg,
 			&i.IsAcceptingOrders,
+			&i.OffersPickup,
 			&i.ImageUrl,
 			&i.BusyMinutes,
 			&i.BusyUntil,
@@ -803,7 +805,7 @@ const getRestaurant = `-- name: GetRestaurant :one
 SELECT
     r.id, r.slug, r.name, r.description, r.cuisines, r.address, r.area,
     r.avg_cost_for_two_paise, r.rating, r.rating_count, r.prep_time_minutes,
-    r.is_pure_veg, r.is_accepting_orders, r.image_url,
+    r.is_pure_veg, r.is_accepting_orders, r.offers_pickup, r.image_url,
     CASE WHEN r.busy_until > now() THEN r.busy_extra_minutes ELSE 0 END::int AS busy_minutes,
     CASE WHEN r.busy_until > now() THEN r.busy_until END::timestamptz AS busy_until,
     ST_Y(r.location::geometry)::float8 AS lat,
@@ -826,6 +828,7 @@ type GetRestaurantRow struct {
 	PrepTimeMinutes    int32              `json:"prep_time_minutes"`
 	IsPureVeg          bool               `json:"is_pure_veg"`
 	IsAcceptingOrders  bool               `json:"is_accepting_orders"`
+	OffersPickup       bool               `json:"offers_pickup"`
 	ImageUrl           string             `json:"image_url"`
 	BusyMinutes        int32              `json:"busy_minutes"`
 	BusyUntil          pgtype.Timestamptz `json:"busy_until"`
@@ -850,6 +853,7 @@ func (q *Queries) GetRestaurant(ctx context.Context, id uuid.UUID) (GetRestauran
 		&i.PrepTimeMinutes,
 		&i.IsPureVeg,
 		&i.IsAcceptingOrders,
+		&i.OffersPickup,
 		&i.ImageUrl,
 		&i.BusyMinutes,
 		&i.BusyUntil,
@@ -2289,6 +2293,23 @@ type SetRestaurantBusyParams struct {
 
 func (q *Queries) SetRestaurantBusy(ctx context.Context, arg SetRestaurantBusyParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setRestaurantBusy, arg.ExtraMinutes, arg.Until, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setRestaurantPickup = `-- name: SetRestaurantPickup :execrows
+UPDATE catalog.restaurants SET offers_pickup = $1, updated_at = now() WHERE id = $2
+`
+
+type SetRestaurantPickupParams struct {
+	OffersPickup bool      `json:"offers_pickup"`
+	ID           uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SetRestaurantPickup(ctx context.Context, arg SetRestaurantPickupParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRestaurantPickup, arg.OffersPickup, arg.ID)
 	if err != nil {
 		return 0, err
 	}

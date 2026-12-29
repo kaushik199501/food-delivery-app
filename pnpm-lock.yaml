@@ -208,6 +208,9 @@ importers:
       '@fd/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@fd/customer-core':
+        specifier: workspace:*
+        version: link:../../packages/customer-core
       '@fd/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -293,6 +296,9 @@ importers:
       '@fd/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@fd/customer-core':
+        specifier: workspace:*
+        version: link:../../packages/customer-core
       '@fd/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n

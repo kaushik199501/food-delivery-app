@@ -180,6 +180,7 @@ type CatalogRestaurant struct {
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 	BusyExtraMinutes   int16              `json:"busy_extra_minutes"`
 	BusyUntil          pgtype.Timestamptz `json:"busy_until"`
+	OffersPickup       bool               `json:"offers_pickup"`
 }
 
 type CatalogRestaurantHour struct {
@@ -638,6 +639,14 @@ type OrdersOrder struct {
 	RefundPaise             int64              `json:"refund_paise"`
 	RestaurantCompensated   bool               `json:"restaurant_compensated"`
 	RestaurantPenaltyPaise  int64              `json:"restaurant_penalty_paise"`
+	Fulfilment              string             `json:"fulfilment"`
+	ScheduledFor            pgtype.Timestamptz `json:"scheduled_for"`
+	ReleaseAt               pgtype.Timestamptz `json:"release_at"`
+	ReceiverName            string             `json:"receiver_name"`
+	ReceiverPhone           string             `json:"receiver_phone"`
+	GiftMessage             string             `json:"gift_message"`
+	HideBill                bool               `json:"hide_bill"`
+	TrackToken              pgtype.Text        `json:"track_token"`
 }
 
 type OrdersOrderItem struct {
