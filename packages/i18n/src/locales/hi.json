@@ -1777,5 +1777,22 @@
   "rest.pos.s.picked_up": "ले गए",
   "rest.pos.s.delivered": "पहुँच गया",
   "rest.pos.s.rejected": "अस्वीकार",
-  "rest.pos.s.cancelled": "रद्द"
+  "rest.pos.s.cancelled": "रद्द",
+  "rider.offers.addTitle": "अपनी ट्रिप में जोड़ें",
+  "rider.offers.addPay": "इस ट्रिप की कमाई के ऊपर {amount} और",
+  "rider.offers.addExtra": "ट्रिप लगभग {distance} लंबी होगी। दोनों के लिए समय है।",
+  "rider.offers.addNone": "उसी रास्ते पर, कोई अतिरिक्त दूरी नहीं। दोनों के लिए समय है।",
+  "rider.offers.addAccept": "ऑर्डर जोड़ें",
+  "rider.stops.title": "इस ट्रिप में 2 ऑर्डर",
+  "rider.stops.pay": "कमाई {amount}",
+  "rider.stops.pickup": "{code} उठाएँ",
+  "rider.stops.drop": "{code} पहुँचाएँ",
+  "rider.stops.ready": "{time} तक तैयार",
+  "rider.stops.by": "{time} तक पहुँचें",
+  "rider.stops.done": "हो गया",
+  "rider.stops.hint": "सबसे अच्छे क्रम में। खोलने के लिए टैप करें।",
+  "rider.stops.mark": "थैले अलग रखें: देने से पहले ऑर्डर कोड मिलाएँ।",
+  "rider.stops.next": "अगली डिलीवरी पर जाएँ",
+  "rider.earnings.shared": "एक ट्रिप में दो ऑर्डर",
+  "track.otherStop": "डिलीवरी पार्टनर पहले पास में एक ऑर्डर देंगे, फिर आपके पास आएँगे।"
 }

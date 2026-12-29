@@ -64,6 +64,12 @@ paths:
       parameters: [{ $ref: "#/components/parameters/OrderID" }]
       responses:
         "204": { description: Declined }
+  /v1/dispatch/rider/trip:
+    get:
+      operationId: getRiderTrip
+      summary: The trip in hand as ordered stops, one or two orders (rider)
+      responses:
+        "200": { description: Current trip, content: { application/json: { schema: { $ref: "#/components/schemas/CurrentTrip" } } } }
   /v1/dispatch/rider/trips:
     get:
       operationId: listRiderTrips
@@ -411,7 +417,7 @@ components:
         busy_order_id: { type: string, format: uuid }
     LiveJob:
       type: object
-      required: [order_id, code, status, picked_up, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, round, created_at]
+      required: [order_id, code, status, picked_up, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, shared, round, created_at]
       properties:
         order_id: { type: string, format: uuid }
         code: { type: string }
@@ -423,6 +429,7 @@ components:
         pickup_lng: { type: number }
         drop_lat: { type: number }
         drop_lng: { type: number }
+        shared: { type: boolean, description: On one trip with another order }
         round: { type: integer, description: Offer rounds so far (searching trips) }
         created_at: { type: string, format: date-time }
     Live:
@@ -624,7 +631,7 @@ components:
         hospital_cover_paise: { type: integer, format: int64, minimum: 0 }
     Offer:
       type: object
-      required: [order_id, order_code, pickup_lat, pickup_lng, drop_lat, drop_lng, pickup_m, trip_m, payout_paise, expires_at]
+      required: [order_id, order_code, pickup_lat, pickup_lng, drop_lat, drop_lng, pickup_m, trip_m, payout_paise, expires_at, added]
       properties:
         order_id: { type: string, format: uuid }
         order_code: { type: string }
@@ -636,6 +643,25 @@ components:
         trip_m: { type: integer, description: "Restaurant to customer" }
         payout_paise: { type: integer, format: int64 }
         expires_at: { type: string, format: date-time }
+        added: { type: boolean, description: "Joins the trip in hand; payout_paise is on top of what that trip pays" }
+        extra_m: { type: integer, description: "How much longer the trip gets (added orders)" }
+    CurrentTrip:
+      type: object
+      required: [stops, payout_paise]
+      properties:
+        stops: { type: array, items: { $ref: "#/components/schemas/Stop" }, description: "In the order to visit them; empty when free" }
+        payout_paise: { type: integer, format: int64, description: "For every order on the trip" }
+    Stop:
+      type: object
+      required: [kind, order_id, order_code, lat, lng, done]
+      properties:
+        kind: { type: string, enum: [pickup, drop] }
+        order_id: { type: string, format: uuid }
+        order_code: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+        done: { type: boolean }
+        by: { type: string, format: date-time, description: "Food ready by (pickup) or promised by (drop)" }
     TripStatus: { type: string, enum: [searching, assigned, delivered, undeliverable, cancelled] }
     Trip:
       type: object
@@ -650,6 +676,7 @@ components:
         finished_at: { type: string, format: date-time }
         tip_paise: { type: integer, format: int64, description: "The customer's tip, all of it the rider's" }
         cash_paise: { type: integer, format: int64, description: "Collected at the door" }
+        shared: { type: boolean, description: "Delivered on one trip with another order" }
     RiderPosition:
       type: object
       required: [order_id, searching]
@@ -659,10 +686,11 @@ components:
         rider_id: { type: string, format: uuid }
         lat: { type: number }
         lng: { type: number }
+        other_stop_first: { type: boolean, description: "The rider drops another order off before this one" }
     DispatchSettings:
       type: object
       additionalProperties: false
-      required: [offer_ttl_seconds, riders_per_round, base_payout_paise, per_km_paise, min_payout_paise, max_payout_paise]
+      required: [offer_ttl_seconds, riders_per_round, base_payout_paise, per_km_paise, min_payout_paise, max_payout_paise, batching, batch_base_paise, batch_max_extra_m]
       properties:
         offer_ttl_seconds: { type: integer, minimum: 10, maximum: 120, description: "How long a rider has to accept" }
         riders_per_round: { type: integer, minimum: 1, maximum: 20 }
@@ -670,3 +698,6 @@ components:
         per_km_paise: { type: integer, format: int64 }
         min_payout_paise: { type: integer, format: int64 }
         max_payout_paise: { type: integer, format: int64 }
+        batching: { type: boolean, description: "Offer a second nearby order to a rider on the way to pick up" }
+        batch_base_paise: { type: integer, format: int64, description: "Pay for the added order, plus the per-km pay for the extra distance" }
+        batch_max_extra_m: { type: integer, minimum: 0, maximum: 10000, description: "How much longer a trip may get" }

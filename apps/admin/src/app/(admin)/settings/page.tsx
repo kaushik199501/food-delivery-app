@@ -205,6 +205,23 @@ const DISPATCH: Field[] = [
   { key: "per_km_paise", label: "Rider pay per km", unit: "rupees" },
   { key: "min_payout_paise", label: "Minimum trip pay", unit: "rupees" },
   { key: "max_payout_paise", label: "Maximum trip pay", unit: "rupees" },
+  {
+    key: "batching",
+    label: "Offer a second order on the way",
+    unit: "yesno",
+    hint: "Only when both customers still get their food by the promised time",
+  },
+  {
+    key: "batch_base_paise",
+    label: "Pay for the second order",
+    unit: "rupees",
+    hint: "Plus the pay per km for the extra distance. The first order's pay never changes.",
+  },
+  {
+    key: "batch_max_extra_m",
+    label: "Longest detour for a second order",
+    unit: "metres",
+  },
 ];
 
 // Money is stored in paise; people type rupees.

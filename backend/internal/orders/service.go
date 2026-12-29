@@ -1151,6 +1151,10 @@ type Event struct {
 	DeliveryLat   float64    `json:"delivery_lat"`
 	DeliveryLng   float64    `json:"delivery_lng"`
 	PrepMinutes   *int32     `json:"prep_time_minutes,omitempty"`
+	// Added in #49, for dispatch: when the food should be ready and when the
+	// customer was told it arrives.
+	ReadyBy  *time.Time `json:"ready_by,omitempty"`
+	ArriveBy *time.Time `json:"arrive_by,omitempty"`
 	// The bill, so the ledger can book an order without calling back.
 	ItemsTotalPaise  int64 `json:"items_total_paise"`
 	DeliveryFeePaise int64 `json:"delivery_fee_paise"`
@@ -1216,6 +1220,11 @@ func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.O
 		p := o.PrepTimeMinutes.Int32
 		e.PrepMinutes = &p
 	}
+	if e.ReadyBy = o.ReadyAt; e.ReadyBy == nil && o.AcceptedAt != nil && o.PrepTimeMinutes.Valid {
+		t := o.AcceptedAt.Add(time.Duration(o.PrepTimeMinutes.Int32) * time.Minute)
+		e.ReadyBy = &t
+	}
+	e.ArriveBy = arriveBy(o)
 	b, err := json.Marshal(e)
 	if err != nil {
 		return err

@@ -24,6 +24,9 @@ Background location needs a development build (Expo Go can't run it):
    also with the screen off.
 3. **Offers** pop up with the payout, the distance to the restaurant and to the customer,
    and a 30-second countdown. Accept or Skip. If someone else was faster, the app says so.
+   On the way to a restaurant, **Add to your trip** may appear: a second order the same way, with the extra pay
+   and the extra distance. Take it only if you like; your first order's pay stays the same.
+   With two orders the trip screen lists the stops in the best order with times. Tap a stop to open it.
 4. **Go to the restaurant**: Navigate opens Google Maps. Show the big pickup code at the counter;
    the screen shows whether the food is still cooking or packed. The restaurant types the code to hand over.
 5. **Deliver**: Navigate to the address, read the note, collect cash if it's cash on delivery

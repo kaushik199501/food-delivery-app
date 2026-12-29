@@ -1,7 +1,7 @@
 -- name: CreateJob :one
 -- Returns no row when the job already exists (event redelivered).
-INSERT INTO dispatch.jobs (order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, cash_paise, tip_paise)
-VALUES (@order_id, @order_code, @customer_id, @restaurant_id, @pickup_lat, @pickup_lng, @drop_lat, @drop_lng, @trip_m, @payout_paise, @cash_paise, @tip_paise)
+INSERT INTO dispatch.jobs (order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, cash_paise, tip_paise, promised_at, ready_by)
+VALUES (@order_id, @order_code, @customer_id, @restaurant_id, @pickup_lat, @pickup_lng, @drop_lat, @drop_lng, @trip_m, @payout_paise, @cash_paise, @tip_paise, @promised_at, @ready_by)
 ON CONFLICT (order_id) DO NOTHING
 RETURNING *;
 
@@ -30,7 +30,10 @@ WHERE order_id = @order_id AND status = 'searching'
 RETURNING *;
 
 -- name: ReleaseJob :exec
-UPDATE dispatch.jobs SET status = 'searching', rider_id = NULL, assigned_at = NULL, round_at = NULL
+-- Back to searching, at its full pay if it had joined another trip.
+UPDATE dispatch.jobs SET status = 'searching', rider_id = NULL, assigned_at = NULL, round_at = NULL,
+    trip_id = NULL, pickup_seq = 1, drop_seq = 1,
+    payout_paise = coalesce(full_payout_paise, payout_paise), full_payout_paise = NULL
 WHERE order_id = @order_id AND status = 'assigned' AND rider_id = @rider_id;
 
 -- name: FinishJob :one
@@ -40,11 +43,12 @@ RETURNING *;
 
 -- name: ReOffer :exec
 -- Sends (or sends again, in a later round) the job to one rider.
-INSERT INTO dispatch.offers (order_id, rider_id, round, pickup_m, expires_at)
-VALUES (@order_id, @rider_id, @round, @pickup_m, @expires_at)
+INSERT INTO dispatch.offers (order_id, rider_id, round, pickup_m, expires_at, batch_paise, extra_m)
+VALUES (@order_id, @rider_id, @round, @pickup_m, @expires_at, sqlc.narg(batch_paise), @extra_m)
 ON CONFLICT (order_id, rider_id) DO UPDATE
 SET status = 'offered', round = EXCLUDED.round, pickup_m = EXCLUDED.pickup_m,
-    offered_at = now(), expires_at = EXCLUDED.expires_at, responded_at = NULL
+    offered_at = now(), expires_at = EXCLUDED.expires_at, responded_at = NULL,
+    batch_paise = EXCLUDED.batch_paise, extra_m = EXCLUDED.extra_m
 WHERE dispatch.offers.status <> 'accepted';
 
 -- name: OfferedRiders :many
@@ -66,7 +70,9 @@ WHERE order_id = @order_id AND status = 'offered';
 
 -- name: ListRiderOffers :many
 SELECT o.order_id, o.pickup_m, o.offered_at, o.expires_at,
-       j.order_code, j.pickup_lat, j.pickup_lng, j.drop_lat, j.drop_lng, j.trip_m, j.payout_paise
+       j.order_code, j.pickup_lat, j.pickup_lng, j.drop_lat, j.drop_lng, j.trip_m,
+       coalesce(o.batch_paise, j.payout_paise)::bigint AS payout_paise,
+       (o.batch_paise IS NOT NULL)::boolean AS added, o.extra_m
 FROM dispatch.offers o
 JOIN dispatch.jobs j ON j.order_id = o.order_id
 WHERE o.rider_id = @rider_id AND o.status = 'offered' AND o.expires_at > now() AND j.status = 'searching'
@@ -92,6 +98,60 @@ LIMIT @max_trips;
 -- name: SetPickedUp :exec
 UPDATE dispatch.jobs SET picked_up_at = now()
 WHERE order_id = @order_id AND status = 'assigned' AND picked_up_at IS NULL;
+
+-- name: SetReady :exec
+-- The kitchen says the food is ready.
+UPDATE dispatch.jobs SET ready_by = now() WHERE order_id = @order_id AND status IN ('searching', 'assigned');
+
+-- ---------- Two orders on one trip (#49) ----------
+
+-- name: ActiveJobs :many
+-- What the rider has now, in the order they should drop it off.
+SELECT * FROM dispatch.jobs WHERE rider_id = @rider_id AND status = 'assigned' ORDER BY drop_seq, assigned_at;
+
+-- name: JoinableJobs :many
+-- Trips with one order, not picked up yet, at a kitchen in this box.
+SELECT * FROM dispatch.jobs
+WHERE status = 'assigned' AND picked_up_at IS NULL AND trip_id IS NULL AND promised_at IS NOT NULL
+  AND pickup_lat BETWEEN @lat_min AND @lat_max AND pickup_lng BETWEEN @lng_min AND @lng_max
+ORDER BY assigned_at DESC
+LIMIT 20;
+
+-- name: JobsByIDs :many
+SELECT * FROM dispatch.jobs WHERE order_id = ANY(@order_ids::uuid[]);
+
+-- name: OpenTrip :one
+-- Makes a one-order trip a shared one, if it still can be.
+UPDATE dispatch.jobs SET trip_id = order_id, pickup_seq = @pickup_seq, drop_seq = @drop_seq
+WHERE order_id = @order_id AND rider_id = @rider_id AND status = 'assigned' AND picked_up_at IS NULL AND trip_id IS NULL
+RETURNING *;
+
+-- name: ClaimForTrip :one
+UPDATE dispatch.jobs SET status = 'assigned', rider_id = @rider_id, assigned_at = now(), trip_id = @trip_id,
+    pickup_seq = @pickup_seq, drop_seq = @drop_seq, full_payout_paise = payout_paise, payout_paise = @payout_paise
+WHERE order_id = @order_id AND status = 'searching'
+RETURNING *;
+
+-- name: LeaveTrip :exec
+-- The other order fell away: this one is an ordinary trip again, at full pay.
+UPDATE dispatch.jobs SET trip_id = NULL, pickup_seq = 1, drop_seq = 1,
+    payout_paise = coalesce(full_payout_paise, payout_paise), full_payout_paise = NULL
+WHERE trip_id = @trip_id AND order_id <> @order_id AND status = 'assigned';
+
+-- name: OpenOffersOf :many
+SELECT * FROM dispatch.offers WHERE rider_id = @rider_id AND status = 'offered' AND expires_at > now();
+
+-- name: MakeBatchOffer :exec
+UPDATE dispatch.offers SET batch_paise = @batch_paise, extra_m = @extra_m
+WHERE order_id = @order_id AND rider_id = @rider_id AND status = 'offered';
+
+-- name: CloseRiderOffers :exec
+UPDATE dispatch.offers SET status = 'lost', responded_at = now() WHERE rider_id = @rider_id AND status = 'offered';
+
+-- name: EndBatchOffers :exec
+-- The trip these would have joined is over: they are ordinary offers again.
+UPDATE dispatch.offers SET batch_paise = NULL, extra_m = 0
+WHERE rider_id = @rider_id AND status = 'offered' AND batch_paise IS NOT NULL;
 
 -- name: SetJobTip :exec
 UPDATE dispatch.jobs SET tip_paise = @tip_paise WHERE order_id = @order_id;

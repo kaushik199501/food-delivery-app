@@ -299,37 +299,45 @@ type DispatchIncentiveAward struct {
 }
 
 type DispatchJob struct {
-	OrderID      uuid.UUID     `json:"order_id"`
-	OrderCode    string        `json:"order_code"`
-	CustomerID   uuid.UUID     `json:"customer_id"`
-	RestaurantID uuid.UUID     `json:"restaurant_id"`
-	PickupLat    float64       `json:"pickup_lat"`
-	PickupLng    float64       `json:"pickup_lng"`
-	DropLat      float64       `json:"drop_lat"`
-	DropLng      float64       `json:"drop_lng"`
-	TripM        int32         `json:"trip_m"`
-	PayoutPaise  int64         `json:"payout_paise"`
-	Status       string        `json:"status"`
-	RiderID      uuid.NullUUID `json:"rider_id"`
-	Round        int32         `json:"round"`
-	RoundAt      *time.Time    `json:"round_at"`
-	CreatedAt    time.Time     `json:"created_at"`
-	AssignedAt   *time.Time    `json:"assigned_at"`
-	FinishedAt   *time.Time    `json:"finished_at"`
-	CashPaise    int64         `json:"cash_paise"`
-	TipPaise     int64         `json:"tip_paise"`
-	PickedUpAt   *time.Time    `json:"picked_up_at"`
+	OrderID         uuid.UUID     `json:"order_id"`
+	OrderCode       string        `json:"order_code"`
+	CustomerID      uuid.UUID     `json:"customer_id"`
+	RestaurantID    uuid.UUID     `json:"restaurant_id"`
+	PickupLat       float64       `json:"pickup_lat"`
+	PickupLng       float64       `json:"pickup_lng"`
+	DropLat         float64       `json:"drop_lat"`
+	DropLng         float64       `json:"drop_lng"`
+	TripM           int32         `json:"trip_m"`
+	PayoutPaise     int64         `json:"payout_paise"`
+	Status          string        `json:"status"`
+	RiderID         uuid.NullUUID `json:"rider_id"`
+	Round           int32         `json:"round"`
+	RoundAt         *time.Time    `json:"round_at"`
+	CreatedAt       time.Time     `json:"created_at"`
+	AssignedAt      *time.Time    `json:"assigned_at"`
+	FinishedAt      *time.Time    `json:"finished_at"`
+	CashPaise       int64         `json:"cash_paise"`
+	TipPaise        int64         `json:"tip_paise"`
+	PickedUpAt      *time.Time    `json:"picked_up_at"`
+	PromisedAt      *time.Time    `json:"promised_at"`
+	ReadyBy         *time.Time    `json:"ready_by"`
+	TripID          uuid.NullUUID `json:"trip_id"`
+	PickupSeq       int16         `json:"pickup_seq"`
+	DropSeq         int16         `json:"drop_seq"`
+	FullPayoutPaise pgtype.Int8   `json:"full_payout_paise"`
 }
 
 type DispatchOffer struct {
-	OrderID     uuid.UUID  `json:"order_id"`
-	RiderID     uuid.UUID  `json:"rider_id"`
-	Round       int32      `json:"round"`
-	PickupM     int32      `json:"pickup_m"`
-	Status      string     `json:"status"`
-	OfferedAt   time.Time  `json:"offered_at"`
-	ExpiresAt   time.Time  `json:"expires_at"`
-	RespondedAt *time.Time `json:"responded_at"`
+	OrderID     uuid.UUID   `json:"order_id"`
+	RiderID     uuid.UUID   `json:"rider_id"`
+	Round       int32       `json:"round"`
+	PickupM     int32       `json:"pickup_m"`
+	Status      string      `json:"status"`
+	OfferedAt   time.Time   `json:"offered_at"`
+	ExpiresAt   time.Time   `json:"expires_at"`
+	RespondedAt *time.Time  `json:"responded_at"`
+	BatchPaise  pgtype.Int8 `json:"batch_paise"`
+	ExtraM      int32       `json:"extra_m"`
 }
 
 type DispatchOutbox struct {

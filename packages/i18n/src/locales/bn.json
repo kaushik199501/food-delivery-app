@@ -1777,5 +1777,22 @@
   "rest.pos.s.picked_up": "নিয়ে গেছে",
   "rest.pos.s.delivered": "পৌঁছেছে",
   "rest.pos.s.rejected": "ফেরানো",
-  "rest.pos.s.cancelled": "বাতিল"
+  "rest.pos.s.cancelled": "বাতিল",
+  "rider.offers.addTitle": "আপনার ট্রিপে যোগ করুন",
+  "rider.offers.addPay": "এই ট্রিপের পারিশ্রমিকের উপরে আরও {amount}",
+  "rider.offers.addExtra": "ট্রিপ প্রায় {distance} বাড়বে। দুটির জন্যই সময় আছে।",
+  "rider.offers.addNone": "একই পথে, বাড়তি দূরত্ব নেই। দুটির জন্যই সময় আছে।",
+  "rider.offers.addAccept": "অর্ডার যোগ করুন",
+  "rider.stops.title": "এই ট্রিপে ২টি অর্ডার",
+  "rider.stops.pay": "পাবেন {amount}",
+  "rider.stops.pickup": "{code} তুলুন",
+  "rider.stops.drop": "{code} পৌঁছে দিন",
+  "rider.stops.ready": "{time}-এর মধ্যে তৈরি",
+  "rider.stops.by": "{time}-এর মধ্যে পৌঁছান",
+  "rider.stops.done": "হয়ে গেছে",
+  "rider.stops.hint": "সবচেয়ে ভালো ক্রমে সাজানো। খুলতে ট্যাপ করুন।",
+  "rider.stops.mark": "ব্যাগ আলাদা রাখুন: দেওয়ার আগে অর্ডার কোড মিলিয়ে নিন।",
+  "rider.stops.next": "পরের ডেলিভারিতে যান",
+  "rider.earnings.shared": "এক ট্রিপে দুটি অর্ডার",
+  "track.otherStop": "ডেলিভারি পার্টনার আগে কাছেই একটি অর্ডার দিয়ে তারপর আপনার কাছে আসবেন।"
 }

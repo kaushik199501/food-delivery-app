@@ -73,11 +73,12 @@ export default function Home() {
       if (error || !data) throw new Error("offers");
       return data.offers;
     },
-    enabled: online && !busy,
+    // On a trip too: a second order on the way can be added.
+    enabled: online,
     // Pushes bring offers instantly; polling covers a dropped socket.
     refetchInterval: connected ? 20_000 : 4_000,
   });
-  const list = (offers.data ?? []).filter((o) => secondsLeft(o.expires_at, now) > 0);
+  const list = (offers.data ?? []).filter((o) => secondsLeft(o.expires_at, now) > 0 && (o.added || !busy));
 
   // Tick once a second while an offer is on screen, for the countdown.
   useEffect(() => {
@@ -130,6 +131,8 @@ export default function Home() {
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["home"] });
+      void qc.invalidateQueries({ queryKey: ["trip"] });
+      void qc.invalidateQueries({ queryKey: ["offers"] });
       router.push("/trip");
     },
     onError: (e: Error & { body?: unknown }) => {
@@ -214,32 +217,45 @@ export default function Home() {
           </Card>
         ) : null}
 
-        {online && !busy ? (
+        {online ? (
           list.length === 0 ? (
-            <Card>
-              <T>{t("rider.offers.waiting")}</T>
-              <T variant="muted">{connected ? t("rider.offers.waitingHint") : t("rider.offers.reconnecting")}</T>
-            </Card>
+            busy ? null : (
+              <Card>
+                <T>{t("rider.offers.waiting")}</T>
+                <T variant="muted">{connected ? t("rider.offers.waitingHint") : t("rider.offers.reconnecting")}</T>
+              </Card>
+            )
           ) : (
             list.map((o) => {
               const left = secondsLeft(o.expires_at, now);
               return (
                 <Card key={o.order_id} accent>
+                  {o.added ? <T variant="title">{t("rider.offers.addTitle")}</T> : null}
                   <View style={styles.offerTop}>
-                    <T style={styles.payout}>{money(o.payout_paise)}</T>
+                    <T style={o.added ? [styles.flex, styles.added] : styles.payout}>
+                      {o.added ? t("rider.offers.addPay", { amount: money(o.payout_paise) }) : money(o.payout_paise)}
+                    </T>
                     <View style={[styles.timer, left <= 10 && styles.timerLow]} accessibilityLabel={t("rider.offers.secondsLeft", { seconds: left })}>
                       <T style={styles.timerText}>{left}s</T>
                     </View>
                   </View>
-                  <T>{t("rider.offers.pickup", { distance: formatDistance(locale, o.pickup_m) })}</T>
-                  <T>{t("rider.offers.drop", { distance: formatDistance(locale, o.trip_m) })}</T>
+                  {o.added ? (
+                    <T>
+                      {(o.extra_m ?? 0) >= 100 ? t("rider.offers.addExtra", { distance: formatDistance(locale, o.extra_m ?? 0) }) : t("rider.offers.addNone")}
+                    </T>
+                  ) : (
+                    <>
+                      <T>{t("rider.offers.pickup", { distance: formatDistance(locale, o.pickup_m) })}</T>
+                      <T>{t("rider.offers.drop", { distance: formatDistance(locale, o.trip_m) })}</T>
+                    </>
+                  )}
                   <View style={styles.row}>
                     <View style={styles.flex}>
                       <Button kind="outline" title={t("rider.offers.decline")} onPress={() => decline.mutate(o)} disabled={accept.isPending} />
                     </View>
                     <View style={styles.flex2}>
                       <Button
-                        title={t("rider.offers.accept")}
+                        title={o.added ? t("rider.offers.addAccept") : t("rider.offers.accept")}
                         onPress={() => accept.mutate(o)}
                         loading={accept.isPending && accept.variables?.order_id === o.order_id}
                       />
@@ -291,13 +307,13 @@ export default function Home() {
             </View>
           </View>
           {(home.data?.today_tips_paise ?? 0) + (home.data?.today_bonus_paise ?? 0) > 0 ? (
-            <T variant="muted">
-              {t("rider.today.extra", { tips: money(home.data?.today_tips_paise ?? 0), bonus: money(home.data?.today_bonus_paise ?? 0) })}
-            </T>
+            <T variant="muted">{t("rider.today.extra", { tips: money(home.data?.today_tips_paise ?? 0), bonus: money(home.data?.today_bonus_paise ?? 0) })}</T>
           ) : null}
           {(home.data?.cash_paise ?? 0) > 0 ? (
             <View style={styles.cashLine}>
-              <T variant="muted">{t("rider.cash.holdingShort", { amount: money(home.data?.cash_paise ?? 0), limit: money(home.data?.cash_limit_paise ?? 0) })}</T>
+              <T variant="muted">
+                {t("rider.cash.holdingShort", { amount: money(home.data?.cash_paise ?? 0), limit: money(home.data?.cash_limit_paise ?? 0) })}
+              </T>
               <Progress value={(home.data?.cash_paise ?? 0) / (home.data?.cash_limit_paise || 1)} warn={overCash} label={t("rider.cash.title")} />
             </View>
           ) : null}
@@ -337,7 +353,16 @@ const styles = StyleSheet.create({
   notice: { backgroundColor: "#FFF4D6", borderRadius: radius.md, padding: space.md, gap: space.xs },
   offerTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   payout: { fontSize: 30, fontWeight: "700" },
-  timer: { minWidth: 56, height: 40, borderRadius: 20, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", paddingHorizontal: space.sm },
+  added: { fontSize: 20, fontWeight: "700" },
+  timer: {
+    minWidth: 56,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.surface,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: space.sm,
+  },
   timerLow: { backgroundColor: "#FDE2E2" },
   timerText: { fontSize: 18, fontWeight: "600" },
   big: { fontSize: 24, fontWeight: "600" },

@@ -106,6 +106,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dispatch/rider/trip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The trip in hand as ordered stops, one or two orders (rider) */
+        get: operations["getRiderTrip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/dispatch/rider/trips": {
         parameters: {
             query?: never;
@@ -566,6 +583,8 @@ export interface components {
             pickup_lng: number;
             drop_lat: number;
             drop_lng: number;
+            /** @description On one trip with another order */
+            shared: boolean;
             /** @description Offer rounds so far (searching trips) */
             round: number;
             /** Format: date-time */
@@ -842,6 +861,34 @@ export interface components {
             payout_paise: number;
             /** Format: date-time */
             expires_at: string;
+            /** @description Joins the trip in hand; payout_paise is on top of what that trip pays */
+            added: boolean;
+            /** @description How much longer the trip gets (added orders) */
+            extra_m?: number;
+        };
+        CurrentTrip: {
+            /** @description In the order to visit them; empty when free */
+            stops: components["schemas"]["Stop"][];
+            /**
+             * Format: int64
+             * @description For every order on the trip
+             */
+            payout_paise: number;
+        };
+        Stop: {
+            /** @enum {string} */
+            kind: "pickup" | "drop";
+            /** Format: uuid */
+            order_id: string;
+            order_code: string;
+            lat: number;
+            lng: number;
+            done: boolean;
+            /**
+             * Format: date-time
+             * @description Food ready by (pickup) or promised by (drop)
+             */
+            by?: string;
         };
         /** @enum {string} */
         TripStatus: "searching" | "assigned" | "delivered" | "undeliverable" | "cancelled";
@@ -867,6 +914,8 @@ export interface components {
              * @description Collected at the door
              */
             cash_paise?: number;
+            /** @description Delivered on one trip with another order */
+            shared?: boolean;
         };
         RiderPosition: {
             /** Format: uuid */
@@ -877,6 +926,8 @@ export interface components {
             rider_id?: string;
             lat?: number;
             lng?: number;
+            /** @description The rider drops another order off before this one */
+            other_stop_first?: boolean;
         };
         DispatchSettings: {
             /** @description How long a rider has to accept */
@@ -890,6 +941,15 @@ export interface components {
             min_payout_paise: number;
             /** Format: int64 */
             max_payout_paise: number;
+            /** @description Offer a second nearby order to a rider on the way to pick up */
+            batching: boolean;
+            /**
+             * Format: int64
+             * @description Pay for the added order, plus the per-km pay for the extra distance
+             */
+            batch_base_paise: number;
+            /** @description How much longer a trip may get */
+            batch_max_extra_m: number;
         };
     };
     responses: {
@@ -1053,6 +1113,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getRiderTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current trip */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentTrip"];
+                };
             };
         };
     };

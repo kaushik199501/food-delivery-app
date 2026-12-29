@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { canReassign, minutesSince, summarize } from "./live";
 
 const job = (p: Partial<LiveMap["jobs"][number]>) =>
-  ({ order_id: "o", code: "A", status: "searching", picked_up: false, restaurant_id: "r", pickup_lat: 0, pickup_lng: 0, drop_lat: 0, drop_lng: 0, round: 1, created_at: "2027-01-01T10:00:00Z", ...p }) as LiveMap["jobs"][number];
+  ({ order_id: "o", code: "A", status: "searching", picked_up: false, restaurant_id: "r", pickup_lat: 0, pickup_lng: 0, drop_lat: 0, drop_lng: 0, shared: false, round: 1, created_at: "2027-01-01T10:00:00Z", ...p }) as LiveMap["jobs"][number];
 
 describe("live map", () => {
   it("splits riders and trips", () => {

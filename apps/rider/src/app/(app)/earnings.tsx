@@ -143,6 +143,7 @@ export default function Earnings() {
                     : t("rider.earnings.inProgress")}
               </T>
               {item.tip_paise ? <T variant="muted">{t("rider.earnings.tip", { amount: money(item.tip_paise) })}</T> : null}
+              {item.shared ? <T variant="muted">{t("rider.earnings.shared")}</T> : null}
               {item.status === "undeliverable" ? <T variant="muted">{t("rider.earnings.undeliverable")}</T> : null}
             </View>
           </View>

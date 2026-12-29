@@ -311,7 +311,9 @@ function View({
                 ? t("track.finding")
                 : togo === null
                   ? t("track.assigned")
-                  : carrying
+                  : carrying && rider?.other_stop_first
+                    ? t("track.otherStop")
+                    : carrying
                     ? t("web.arriving", { minutes: etaMinutes(togo), distance: distance(togo) })
                     : t("track.toRestaurant", { distance: distance(togo) })}
             </p>

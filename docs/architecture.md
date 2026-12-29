@@ -785,6 +785,17 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
 - `delivered` closes the job and frees the rider; `cancelled`/`rejected` close every
   open offer. Payout per trip (`dispatch.Rules`): ₹25 + ₹6/km restaurant to customer,
   rounded to the rupee, between ₹30 and ₹120. Moves to admin settings with zones (#20).
+- **Two orders on one trip (#49, `dispatch/batch.go`).** A rider who has accepted one order and not picked it up yet can
+  be offered a second one from the same kitchen or one within 800 m. `planJoin` tries the four ways to visit the stops
+  (4 minutes per km, 2 minutes at each counter and door, waiting for food that isn't ready) and allows the join only if
+  both customers still get their food by `arrive_by`, the time they were promised; the order events carry it with
+  `ready_by`. The shortest way that fits wins. The first order's pay never changes; the added one pays ₹15 + ₹6 per
+  extra km, never more than it pays alone, and that amount is on the offer (`added`, `extra_m`). Two is the most.
+  Both jobs carry the same `trip_id` and their place in the line. The check runs again on accept. If one order is
+  cancelled or moved to another rider, the other goes back to its full pay (`full_payout_paise`). Free riders get the
+  same offer in the same round, so nobody waits longer for a join. Admin settings: on/off, pay, longest detour.
+- `GET /v1/dispatch/rider/trip` is the trip as ordered stops. While a rider has two orders, each location ping goes to both
+  customers, and the second one's position answer says `other_stop_first`.
 - Dispatch publishes `dispatch.offers_changed` (keyed by rider) so the realtime gateway
   can push "refresh your offers" to the rider app; the app also polls as a fallback.
 - `GET /v1/dispatch/orders/{id}/rider` gives the live rider position to the order's

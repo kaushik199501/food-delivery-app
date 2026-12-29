@@ -13,6 +13,60 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activeJobs = `-- name: ActiveJobs :many
+
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise FROM dispatch.jobs WHERE rider_id = $1 AND status = 'assigned' ORDER BY drop_seq, assigned_at
+`
+
+// ---------- Two orders on one trip (#49) ----------
+// What the rider has now, in the order they should drop it off.
+func (q *Queries) ActiveJobs(ctx context.Context, riderID uuid.NullUUID) ([]DispatchJob, error) {
+	rows, err := q.db.Query(ctx, activeJobs, riderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DispatchJob{}
+	for rows.Next() {
+		var i DispatchJob
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.OrderCode,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.PickupLat,
+			&i.PickupLng,
+			&i.DropLat,
+			&i.DropLng,
+			&i.TripM,
+			&i.PayoutPaise,
+			&i.Status,
+			&i.RiderID,
+			&i.Round,
+			&i.RoundAt,
+			&i.CreatedAt,
+			&i.AssignedAt,
+			&i.FinishedAt,
+			&i.CashPaise,
+			&i.TipPaise,
+			&i.PickedUpAt,
+			&i.PromisedAt,
+			&i.ReadyBy,
+			&i.TripID,
+			&i.PickupSeq,
+			&i.DropSeq,
+			&i.FullPayoutPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const addRiderCash = `-- name: AddRiderCash :exec
 INSERT INTO dispatch.riders (rider_id, cash_paise) VALUES ($1, $2)
 ON CONFLICT (rider_id) DO UPDATE SET cash_paise = dispatch.riders.cash_paise + EXCLUDED.cash_paise, updated_at = now()
@@ -159,10 +213,67 @@ func (q *Queries) AwardsOn(ctx context.Context, arg AwardsOnParams) ([]DispatchI
 	return items, nil
 }
 
+const claimForTrip = `-- name: ClaimForTrip :one
+UPDATE dispatch.jobs SET status = 'assigned', rider_id = $1, assigned_at = now(), trip_id = $2,
+    pickup_seq = $3, drop_seq = $4, full_payout_paise = payout_paise, payout_paise = $5
+WHERE order_id = $6 AND status = 'searching'
+RETURNING order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise
+`
+
+type ClaimForTripParams struct {
+	RiderID     uuid.NullUUID `json:"rider_id"`
+	TripID      uuid.NullUUID `json:"trip_id"`
+	PickupSeq   int16         `json:"pickup_seq"`
+	DropSeq     int16         `json:"drop_seq"`
+	PayoutPaise int64         `json:"payout_paise"`
+	OrderID     uuid.UUID     `json:"order_id"`
+}
+
+func (q *Queries) ClaimForTrip(ctx context.Context, arg ClaimForTripParams) (DispatchJob, error) {
+	row := q.db.QueryRow(ctx, claimForTrip,
+		arg.RiderID,
+		arg.TripID,
+		arg.PickupSeq,
+		arg.DropSeq,
+		arg.PayoutPaise,
+		arg.OrderID,
+	)
+	var i DispatchJob
+	err := row.Scan(
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.PickupLat,
+		&i.PickupLng,
+		&i.DropLat,
+		&i.DropLng,
+		&i.TripM,
+		&i.PayoutPaise,
+		&i.Status,
+		&i.RiderID,
+		&i.Round,
+		&i.RoundAt,
+		&i.CreatedAt,
+		&i.AssignedAt,
+		&i.FinishedAt,
+		&i.CashPaise,
+		&i.TipPaise,
+		&i.PickedUpAt,
+		&i.PromisedAt,
+		&i.ReadyBy,
+		&i.TripID,
+		&i.PickupSeq,
+		&i.DropSeq,
+		&i.FullPayoutPaise,
+	)
+	return i, err
+}
+
 const claimJob = `-- name: ClaimJob :one
 UPDATE dispatch.jobs SET status = 'assigned', rider_id = $1, assigned_at = now()
 WHERE order_id = $2 AND status = 'searching'
-RETURNING order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at
+RETURNING order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise
 `
 
 type ClaimJobParams struct {
@@ -195,6 +306,12 @@ func (q *Queries) ClaimJob(ctx context.Context, arg ClaimJobParams) (DispatchJob
 		&i.CashPaise,
 		&i.TipPaise,
 		&i.PickedUpAt,
+		&i.PromisedAt,
+		&i.ReadyBy,
+		&i.TripID,
+		&i.PickupSeq,
+		&i.DropSeq,
+		&i.FullPayoutPaise,
 	)
 	return i, err
 }
@@ -250,6 +367,15 @@ type CloseOffersParams struct {
 // expired when the round ran out or the order ended).
 func (q *Queries) CloseOffers(ctx context.Context, arg CloseOffersParams) error {
 	_, err := q.db.Exec(ctx, closeOffers, arg.Status, arg.OrderID)
+	return err
+}
+
+const closeRiderOffers = `-- name: CloseRiderOffers :exec
+UPDATE dispatch.offers SET status = 'lost', responded_at = now() WHERE rider_id = $1 AND status = 'offered'
+`
+
+func (q *Queries) CloseRiderOffers(ctx context.Context, riderID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, closeRiderOffers, riderID)
 	return err
 }
 
@@ -376,25 +502,27 @@ func (q *Queries) CreateIncentive(ctx context.Context, arg CreateIncentiveParams
 }
 
 const createJob = `-- name: CreateJob :one
-INSERT INTO dispatch.jobs (order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, cash_paise, tip_paise)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+INSERT INTO dispatch.jobs (order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, cash_paise, tip_paise, promised_at, ready_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (order_id) DO NOTHING
-RETURNING order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at
+RETURNING order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise
 `
 
 type CreateJobParams struct {
-	OrderID      uuid.UUID `json:"order_id"`
-	OrderCode    string    `json:"order_code"`
-	CustomerID   uuid.UUID `json:"customer_id"`
-	RestaurantID uuid.UUID `json:"restaurant_id"`
-	PickupLat    float64   `json:"pickup_lat"`
-	PickupLng    float64   `json:"pickup_lng"`
-	DropLat      float64   `json:"drop_lat"`
-	DropLng      float64   `json:"drop_lng"`
-	TripM        int32     `json:"trip_m"`
-	PayoutPaise  int64     `json:"payout_paise"`
-	CashPaise    int64     `json:"cash_paise"`
-	TipPaise     int64     `json:"tip_paise"`
+	OrderID      uuid.UUID  `json:"order_id"`
+	OrderCode    string     `json:"order_code"`
+	CustomerID   uuid.UUID  `json:"customer_id"`
+	RestaurantID uuid.UUID  `json:"restaurant_id"`
+	PickupLat    float64    `json:"pickup_lat"`
+	PickupLng    float64    `json:"pickup_lng"`
+	DropLat      float64    `json:"drop_lat"`
+	DropLng      float64    `json:"drop_lng"`
+	TripM        int32      `json:"trip_m"`
+	PayoutPaise  int64      `json:"payout_paise"`
+	CashPaise    int64      `json:"cash_paise"`
+	TipPaise     int64      `json:"tip_paise"`
+	PromisedAt   *time.Time `json:"promised_at"`
+	ReadyBy      *time.Time `json:"ready_by"`
 }
 
 // Returns no row when the job already exists (event redelivered).
@@ -412,6 +540,8 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (DispatchJ
 		arg.PayoutPaise,
 		arg.CashPaise,
 		arg.TipPaise,
+		arg.PromisedAt,
+		arg.ReadyBy,
 	)
 	var i DispatchJob
 	err := row.Scan(
@@ -435,12 +565,18 @@ func (q *Queries) CreateJob(ctx context.Context, arg CreateJobParams) (DispatchJ
 		&i.CashPaise,
 		&i.TipPaise,
 		&i.PickedUpAt,
+		&i.PromisedAt,
+		&i.ReadyBy,
+		&i.TripID,
+		&i.PickupSeq,
+		&i.DropSeq,
+		&i.FullPayoutPaise,
 	)
 	return i, err
 }
 
 const dueJobs = `-- name: DueJobs :many
-SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at FROM dispatch.jobs
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise FROM dispatch.jobs
 WHERE status = 'searching' AND (round_at IS NULL OR round_at < $1)
 ORDER BY round_at NULLS FIRST
 LIMIT $2
@@ -483,6 +619,12 @@ func (q *Queries) DueJobs(ctx context.Context, arg DueJobsParams) ([]DispatchJob
 			&i.CashPaise,
 			&i.TipPaise,
 			&i.PickedUpAt,
+			&i.PromisedAt,
+			&i.ReadyBy,
+			&i.TripID,
+			&i.PickupSeq,
+			&i.DropSeq,
+			&i.FullPayoutPaise,
 		); err != nil {
 			return nil, err
 		}
@@ -492,6 +634,17 @@ func (q *Queries) DueJobs(ctx context.Context, arg DueJobsParams) ([]DispatchJob
 		return nil, err
 	}
 	return items, nil
+}
+
+const endBatchOffers = `-- name: EndBatchOffers :exec
+UPDATE dispatch.offers SET batch_paise = NULL, extra_m = 0
+WHERE rider_id = $1 AND status = 'offered' AND batch_paise IS NOT NULL
+`
+
+// The trip these would have joined is over: they are ordinary offers again.
+func (q *Queries) EndBatchOffers(ctx context.Context, riderID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, endBatchOffers, riderID)
+	return err
 }
 
 const expediteJob = `-- name: ExpediteJob :exec
@@ -512,7 +665,7 @@ func (q *Queries) ExpediteJob(ctx context.Context, orderID uuid.UUID) error {
 const finishJob = `-- name: FinishJob :one
 UPDATE dispatch.jobs SET status = $1, finished_at = now()
 WHERE order_id = $2 AND status IN ('searching', 'assigned')
-RETURNING order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at
+RETURNING order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise
 `
 
 type FinishJobParams struct {
@@ -544,12 +697,18 @@ func (q *Queries) FinishJob(ctx context.Context, arg FinishJobParams) (DispatchJ
 		&i.CashPaise,
 		&i.TipPaise,
 		&i.PickedUpAt,
+		&i.PromisedAt,
+		&i.ReadyBy,
+		&i.TripID,
+		&i.PickupSeq,
+		&i.DropSeq,
+		&i.FullPayoutPaise,
 	)
 	return i, err
 }
 
 const getJob = `-- name: GetJob :one
-SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at FROM dispatch.jobs WHERE order_id = $1
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise FROM dispatch.jobs WHERE order_id = $1
 `
 
 func (q *Queries) GetJob(ctx context.Context, orderID uuid.UUID) (DispatchJob, error) {
@@ -576,12 +735,18 @@ func (q *Queries) GetJob(ctx context.Context, orderID uuid.UUID) (DispatchJob, e
 		&i.CashPaise,
 		&i.TipPaise,
 		&i.PickedUpAt,
+		&i.PromisedAt,
+		&i.ReadyBy,
+		&i.TripID,
+		&i.PickupSeq,
+		&i.DropSeq,
+		&i.FullPayoutPaise,
 	)
 	return i, err
 }
 
 const getJobForUpdate = `-- name: GetJobForUpdate :one
-SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at FROM dispatch.jobs WHERE order_id = $1 FOR UPDATE
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise FROM dispatch.jobs WHERE order_id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetJobForUpdate(ctx context.Context, orderID uuid.UUID) (DispatchJob, error) {
@@ -608,12 +773,18 @@ func (q *Queries) GetJobForUpdate(ctx context.Context, orderID uuid.UUID) (Dispa
 		&i.CashPaise,
 		&i.TipPaise,
 		&i.PickedUpAt,
+		&i.PromisedAt,
+		&i.ReadyBy,
+		&i.TripID,
+		&i.PickupSeq,
+		&i.DropSeq,
+		&i.FullPayoutPaise,
 	)
 	return i, err
 }
 
 const getOpenOffer = `-- name: GetOpenOffer :one
-SELECT order_id, rider_id, round, pickup_m, status, offered_at, expires_at, responded_at FROM dispatch.offers
+SELECT order_id, rider_id, round, pickup_m, status, offered_at, expires_at, responded_at, batch_paise, extra_m FROM dispatch.offers
 WHERE order_id = $1 AND rider_id = $2 AND status = 'offered' AND expires_at > now()
 `
 
@@ -634,6 +805,8 @@ func (q *Queries) GetOpenOffer(ctx context.Context, arg GetOpenOfferParams) (Dis
 		&i.OfferedAt,
 		&i.ExpiresAt,
 		&i.RespondedAt,
+		&i.BatchPaise,
+		&i.ExtraM,
 	)
 	return i, err
 }
@@ -782,6 +955,142 @@ func (q *Queries) InsertSOS(ctx context.Context, arg InsertSOSParams) (DispatchS
 	return i, err
 }
 
+const jobsByIDs = `-- name: JobsByIDs :many
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise FROM dispatch.jobs WHERE order_id = ANY($1::uuid[])
+`
+
+func (q *Queries) JobsByIDs(ctx context.Context, orderIds []uuid.UUID) ([]DispatchJob, error) {
+	rows, err := q.db.Query(ctx, jobsByIDs, orderIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DispatchJob{}
+	for rows.Next() {
+		var i DispatchJob
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.OrderCode,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.PickupLat,
+			&i.PickupLng,
+			&i.DropLat,
+			&i.DropLng,
+			&i.TripM,
+			&i.PayoutPaise,
+			&i.Status,
+			&i.RiderID,
+			&i.Round,
+			&i.RoundAt,
+			&i.CreatedAt,
+			&i.AssignedAt,
+			&i.FinishedAt,
+			&i.CashPaise,
+			&i.TipPaise,
+			&i.PickedUpAt,
+			&i.PromisedAt,
+			&i.ReadyBy,
+			&i.TripID,
+			&i.PickupSeq,
+			&i.DropSeq,
+			&i.FullPayoutPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const joinableJobs = `-- name: JoinableJobs :many
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise FROM dispatch.jobs
+WHERE status = 'assigned' AND picked_up_at IS NULL AND trip_id IS NULL AND promised_at IS NOT NULL
+  AND pickup_lat BETWEEN $1 AND $2 AND pickup_lng BETWEEN $3 AND $4
+ORDER BY assigned_at DESC
+LIMIT 20
+`
+
+type JoinableJobsParams struct {
+	LatMin float64 `json:"lat_min"`
+	LatMax float64 `json:"lat_max"`
+	LngMin float64 `json:"lng_min"`
+	LngMax float64 `json:"lng_max"`
+}
+
+// Trips with one order, not picked up yet, at a kitchen in this box.
+func (q *Queries) JoinableJobs(ctx context.Context, arg JoinableJobsParams) ([]DispatchJob, error) {
+	rows, err := q.db.Query(ctx, joinableJobs,
+		arg.LatMin,
+		arg.LatMax,
+		arg.LngMin,
+		arg.LngMax,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DispatchJob{}
+	for rows.Next() {
+		var i DispatchJob
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.OrderCode,
+			&i.CustomerID,
+			&i.RestaurantID,
+			&i.PickupLat,
+			&i.PickupLng,
+			&i.DropLat,
+			&i.DropLng,
+			&i.TripM,
+			&i.PayoutPaise,
+			&i.Status,
+			&i.RiderID,
+			&i.Round,
+			&i.RoundAt,
+			&i.CreatedAt,
+			&i.AssignedAt,
+			&i.FinishedAt,
+			&i.CashPaise,
+			&i.TipPaise,
+			&i.PickedUpAt,
+			&i.PromisedAt,
+			&i.ReadyBy,
+			&i.TripID,
+			&i.PickupSeq,
+			&i.DropSeq,
+			&i.FullPayoutPaise,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const leaveTrip = `-- name: LeaveTrip :exec
+UPDATE dispatch.jobs SET trip_id = NULL, pickup_seq = 1, drop_seq = 1,
+    payout_paise = coalesce(full_payout_paise, payout_paise), full_payout_paise = NULL
+WHERE trip_id = $1 AND order_id <> $2 AND status = 'assigned'
+`
+
+type LeaveTripParams struct {
+	TripID  uuid.NullUUID `json:"trip_id"`
+	OrderID uuid.UUID     `json:"order_id"`
+}
+
+// The other order fell away: this one is an ordinary trip again, at full pay.
+func (q *Queries) LeaveTrip(ctx context.Context, arg LeaveTripParams) error {
+	_, err := q.db.Exec(ctx, leaveTrip, arg.TripID, arg.OrderID)
+	return err
+}
+
 const listDeposits = `-- name: ListDeposits :many
 SELECT id, rider_id, amount_paise, method, reference, recorded_by, created_at FROM dispatch.cash_deposits WHERE rider_id = $1 ORDER BY created_at DESC LIMIT $2
 `
@@ -858,7 +1167,9 @@ func (q *Queries) ListIncentives(ctx context.Context) ([]DispatchIncentive, erro
 
 const listRiderOffers = `-- name: ListRiderOffers :many
 SELECT o.order_id, o.pickup_m, o.offered_at, o.expires_at,
-       j.order_code, j.pickup_lat, j.pickup_lng, j.drop_lat, j.drop_lng, j.trip_m, j.payout_paise
+       j.order_code, j.pickup_lat, j.pickup_lng, j.drop_lat, j.drop_lng, j.trip_m,
+       coalesce(o.batch_paise, j.payout_paise)::bigint AS payout_paise,
+       (o.batch_paise IS NOT NULL)::boolean AS added, o.extra_m
 FROM dispatch.offers o
 JOIN dispatch.jobs j ON j.order_id = o.order_id
 WHERE o.rider_id = $1 AND o.status = 'offered' AND o.expires_at > now() AND j.status = 'searching'
@@ -877,6 +1188,8 @@ type ListRiderOffersRow struct {
 	DropLng     float64   `json:"drop_lng"`
 	TripM       int32     `json:"trip_m"`
 	PayoutPaise int64     `json:"payout_paise"`
+	Added       bool      `json:"added"`
+	ExtraM      int32     `json:"extra_m"`
 }
 
 func (q *Queries) ListRiderOffers(ctx context.Context, riderID uuid.UUID) ([]ListRiderOffersRow, error) {
@@ -900,6 +1213,8 @@ func (q *Queries) ListRiderOffers(ctx context.Context, riderID uuid.UUID) ([]Lis
 			&i.DropLng,
 			&i.TripM,
 			&i.PayoutPaise,
+			&i.Added,
+			&i.ExtraM,
 		); err != nil {
 			return nil, err
 		}
@@ -912,7 +1227,7 @@ func (q *Queries) ListRiderOffers(ctx context.Context, riderID uuid.UUID) ([]Lis
 }
 
 const listRiderTrips = `-- name: ListRiderTrips :many
-SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at FROM dispatch.jobs
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise FROM dispatch.jobs
 WHERE rider_id = $1 AND status IN ('delivered', 'undeliverable')
 ORDER BY finished_at DESC
 LIMIT $2
@@ -953,6 +1268,12 @@ func (q *Queries) ListRiderTrips(ctx context.Context, arg ListRiderTripsParams) 
 			&i.CashPaise,
 			&i.TipPaise,
 			&i.PickedUpAt,
+			&i.PromisedAt,
+			&i.ReadyBy,
+			&i.TripID,
+			&i.PickupSeq,
+			&i.DropSeq,
+			&i.FullPayoutPaise,
 		); err != nil {
 			return nil, err
 		}
@@ -1019,6 +1340,28 @@ func (q *Queries) ListSOS(ctx context.Context, openOnly bool) ([]ListSOSRow, err
 	return items, nil
 }
 
+const makeBatchOffer = `-- name: MakeBatchOffer :exec
+UPDATE dispatch.offers SET batch_paise = $1, extra_m = $2
+WHERE order_id = $3 AND rider_id = $4 AND status = 'offered'
+`
+
+type MakeBatchOfferParams struct {
+	BatchPaise pgtype.Int8 `json:"batch_paise"`
+	ExtraM     int32       `json:"extra_m"`
+	OrderID    uuid.UUID   `json:"order_id"`
+	RiderID    uuid.UUID   `json:"rider_id"`
+}
+
+func (q *Queries) MakeBatchOffer(ctx context.Context, arg MakeBatchOfferParams) error {
+	_, err := q.db.Exec(ctx, makeBatchOffer,
+		arg.BatchPaise,
+		arg.ExtraM,
+		arg.OrderID,
+		arg.RiderID,
+	)
+	return err
+}
+
 const markOutboxPublished = `-- name: MarkOutboxPublished :exec
 UPDATE dispatch.outbox SET published_at = now() WHERE id = ANY($1::bigint[])
 `
@@ -1054,7 +1397,7 @@ func (q *Queries) OfferedRiders(ctx context.Context, orderID uuid.UUID) ([]uuid.
 
 const openJobs = `-- name: OpenJobs :many
 
-SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at FROM dispatch.jobs WHERE status IN ('searching', 'assigned') ORDER BY created_at LIMIT 500
+SELECT order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise FROM dispatch.jobs WHERE status IN ('searching', 'assigned') ORDER BY created_at LIMIT 500
 `
 
 // Admin operations (#30)
@@ -1089,6 +1432,12 @@ func (q *Queries) OpenJobs(ctx context.Context) ([]DispatchJob, error) {
 			&i.CashPaise,
 			&i.TipPaise,
 			&i.PickedUpAt,
+			&i.PromisedAt,
+			&i.ReadyBy,
+			&i.TripID,
+			&i.PickupSeq,
+			&i.DropSeq,
+			&i.FullPayoutPaise,
 		); err != nil {
 			return nil, err
 		}
@@ -1098,6 +1447,94 @@ func (q *Queries) OpenJobs(ctx context.Context) ([]DispatchJob, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const openOffersOf = `-- name: OpenOffersOf :many
+SELECT order_id, rider_id, round, pickup_m, status, offered_at, expires_at, responded_at, batch_paise, extra_m FROM dispatch.offers WHERE rider_id = $1 AND status = 'offered' AND expires_at > now()
+`
+
+func (q *Queries) OpenOffersOf(ctx context.Context, riderID uuid.UUID) ([]DispatchOffer, error) {
+	rows, err := q.db.Query(ctx, openOffersOf, riderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DispatchOffer{}
+	for rows.Next() {
+		var i DispatchOffer
+		if err := rows.Scan(
+			&i.OrderID,
+			&i.RiderID,
+			&i.Round,
+			&i.PickupM,
+			&i.Status,
+			&i.OfferedAt,
+			&i.ExpiresAt,
+			&i.RespondedAt,
+			&i.BatchPaise,
+			&i.ExtraM,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const openTrip = `-- name: OpenTrip :one
+UPDATE dispatch.jobs SET trip_id = order_id, pickup_seq = $1, drop_seq = $2
+WHERE order_id = $3 AND rider_id = $4 AND status = 'assigned' AND picked_up_at IS NULL AND trip_id IS NULL
+RETURNING order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, status, rider_id, round, round_at, created_at, assigned_at, finished_at, cash_paise, tip_paise, picked_up_at, promised_at, ready_by, trip_id, pickup_seq, drop_seq, full_payout_paise
+`
+
+type OpenTripParams struct {
+	PickupSeq int16         `json:"pickup_seq"`
+	DropSeq   int16         `json:"drop_seq"`
+	OrderID   uuid.UUID     `json:"order_id"`
+	RiderID   uuid.NullUUID `json:"rider_id"`
+}
+
+// Makes a one-order trip a shared one, if it still can be.
+func (q *Queries) OpenTrip(ctx context.Context, arg OpenTripParams) (DispatchJob, error) {
+	row := q.db.QueryRow(ctx, openTrip,
+		arg.PickupSeq,
+		arg.DropSeq,
+		arg.OrderID,
+		arg.RiderID,
+	)
+	var i DispatchJob
+	err := row.Scan(
+		&i.OrderID,
+		&i.OrderCode,
+		&i.CustomerID,
+		&i.RestaurantID,
+		&i.PickupLat,
+		&i.PickupLng,
+		&i.DropLat,
+		&i.DropLng,
+		&i.TripM,
+		&i.PayoutPaise,
+		&i.Status,
+		&i.RiderID,
+		&i.Round,
+		&i.RoundAt,
+		&i.CreatedAt,
+		&i.AssignedAt,
+		&i.FinishedAt,
+		&i.CashPaise,
+		&i.TipPaise,
+		&i.PickedUpAt,
+		&i.PromisedAt,
+		&i.ReadyBy,
+		&i.TripID,
+		&i.PickupSeq,
+		&i.DropSeq,
+		&i.FullPayoutPaise,
+	)
+	return i, err
 }
 
 const putSetting = `-- name: PutSetting :exec
@@ -1118,20 +1555,23 @@ func (q *Queries) PutSetting(ctx context.Context, arg PutSettingParams) error {
 }
 
 const reOffer = `-- name: ReOffer :exec
-INSERT INTO dispatch.offers (order_id, rider_id, round, pickup_m, expires_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO dispatch.offers (order_id, rider_id, round, pickup_m, expires_at, batch_paise, extra_m)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (order_id, rider_id) DO UPDATE
 SET status = 'offered', round = EXCLUDED.round, pickup_m = EXCLUDED.pickup_m,
-    offered_at = now(), expires_at = EXCLUDED.expires_at, responded_at = NULL
+    offered_at = now(), expires_at = EXCLUDED.expires_at, responded_at = NULL,
+    batch_paise = EXCLUDED.batch_paise, extra_m = EXCLUDED.extra_m
 WHERE dispatch.offers.status <> 'accepted'
 `
 
 type ReOfferParams struct {
-	OrderID   uuid.UUID `json:"order_id"`
-	RiderID   uuid.UUID `json:"rider_id"`
-	Round     int32     `json:"round"`
-	PickupM   int32     `json:"pickup_m"`
-	ExpiresAt time.Time `json:"expires_at"`
+	OrderID    uuid.UUID   `json:"order_id"`
+	RiderID    uuid.UUID   `json:"rider_id"`
+	Round      int32       `json:"round"`
+	PickupM    int32       `json:"pickup_m"`
+	ExpiresAt  time.Time   `json:"expires_at"`
+	BatchPaise pgtype.Int8 `json:"batch_paise"`
+	ExtraM     int32       `json:"extra_m"`
 }
 
 // Sends (or sends again, in a later round) the job to one rider.
@@ -1142,6 +1582,8 @@ func (q *Queries) ReOffer(ctx context.Context, arg ReOfferParams) error {
 		arg.Round,
 		arg.PickupM,
 		arg.ExpiresAt,
+		arg.BatchPaise,
+		arg.ExtraM,
 	)
 	return err
 }
@@ -1196,7 +1638,9 @@ func (q *Queries) RecentOpenSOS(ctx context.Context, riderID uuid.UUID) (Dispatc
 }
 
 const releaseJob = `-- name: ReleaseJob :exec
-UPDATE dispatch.jobs SET status = 'searching', rider_id = NULL, assigned_at = NULL, round_at = NULL
+UPDATE dispatch.jobs SET status = 'searching', rider_id = NULL, assigned_at = NULL, round_at = NULL,
+    trip_id = NULL, pickup_seq = 1, drop_seq = 1,
+    payout_paise = coalesce(full_payout_paise, payout_paise), full_payout_paise = NULL
 WHERE order_id = $1 AND status = 'assigned' AND rider_id = $2
 `
 
@@ -1205,6 +1649,7 @@ type ReleaseJobParams struct {
 	RiderID uuid.NullUUID `json:"rider_id"`
 }
 
+// Back to searching, at its full pay if it had joined another trip.
 func (q *Queries) ReleaseJob(ctx context.Context, arg ReleaseJobParams) error {
 	_, err := q.db.Exec(ctx, releaseJob, arg.OrderID, arg.RiderID)
 	return err
@@ -1474,6 +1919,16 @@ WHERE order_id = $1 AND status = 'assigned' AND picked_up_at IS NULL
 
 func (q *Queries) SetPickedUp(ctx context.Context, orderID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, setPickedUp, orderID)
+	return err
+}
+
+const setReady = `-- name: SetReady :exec
+UPDATE dispatch.jobs SET ready_by = now() WHERE order_id = $1 AND status IN ('searching', 'assigned')
+`
+
+// The kitchen says the food is ready.
+func (q *Queries) SetReady(ctx context.Context, orderID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, setReady, orderID)
 	return err
 }
 

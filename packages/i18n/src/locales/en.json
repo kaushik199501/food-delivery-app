@@ -1777,5 +1777,22 @@
   "rest.pos.s.picked_up": "Picked up",
   "rest.pos.s.delivered": "Delivered",
   "rest.pos.s.rejected": "Rejected",
-  "rest.pos.s.cancelled": "Cancelled"
+  "rest.pos.s.cancelled": "Cancelled",
+  "rider.offers.addTitle": "Add to your trip",
+  "rider.offers.addPay": "+{amount} on top of this trip's pay",
+  "rider.offers.addExtra": "Makes the trip about {distance} longer. There's time for both.",
+  "rider.offers.addNone": "Same way, no extra distance. There's time for both.",
+  "rider.offers.addAccept": "Add order",
+  "rider.stops.title": "2 orders on this trip",
+  "rider.stops.pay": "Pays {amount}",
+  "rider.stops.pickup": "Pick up {code}",
+  "rider.stops.drop": "Deliver {code}",
+  "rider.stops.ready": "Ready by {time}",
+  "rider.stops.by": "Arrive by {time}",
+  "rider.stops.done": "Done",
+  "rider.stops.hint": "Best order of stops. Tap one to open it.",
+  "rider.stops.mark": "Keep the bags apart: check the order code before you hand one over.",
+  "rider.stops.next": "Go to the next delivery",
+  "rider.earnings.shared": "Two orders on one trip",
+  "track.otherStop": "Your partner drops off one order nearby first, then comes to you."
 }

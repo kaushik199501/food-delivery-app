@@ -335,7 +335,7 @@ export default function OrderScreen() {
           </View>
         ) : null}
 
-        {hasRider(o) ? <RiderTracker order={o} rider={riderAt} searching={rider.data?.searching ?? !o.rider_id} /> : null}
+        {hasRider(o) ? <RiderTracker order={o} rider={riderAt} searching={rider.data?.searching ?? !o.rider_id} otherStopFirst={rider.data?.other_stop_first} /> : null}
 
         {isOpen(o.status) || o.status === "delivered" ? (
           <View style={styles.box}>

@@ -11,7 +11,7 @@ import { distanceM, etaMinutes, progress, type Point } from "@fd/customer-core/t
  * Where the food is, at a glance: restaurant → rider → home, with distance and
  * an arrival estimate. Updates with every rider:location push.
  */
-export function RiderTracker({ order, rider, searching }: { order: Order; rider: Point | null; searching: boolean }) {
+export function RiderTracker({ order, rider, searching, otherStopFirst }: { order: Order; rider: Point | null; searching: boolean; otherStopFirst?: boolean }) {
   const { t, locale } = useI18n();
   const restaurant = { lat: order.restaurant_lat, lng: order.restaurant_lng };
   const home = order.delivery_lat !== undefined && order.delivery_lng !== undefined ? { lat: order.delivery_lat, lng: order.delivery_lng } : null;
@@ -37,9 +37,13 @@ export function RiderTracker({ order, rider, searching }: { order: Order; rider:
   // Before pickup the strip shows the rider coming to the restaurant (first half);
   // after pickup, the trip from restaurant to home (second half).
   const p = carrying ? 0.5 + progress(restaurant, home, rider) / 2 : progress(home, restaurant, rider) / 2;
-  const line = carrying
-    ? t("track.arriving", { minutes: etaMinutes(left), distance: formatDistance(locale, left) })
-    : t("track.toRestaurant", { distance: formatDistance(locale, left) });
+  // With another door first, the straight-line estimate would be too hopeful.
+  const line =
+    carrying && otherStopFirst
+      ? t("track.otherStop")
+      : carrying
+        ? t("track.arriving", { minutes: etaMinutes(left), distance: formatDistance(locale, left) })
+        : t("track.toRestaurant", { distance: formatDistance(locale, left) });
 
   return (
     <View style={styles.box} accessible accessibilityLabel={line} accessibilityLiveRegion="polite">
@@ -72,7 +76,19 @@ const styles = StyleSheet.create({
   stop: { position: "absolute", width: 36, height: 36, borderRadius: 18, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
   stopLeft: { left: -18 },
   stopRight: { right: -18 },
-  rider: { position: "absolute", marginLeft: -18, width: 36, height: 36, borderRadius: 18, backgroundColor: "#fff", borderWidth: 2, borderColor: colors.veg, alignItems: "center", justifyContent: "center", zIndex: 2 },
+  rider: {
+    position: "absolute",
+    marginLeft: -18,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#fff",
+    borderWidth: 2,
+    borderColor: colors.veg,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 2,
+  },
   icon: { fontSize: 18 },
   labels: { flexDirection: "row", justifyContent: "space-between" },
 });

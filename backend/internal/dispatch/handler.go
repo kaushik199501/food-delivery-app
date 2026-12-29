@@ -37,6 +37,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/v1/dispatch/rider/offers/{orderID}/accept", h.accept)
 		r.Post("/v1/dispatch/rider/offers/{orderID}/decline", h.decline)
 		r.Get("/v1/dispatch/rider/trips", h.trips)
+		r.Get("/v1/dispatch/rider/trip", h.currentTrip)
 		// #24 rider operations
 		r.Get("/v1/dispatch/rider/profile", h.profile)
 		r.Put("/v1/dispatch/rider/profile/kyc", h.submitKYC)
@@ -161,6 +162,11 @@ func (h *Handler) decline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) currentTrip(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.CurrentTrip(r.Context(), rider(r))
+	h.reply(w, out, err)
 }
 
 func (h *Handler) trips(w http.ResponseWriter, r *http.Request) {

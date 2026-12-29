@@ -80,6 +80,13 @@ Stop with `make demo-down`. Your data stays; `docker compose --profile app down 
 2. **Account, Gift cards**: buy one with a test payment and press **Send**. Open the link in the other window and add it to the wallet.
 3. In the admin panel, **Invites** changes the rewards and **Gift cards** shows what unused cards still owe.
 
+### Two orders on one trip
+
+Place two orders at Thakurbari Kitchen from addresses close to each other. Accept the first on the dashboard and take it
+in the rider app, then accept the second: the rider's home shows **Add to your trip** with the extra pay. Add it and the
+trip screen lists four stops. After pickup, the second customer's order page says one order is dropped off first. The
+rules are in admin **Settings → Dispatch**.
+
 ### Connect a till
 
 1. In the restaurant dashboard, as an owner, open **Till (POS)**, name the till and press **Make a key**. Copy the key.
