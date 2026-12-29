@@ -55,9 +55,10 @@ type Serviceability struct {
 	OpenNow bool       `json:"open_now"`
 	OpensAt *time.Time `json:"opens_at"`
 	Zone    struct {
-		Status string `json:"status"` // ok, outside, paused
-		Name   string `json:"name"`
-		Reason string `json:"reason"`
+		ID     *uuid.UUID `json:"id"`     // nil when zones are not set up
+		Status string     `json:"status"` // ok, outside, paused
+		Name   string     `json:"name"`
+		Reason string     `json:"reason"`
 		// Rain, high demand…: minutes added to every delivery in the zone.
 		DelayMinutes int    `json:"delay_minutes"`
 		DelayReason  string `json:"delay_reason"`

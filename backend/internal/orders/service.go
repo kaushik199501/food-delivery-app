@@ -222,6 +222,7 @@ type Quote struct {
 	restaurant    CatalogRestaurant
 	coupon        *ordersdb.OrdersCoupon
 	travelMinutes int
+	zone          uuid.NullUUID // where it is delivered
 }
 
 // Delays are why an ETA is longer than usual, so the app can say so.
@@ -314,6 +315,7 @@ func (s *Service) quote(ctx context.Context, customerID uuid.UUID, c Cart, withO
 		}
 		return nil, err
 	}
+	var inZone uuid.NullUUID
 	switch {
 	case pickup:
 		pricing = pricing.forPickup()
@@ -321,12 +323,15 @@ func (s *Service) quote(ctx context.Context, customerID uuid.UUID, c Cart, withO
 		pricing.SurgeOn = false // today's rush isn't tomorrow's
 	}
 	if pc.Serviceability != nil && !pickup {
+		if id := pc.Serviceability.Zone.ID; id != nil {
+			inZone = uuid.NullUUID{UUID: *id, Valid: true}
+		}
 		pricing = withZoneFee(pricing, pc.Serviceability.Zone.ExtraFeePaise, pc.Serviceability.Zone.DelayReason)
 	}
 	if len(pc.Lines) != len(c.Lines) {
 		return nil, fmt.Errorf("catalog priced %d of %d lines", len(pc.Lines), len(c.Lines))
 	}
-	q := &Quote{RestaurantName: pc.Restaurant.Name, restaurant: pc.Restaurant, PickupAvailable: pc.Restaurant.OffersPickup}
+	q := &Quote{RestaurantName: pc.Restaurant.Name, restaurant: pc.Restaurant, PickupAvailable: pc.Restaurant.OffersPickup, zone: inZone}
 	lines := make([]Line, 0, len(c.Lines))
 	for i, l := range c.Lines {
 		it := pc.Lines[i]
@@ -554,7 +559,7 @@ func (s *Service) Place(ctx context.Context, customerID uuid.UUID, r PlaceReques
 			EtaMinutes: int32(q.EtaMinutes), TravelMinutes: int32(q.travelMinutes),
 			Fulfilment: r.Fulfilment, ScheduledFor: r.ScheduledFor, ReleaseAt: release,
 			ReceiverName: to.Name, ReceiverPhone: to.Phone, GiftMessage: to.Message, HideBill: to.HideBill, TrackToken: track,
-			MembershipID: membership, MemberSavingPaise: q.Bill.MemberSavingPaise, DeliveryDiscountPaise: q.Bill.DeliveryDiscountPaise,
+			ZoneID: q.zone, MembershipID: membership, MemberSavingPaise: q.Bill.MemberSavingPaise, DeliveryDiscountPaise: q.Bill.DeliveryDiscountPaise,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Lost a race with a retry of the same request.
@@ -1155,6 +1160,9 @@ type Event struct {
 	// customer was told it arrives.
 	ReadyBy  *time.Time `json:"ready_by,omitempty"`
 	ArriveBy *time.Time `json:"arrive_by,omitempty"`
+	// Added in #50: the delivery zone, and why there is a surge fee.
+	ZoneID      *uuid.UUID `json:"zone_id,omitempty"`
+	SurgeReason string     `json:"surge_reason,omitempty"`
 	// The bill, so the ledger can book an order without calling back.
 	ItemsTotalPaise  int64 `json:"items_total_paise"`
 	DeliveryFeePaise int64 `json:"delivery_fee_paise"`
@@ -1225,6 +1233,10 @@ func outbox(ctx context.Context, q *ordersdb.Queries, topic string, o ordersdb.O
 		e.ReadyBy = &t
 	}
 	e.ArriveBy = arriveBy(o)
+	if o.ZoneID.Valid {
+		e.ZoneID = &o.ZoneID.UUID
+	}
+	e.SurgeReason = o.SurgeReason
 	b, err := json.Marshal(e)
 	if err != nil {
 		return err

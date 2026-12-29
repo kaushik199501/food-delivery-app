@@ -157,6 +157,16 @@ var templates = map[string]map[string]text{
 		"bn": {"আপনি {amount} টিপ পেয়েছেন", "অর্ডার {code}-এর গ্রাহক টিপ দিয়েছেন। এটা আপনার আয়ে যোগ হয়েছে।"},
 		"hi": {"आपको {amount} टिप मिली", "ऑर्डर {code} के ग्राहक ने टिप दी। यह आपकी कमाई में जुड़ गई।"},
 	},
+	"shift.soon": {
+		"en": {"Your shift starts at {from}", "Go online by {from} and stay online until {to}."},
+		"bn": {"আপনার শিফট শুরু {from}-এ", "{from}-এর মধ্যে অনলাইন হন এবং {to} পর্যন্ত অনলাইন থাকুন।"},
+		"hi": {"आपकी शिफ्ट {from} बजे शुरू है", "{from} बजे तक ऑनलाइन हों और {to} बजे तक ऑनलाइन रहें।"},
+	},
+	"shift.cancelled": {
+		"en": {"Your shift was called off", "The shift on {date}, {from} to {to}, won't run. You can book another one in the app."},
+		"bn": {"আপনার শিফট বাতিল হয়েছে", "{date} তারিখের {from} থেকে {to} শিফটটি হবে না। অ্যাপে অন্য শিফট বুক করতে পারেন।"},
+		"hi": {"आपकी शिफ्ट रद्द हो गई", "{date} की {from} से {to} की शिफ्ट नहीं होगी। ऐप में दूसरी शिफ्ट बुक करें।"},
+	},
 	"offer.new": {
 		"en": {"New delivery request", "Open the app to accept it before it goes to someone else."},
 		"bn": {"নতুন ডেলিভারির অনুরোধ", "অন্য কেউ নেওয়ার আগে অ্যাপ খুলে গ্রহণ করুন।"},

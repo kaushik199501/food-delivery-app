@@ -794,6 +794,17 @@ that bearer token, so the services allow the web origins listed in `CORS_ORIGINS
   Both jobs carry the same `trip_id` and their place in the line. The check runs again on accept. If one order is
   cancelled or moved to another rider, the other goes back to its full pay (`full_payout_paise`). Free riders get the
   same offer in the same round, so nobody waits longer for a join. Admin settings: on/off, pay, longest detour.
+- **Shifts (#50, `dispatch/shifts.go`).** Ops open shifts (zone or all zones, hours, places, a bonus for turning up); riders
+  book up to 7 days ahead. The seat count is checked while the shift row is locked, so the last place goes to one rider, and
+  a rider can't hold two shifts at the same time. Location pings add online time to a booked shift that is on (gaps are
+  not counted). `RunShifts` works every minute: a reminder 30 minutes before, and when a shift ends each booking becomes
+  `attended` (online for `shift_attend_pct` of it, 80%) or `missed`. The bonus goes to the ledger as a rider incentive
+  keyed by the booking, so it is paid once. Reminders and called-off shifts go to notify on Kafka `dispatch.shift`.
+  Anyone can still go online without a shift.
+- **Extra pay in rain or a rush.** A trip's payout includes the higher of two amounts, never both: the boost ops switched on
+  for the zone or everywhere (`dispatch.boosts`, ends by itself) and the rider's share (`surge_share_pct`, 80%) of the surge
+  fee the customer paid. It is fixed when the job opens and shown in the offer (`extra_paise`, `extra_reason`). Orders
+  keep the `zone_id` they were delivered in and send it with every event.
 - `GET /v1/dispatch/rider/trip` is the trip as ordered stops. While a rider has two orders, each location ping goes to both
   customers, and the second one's position answer says `other_stop_first`.
 - Dispatch publishes `dispatch.offers_changed` (keyed by rider) so the realtime gateway

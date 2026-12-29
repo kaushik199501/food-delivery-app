@@ -87,6 +87,12 @@ in the rider app, then accept the second: the rider's home shows **Add to your t
 trip screen lists four stops. After pickup, the second customer's order page says one order is dropped off first. The
 rules are in admin **Settings → Dispatch**.
 
+### Rider shifts and rain pay
+
+1. In the admin panel open **Shifts and extra pay**. Switch on ₹15 for rain: the rider's home shows it, and each new offer says how much of the pay is rain pay.
+2. Under **Open a shift**, pick tomorrow, the hours, how many riders and a bonus. In the rider app open **Shifts** and book it. Booking the last place twice, or two shifts at the same hours, is refused with a reason.
+3. Thirty minutes before the start the rider gets a reminder. Online time during the shift is counted; after it ends the shift shows as attended or missed, and the bonus is in **Earnings**.
+
 ### Connect a till
 
 1. In the restaurant dashboard, as an owner, open **Till (POS)**, name the till and press **Make a key**. Copy the key.

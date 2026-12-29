@@ -72,6 +72,10 @@ type RiderRules struct {
 	ReturnWithinM int `json:"return_within_m"`
 	// The rider must be this close to the address to start the wait.
 	AtDoorM int `json:"at_door_m"`
+	// Shifts (#50): the part of the hours a rider must be online to have
+	// attended, and how long before the start they can still cancel.
+	ShiftAttendPct     int `json:"shift_attend_pct"`
+	ShiftCancelMinutes int `json:"shift_cancel_minutes"`
 	// Insurance shown on the rider's help page.
 	InsurerName        string `json:"insurer_name"`
 	InsuranceHelpline  string `json:"insurance_helpline"`
@@ -83,6 +87,7 @@ type RiderRules struct {
 func DefaultRiderRules() RiderRules {
 	return RiderRules{
 		CashLimitPaise: 200000, UnreachableWaitMinutes: 8, UnreachableMinCalls: 2, ReturnWithinM: 2000, AtDoorM: 300,
+		ShiftAttendPct: 80, ShiftCancelMinutes: 60,
 		InsurerName: "", InsuranceHelpline: "", AccidentCoverPaise: 100000000, HospitalCoverPaise: 10000000,
 	}
 }
@@ -100,6 +105,10 @@ func (r RiderRules) Validate() error {
 		return errors.New("return distance must be 0 to 10 km")
 	case r.AtDoorM < 50 || r.AtDoorM > 1000:
 		return errors.New("distance from the door must be 50 to 1000 m")
+	case r.ShiftAttendPct < 10 || r.ShiftAttendPct > 100:
+		return errors.New("time online for a shift must be 10 to 100%")
+	case r.ShiftCancelMinutes < 0 || r.ShiftCancelMinutes > 1440:
+		return errors.New("shifts can be cancelled until 0 to 1440 minutes before")
 	case r.AccidentCoverPaise < 0 || r.HospitalCoverPaise < 0:
 		return errors.New("cover amounts must not be negative")
 	case len(r.InsurerName) > 80 || len(r.InsuranceHelpline) > 30:

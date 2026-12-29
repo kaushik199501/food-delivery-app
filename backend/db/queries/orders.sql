@@ -6,7 +6,7 @@ INSERT INTO orders.orders (
     payment_method, delivery_address, delivery_lat, delivery_lng, delivery_note, distance_m,
     delivery_otp, pickup_otp, idempotency_key, eta_minutes, travel_minutes,
     fulfilment, scheduled_for, release_at, receiver_name, receiver_phone, gift_message, hide_bill, track_token,
-    membership_id, member_saving_paise, delivery_discount_paise, party_id
+    membership_id, member_saving_paise, delivery_discount_paise, party_id, zone_id
 ) VALUES (
     @code, @customer_id, @restaurant_id, @restaurant_name, @restaurant_lat, @restaurant_lng, @status, @payment_expires_at,
     @items_total_paise, @delivery_fee_paise, @platform_fee_paise, @tax_paise, @tip_paise, @discount_paise, @total_paise,
@@ -14,7 +14,7 @@ INSERT INTO orders.orders (
     @payment_method, @delivery_address, @delivery_lat, @delivery_lng, @delivery_note, @distance_m,
     @delivery_otp, @pickup_otp, @idempotency_key, @eta_minutes, @travel_minutes,
     @fulfilment, @scheduled_for, @release_at, @receiver_name, @receiver_phone, @gift_message, @hide_bill, @track_token,
-    @membership_id, @member_saving_paise, @delivery_discount_paise, sqlc.narg('party_id')
+    @membership_id, @member_saving_paise, @delivery_discount_paise, sqlc.narg('party_id'), sqlc.narg('zone_id')
 )
 ON CONFLICT (customer_id, idempotency_key) DO NOTHING
 RETURNING id;

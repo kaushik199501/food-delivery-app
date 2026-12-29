@@ -386,6 +386,27 @@ func TestTipNotification(t *testing.T) {
 	}
 }
 
+// #50: a rider hears once that a booked shift starts soon, and if it is called off.
+func TestShiftNotifications(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if err := f.s.RegisterDevice(ctx, f.rider, Device{Token: "ExponentPushToken[shiftshiftsh1]", App: "rider", Locale: "en"}); err != nil {
+		t.Fatal(err)
+	}
+	from := time.Now().Add(25 * time.Minute)
+	ev := map[string]any{"reason": "soon", "ref": uuid.New(), "rider_id": f.rider, "starts_at": from, "ends_at": from.Add(4 * time.Hour)}
+	for _, reason := range []string{"soon", "soon", "cancelled"} {
+		ev["reason"] = reason
+		b, _ := json.Marshal(ev)
+		if err := f.s.HandleMessage(ctx, TopicShift, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.push.count() != 2 || f.push.sent[0].Title != "Your shift starts at "+from.In(ist).Format("15:04") || f.push.sent[1].Title != "Your shift was called off" {
+		t.Fatalf("shift pushes: %+v", f.push.sent)
+	}
+}
+
 // #40: membership bought and about to end, each told once in the user's language.
 func TestMembershipNotifications(t *testing.T) {
 	f := setup(t)

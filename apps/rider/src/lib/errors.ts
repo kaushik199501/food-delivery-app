@@ -40,6 +40,15 @@ export function errorKey(body: unknown): MessageKey {
       return "rider.door.waitMore";
     case "invalid_photo":
       return "rider.door.badPhoto";
+    case "shift_full":
+      return "rider.shifts.err.full";
+    case "shift_closed":
+    case "other_zone":
+      return "rider.shifts.err.closed";
+    case "shift_clash":
+      return "rider.shifts.err.clash";
+    case "shift_too_late":
+      return "rider.shifts.err.late";
     case "trip_over":
       return "rider.trip.changed";
     default:

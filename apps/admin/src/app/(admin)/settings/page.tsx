@@ -206,6 +206,12 @@ const DISPATCH: Field[] = [
   { key: "min_payout_paise", label: "Minimum trip pay", unit: "rupees" },
   { key: "max_payout_paise", label: "Maximum trip pay", unit: "rupees" },
   {
+    key: "surge_share_pct",
+    label: "Rider's share of the surge fee",
+    unit: "percent",
+    hint: "Added to the trip pay when the customer paid a surge fee. Extra pay from Shifts and extra pay counts instead when it is higher.",
+  },
+  {
     key: "batching",
     label: "Offer a second order on the way",
     unit: "yesno",
@@ -348,6 +354,18 @@ const RIDER_RULES: Field[] = [
     label: "Return food if restaurant within",
     unit: "metres",
     hint: "Further away, the rider discards it",
+  },
+  {
+    key: "shift_attend_pct",
+    label: "Time online to count as attended",
+    unit: "percent",
+    hint: "Of a booked shift's hours. Below it the shift counts as missed and pays no bonus.",
+  },
+  {
+    key: "shift_cancel_minutes",
+    label: "Cancel a shift until",
+    unit: "minutes",
+    hint: "Before it starts",
   },
   {
     key: "at_door_m",

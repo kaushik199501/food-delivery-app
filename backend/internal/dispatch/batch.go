@@ -98,7 +98,7 @@ func planJoin(now time.Time, pos geo.Point, a, b dispatchdb.DispatchJob, r Rules
 	if !found || best.ExtraM > r.BatchMaxExtraM || best.ExtraM > int(b.TripM)+joinPickupM {
 		return plan{}, false
 	}
-	best.PayPaise = r.AddedPayout(best.ExtraM, b.PayoutPaise)
+	best.PayPaise = r.AddedPayout(best.ExtraM, b.PayoutPaise-b.ExtraPaise) + b.ExtraPaise
 	return best, true
 }
 

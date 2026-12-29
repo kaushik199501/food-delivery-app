@@ -145,6 +145,10 @@ type OrderEvent struct {
 	// Both from #49 on; a job without them never shares a trip.
 	ReadyBy  *time.Time `json:"ready_by"`
 	ArriveBy *time.Time `json:"arrive_by"`
+	// For extra pay in rain or a rush (#50).
+	ZoneID        *uuid.UUID `json:"zone_id"`
+	SurgeFeePaise int64      `json:"surge_fee_paise"`
+	SurgeReason   string     `json:"surge_reason"`
 }
 
 // HandleOrderEvent reacts to an order change. Safe to call more than once
@@ -177,11 +181,15 @@ func (s *Service) open(ctx context.Context, e OrderEvent) error {
 	if e.PaymentMethod == "cod" {
 		cash = e.TotalPaise
 	}
+	extra, why, err := s.extraFor(ctx, e)
+	if err != nil {
+		return err
+	}
 	job, err := s.q.CreateJob(ctx, dispatchdb.CreateJobParams{
 		OrderID: e.OrderID, OrderCode: e.Code, CustomerID: e.CustomerID, RestaurantID: e.RestaurantID,
 		PickupLat: e.RestaurantLat, PickupLng: e.RestaurantLng, DropLat: e.DeliveryLat, DropLng: e.DeliveryLng,
-		TripM: int32(trip), PayoutPaise: s.Rules(ctx).Payout(trip), CashPaise: cash, TipPaise: e.TipPaise,
-		PromisedAt: e.ArriveBy, ReadyBy: e.ReadyBy,
+		TripM: int32(trip), PayoutPaise: s.Rules(ctx).Payout(trip) + extra, CashPaise: cash, TipPaise: e.TipPaise,
+		PromisedAt: e.ArriveBy, ReadyBy: e.ReadyBy, ZoneID: nullZone(e.ZoneID), ExtraPaise: extra, ExtraReason: why,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // already open
@@ -408,6 +416,12 @@ func (s *Service) GoOnline(ctx context.Context, riderID uuid.UUID, lat, lng floa
 	if err := s.fleet.Ping(ctx, riderID, lat, lng); err != nil {
 		return nil, err
 	}
+	at := s.now()
+	if err := s.q.CountAttendance(ctx, dispatchdb.CountAttendanceParams{
+		RiderID: riderID, Now: at, HereAfter: at.Add(-90 * time.Second), CountBefore: at.Add(-30 * time.Second),
+	}); err != nil {
+		return nil, err
+	}
 	home, err := s.Home(ctx, riderID)
 	if err != nil {
 		return nil, err
@@ -448,6 +462,10 @@ type RiderHome struct {
 	ZoneID         *uuid.UUID `json:"zone_id,omitempty"`
 	CashPaise      int64      `json:"cash_paise"`       // cash held from cash-on-delivery orders
 	CashLimitPaise int64      `json:"cash_limit_paise"` // above it, no cash orders until a deposit
+	// Added in #50: extra pay that is on in the rider's zone, and the booked
+	// shift running now or starting within a day.
+	Boost     *Boost `json:"boost,omitempty"`
+	NextShift *Shift `json:"next_shift,omitempty"`
 }
 
 // ist is India Standard Time; "today" for earnings starts at midnight IST.
@@ -474,11 +492,26 @@ func (s *Service) Home(ctx context.Context, riderID uuid.UUID) (*RiderHome, erro
 	for _, a := range awards {
 		h.TodayBonusPaise += a.BonusPaise
 	}
+	shiftBonus, err := s.q.ShiftBonusBetween(ctx, dispatchdb.ShiftBonusBetweenParams{RiderID: riderID, Since: &midnight})
+	if err != nil {
+		return nil, err
+	}
+	h.TodayBonusPaise += shiftBonus
 	r, err := s.q.GetRider(ctx, riderID)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
+	if h.Boost, err = s.boostFor(ctx, r.ZoneID); err != nil {
+		return nil, err
+	}
+	next, err := s.q.NextShift(ctx, dispatchdb.NextShiftParams{RiderID: riderID, Now: n, Until: n.Add(24 * time.Hour)})
 	if err == nil {
+		h.NextShift = &Shift{ID: next.ID, ZoneID: zonePtr(next.ZoneID), StartsAt: next.StartsAt, EndsAt: next.EndsAt, BonusPaise: next.BonusPaise,
+			Status: "booked", OnlineMinutes: int(next.OnlineSeconds / 60)}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	if r.RiderID == riderID {
 		h.KYCStatus, h.CashPaise = r.KycStatus, r.CashPaise
 		if r.ZoneID.Valid {
 			h.ZoneID = &r.ZoneID.UUID
@@ -503,6 +536,9 @@ type Offer struct {
 	// trip pays, and ExtraM is how much longer the trip gets.
 	Added  bool  `json:"added"`
 	ExtraM int32 `json:"extra_m,omitempty"`
+	// Extra pay inside PayoutPaise (#50): rain, demand, late_night, festival.
+	ExtraPaise  int64  `json:"extra_paise,omitempty"`
+	ExtraReason string `json:"extra_reason,omitempty"`
 }
 
 // Offers lists the rider's open offers, newest first.
@@ -516,7 +552,7 @@ func (s *Service) Offers(ctx context.Context, riderID uuid.UUID) ([]Offer, error
 		out[i] = Offer{
 			OrderID: r.OrderID, OrderCode: r.OrderCode, PickupLat: r.PickupLat, PickupLng: r.PickupLng,
 			DropLat: r.DropLat, DropLng: r.DropLng, PickupM: r.PickupM, TripM: r.TripM, PayoutPaise: r.PayoutPaise,
-			ExpiresAt: r.ExpiresAt, Added: r.Added, ExtraM: r.ExtraM,
+			ExpiresAt: r.ExpiresAt, Added: r.Added, ExtraM: r.ExtraM, ExtraPaise: r.ExtraPaise, ExtraReason: r.ExtraReason,
 		}
 	}
 	return out, nil
@@ -531,14 +567,15 @@ type Trip struct {
 	PayoutPaise int64      `json:"payout_paise"`
 	AssignedAt  *time.Time `json:"assigned_at,omitempty"`
 	FinishedAt  *time.Time `json:"finished_at,omitempty"`
-	TipPaise    int64      `json:"tip_paise"`  // the customer's tip, all of it the rider's
-	CashPaise   int64      `json:"cash_paise"` // collected at the door (cash on delivery)
-	Shared      bool       `json:"shared"`     // delivered on one trip with another order
+	TipPaise    int64      `json:"tip_paise"`             // the customer's tip, all of it the rider's
+	CashPaise   int64      `json:"cash_paise"`            // collected at the door (cash on delivery)
+	ExtraPaise  int64      `json:"extra_paise,omitempty"` // rain or rush pay, inside PayoutPaise
+	Shared      bool       `json:"shared"`                // delivered on one trip with another order
 }
 
 func tripOf(j dispatchdb.DispatchJob) Trip {
 	t := Trip{OrderID: j.OrderID, OrderCode: j.OrderCode, Status: j.Status, TripM: j.TripM, PayoutPaise: j.PayoutPaise,
-		AssignedAt: j.AssignedAt, FinishedAt: j.FinishedAt, Shared: j.TripID.Valid}
+		AssignedAt: j.AssignedAt, FinishedAt: j.FinishedAt, ExtraPaise: j.ExtraPaise, Shared: j.TripID.Valid}
 	if j.Status != "undeliverable" {
 		t.TipPaise, t.CashPaise = j.TipPaise, j.CashPaise
 	}

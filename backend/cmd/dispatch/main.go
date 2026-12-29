@@ -103,6 +103,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	go svc.RunRounds(ctx, 2*time.Second)
+	go svc.RunShifts(ctx, time.Minute)
 	go privacy.RunErasures(ctx, pool, "dispatch", 15*time.Second, dispatch.Erase, log) // deleted accounts (#31)
 	go svc.RunOutbox(ctx, producer)
 	go func() {

@@ -27,6 +27,7 @@ const NAV = [
   { href: "/reviews", label: "Reviews" },
   { href: "/messages", label: "Messages" },
   { href: "/riders", label: "Riders" },
+  { href: "/shifts", label: "Shifts and extra pay" },
   { href: "/users", label: "All users" },
   { href: "/staff", label: "Staff" },
   { href: "/audit", label: "Audit log" },

@@ -1,4 +1,5 @@
 import type { Offer } from "@fd/api-client";
+import { clockTime } from "@fd/customer-core/delays";
 import { formatDistance, formatMoney } from "@fd/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Location from "expo-location";
@@ -15,6 +16,7 @@ import { useOutbox } from "@/lib/outbox";
 import { useRiderPushes } from "@/lib/realtime";
 import { signOut } from "@/lib/push";
 import { api, useSession } from "@/lib/session";
+import { isOn, payReason } from "@/lib/shifts";
 import { colors, radius, space } from "@/lib/theme";
 import { goOffline, goOnline, LOCATION_TASK, wantsOnline, type GoOnlineResult } from "@/lib/tracking";
 import { secondsLeft } from "@/lib/trip";
@@ -150,6 +152,8 @@ export default function Home() {
   });
 
   const money = (p: number) => formatMoney(locale, p);
+  const shift = home.data?.next_shift;
+  const shiftOn = !!shift && isOn(shift, home.dataUpdatedAt);
 
   return (
     <Screen>
@@ -209,6 +213,13 @@ export default function Home() {
           </View>
         ) : null}
 
+        {home.data?.boost ? (
+          <Notice>
+            <T style={styles.strong}>{t(`rider.boost.${home.data.boost.reason}`)}</T>
+            <T>{t("rider.boost.line", { amount: money(home.data.boost.extra_paise), time: clockTime(locale, home.data.boost.ends_at) })}</T>
+          </Notice>
+        ) : null}
+
         {busy ? (
           <Card accent>
             <T variant="title">{t("rider.current.title")}</T>
@@ -239,6 +250,7 @@ export default function Home() {
                       <T style={styles.timerText}>{left}s</T>
                     </View>
                   </View>
+                  {o.extra_paise ? <T style={styles.extra}>{t(`rider.offers.extra.${payReason(o.extra_reason)}`, { amount: money(o.extra_paise) })}</T> : null}
                   {o.added ? (
                     <T>
                       {(o.extra_m ?? 0) >= 100 ? t("rider.offers.addExtra", { distance: formatDistance(locale, o.extra_m ?? 0) }) : t("rider.offers.addNone")}
@@ -265,6 +277,29 @@ export default function Home() {
               );
             })
           )
+        ) : null}
+
+        {shift ? (
+          <Pressable accessibilityRole="button" onPress={() => router.push("/shifts")}>
+            <Card>
+              <T variant="muted">{shiftOn ? t("rider.shifts.now") : t("rider.shifts.next")}</T>
+              <T style={styles.strong}>
+                {t("rider.shifts.hours", {
+                  from: new Date(shift.starts_at).toLocaleString(locale === "en" ? "en-IN" : `${locale}-IN`, {
+                    weekday: "short",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  }),
+                  to: clockTime(locale, shift.ends_at),
+                })}
+              </T>
+              {shiftOn ? (
+                <T variant={online ? "muted" : "error"}>
+                  {online ? t("rider.shifts.online", { time: t("rider.shifts.minutes", { count: shift.online_minutes }) }) : t("rider.shifts.goOnline")}
+                </T>
+              ) : null}
+            </Card>
+          </Pressable>
         ) : null}
 
         {overCash ? (
@@ -320,6 +355,7 @@ export default function Home() {
           <Button kind="link" title={t("rider.earnings.open")} onPress={() => router.push("/earnings")} />
         </Card>
 
+        {!needsDocs ? <Button kind="outline" title={t("rider.shifts.open")} onPress={() => router.push("/shifts")} /> : null}
         <View style={styles.row}>
           <View style={styles.flex}>
             <Button kind="outline" title={t("rider.cash.open")} onPress={() => router.push("/cash")} />
@@ -353,6 +389,8 @@ const styles = StyleSheet.create({
   notice: { backgroundColor: "#FFF4D6", borderRadius: radius.md, padding: space.md, gap: space.xs },
   offerTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   payout: { fontSize: 30, fontWeight: "700" },
+  strong: { fontWeight: "700" },
+  extra: { color: colors.brandDark, fontWeight: "600" },
   added: { fontSize: 20, fontWeight: "700" },
   timer: {
     minWidth: 56,

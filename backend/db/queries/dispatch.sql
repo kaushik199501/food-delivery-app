@@ -1,7 +1,7 @@
 -- name: CreateJob :one
 -- Returns no row when the job already exists (event redelivered).
-INSERT INTO dispatch.jobs (order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, cash_paise, tip_paise, promised_at, ready_by)
-VALUES (@order_id, @order_code, @customer_id, @restaurant_id, @pickup_lat, @pickup_lng, @drop_lat, @drop_lng, @trip_m, @payout_paise, @cash_paise, @tip_paise, @promised_at, @ready_by)
+INSERT INTO dispatch.jobs (order_id, order_code, customer_id, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, trip_m, payout_paise, cash_paise, tip_paise, promised_at, ready_by, zone_id, extra_paise, extra_reason)
+VALUES (@order_id, @order_code, @customer_id, @restaurant_id, @pickup_lat, @pickup_lng, @drop_lat, @drop_lng, @trip_m, @payout_paise, @cash_paise, @tip_paise, @promised_at, @ready_by, @zone_id, @extra_paise, @extra_reason)
 ON CONFLICT (order_id) DO NOTHING
 RETURNING *;
 
@@ -70,7 +70,7 @@ WHERE order_id = @order_id AND status = 'offered';
 
 -- name: ListRiderOffers :many
 SELECT o.order_id, o.pickup_m, o.offered_at, o.expires_at,
-       j.order_code, j.pickup_lat, j.pickup_lng, j.drop_lat, j.drop_lng, j.trip_m,
+       j.order_code, j.pickup_lat, j.pickup_lng, j.drop_lat, j.drop_lng, j.trip_m, j.extra_paise, j.extra_reason,
        coalesce(o.batch_paise, j.payout_paise)::bigint AS payout_paise,
        (o.batch_paise IS NOT NULL)::boolean AS added, o.extra_m
 FROM dispatch.offers o
@@ -248,9 +248,14 @@ WHERE rider_id = @rider_id AND status IN ('delivered', 'undeliverable') AND fini
 GROUP BY 1;
 
 -- name: WeeklyBonuses :many
-SELECT date_trunc('week', day)::date AS week, coalesce(sum(bonus_paise), 0)::bigint AS bonus_paise
-FROM dispatch.incentive_awards
-WHERE rider_id = @rider_id AND created_at >= @since
+-- Daily targets and shift bonuses.
+SELECT date_trunc('week', x.day)::date AS week, coalesce(sum(x.bonus_paise), 0)::bigint AS bonus_paise
+FROM (
+    SELECT a.day, a.bonus_paise FROM dispatch.incentive_awards a WHERE a.rider_id = @rider_id AND a.created_at >= @since
+    UNION ALL
+    SELECT (b.settled_at AT TIME ZONE 'Asia/Kolkata')::date, b.bonus_paise FROM dispatch.shift_bookings b
+    WHERE b.rider_id = @rider_id AND b.status = 'attended' AND b.settled_at >= @since
+) x
 GROUP BY 1;
 
 -- name: WeeklyDeposits :many
@@ -348,3 +353,122 @@ WHERE order_id = @order_id AND rider_id = @rider_id AND status = 'accepted';
 
 -- name: ReassignedRiders :many
 SELECT rider_id FROM dispatch.offers WHERE order_id = @order_id AND status = 'reassigned';
+
+-- ---------- Shifts and extra pay (#50) ----------
+
+-- name: CreateShifts :many
+-- The same shift on several days in a row.
+INSERT INTO dispatch.shifts (zone_id, starts_at, ends_at, seats, bonus_paise, created_by)
+SELECT sqlc.narg(zone_id)::uuid, d.starts_at, d.starts_at + make_interval(mins => @minutes::integer), @seats::integer, @bonus_paise::bigint, @created_by::uuid
+FROM unnest(@starts::timestamptz[]) AS d (starts_at)
+RETURNING id;
+
+-- name: GetShiftForUpdate :one
+SELECT * FROM dispatch.shifts WHERE id = @id FOR UPDATE;
+
+-- name: CountShiftBooked :one
+SELECT count(*)::int FROM dispatch.shift_bookings WHERE shift_id = @shift_id AND status = 'booked';
+
+-- name: ShiftClash :one
+-- Whether the rider has another booking that overlaps these hours.
+SELECT EXISTS (
+    SELECT 1 FROM dispatch.shift_bookings b JOIN dispatch.shifts s ON s.id = b.shift_id
+    WHERE b.rider_id = @rider_id AND b.status = 'booked' AND s.id <> @shift_id AND s.starts_at < @ends_at AND s.ends_at > @starts_at
+)::boolean;
+
+-- name: BookShift :exec
+INSERT INTO dispatch.shift_bookings (shift_id, rider_id) VALUES (@shift_id, @rider_id)
+ON CONFLICT (shift_id, rider_id) DO UPDATE SET status = 'booked', booked_at = now(), reminded_at = NULL
+WHERE dispatch.shift_bookings.status = 'cancelled';
+
+-- name: CancelBooking :execrows
+UPDATE dispatch.shift_bookings SET status = 'cancelled' WHERE shift_id = @shift_id AND rider_id = @rider_id AND status = 'booked';
+
+-- name: RiderShifts :many
+-- Shifts still to come for this zone (or the rider has booked), with seats left.
+SELECT s.id, s.zone_id, s.starts_at, s.ends_at, s.seats, s.bonus_paise,
+       (SELECT count(*) FROM dispatch.shift_bookings x WHERE x.shift_id = s.id AND x.status = 'booked')::int AS booked,
+       (b.rider_id IS NOT NULL)::boolean AS mine, coalesce(b.online_seconds, 0)::int AS online_seconds
+FROM dispatch.shifts s
+LEFT JOIN dispatch.shift_bookings b ON b.shift_id = s.id AND b.rider_id = @rider_id AND b.status = 'booked'
+WHERE s.ends_at > @now AND s.starts_at < @until AND s.cancelled_at IS NULL
+  AND (s.zone_id IS NULL OR s.zone_id = sqlc.narg(zone_id) OR b.rider_id IS NOT NULL)
+ORDER BY s.starts_at, s.ends_at
+LIMIT 100;
+
+-- name: PastShifts :many
+SELECT s.id, s.zone_id, s.starts_at, s.ends_at, b.status, b.online_seconds, b.bonus_paise
+FROM dispatch.shift_bookings b JOIN dispatch.shifts s ON s.id = b.shift_id
+WHERE b.rider_id = @rider_id AND b.status IN ('attended', 'missed') AND s.ends_at > @since
+ORDER BY s.starts_at DESC
+LIMIT 30;
+
+-- name: NextShift :one
+SELECT s.id, s.zone_id, s.starts_at, s.ends_at, s.bonus_paise, b.online_seconds
+FROM dispatch.shift_bookings b JOIN dispatch.shifts s ON s.id = b.shift_id
+WHERE b.rider_id = @rider_id AND b.status = 'booked' AND s.ends_at > @now AND s.starts_at < @until
+ORDER BY s.starts_at LIMIT 1;
+
+-- name: CountAttendance :exec
+-- One location ping during a booked shift. Gaps over 90 seconds are time away;
+-- at most one write every 30 seconds.
+UPDATE dispatch.shift_bookings b
+SET online_seconds = b.online_seconds + CASE WHEN b.last_seen_at > @here_after::timestamptz
+        THEN extract(epoch FROM (CAST(@now AS timestamptz) - b.last_seen_at))::int ELSE 0 END,
+    last_seen_at = @now::timestamptz
+FROM dispatch.shifts s
+WHERE s.id = b.shift_id AND b.rider_id = @rider_id AND b.status = 'booked'
+  AND s.starts_at <= @now::timestamptz AND s.ends_at > @now::timestamptz
+  AND (b.last_seen_at IS NULL OR b.last_seen_at <= @count_before::timestamptz);
+
+-- name: SettleShifts :many
+-- Shifts that are over: attended (and the bonus earned) or missed.
+UPDATE dispatch.shift_bookings b
+SET status = CASE WHEN b.online_seconds * 100.0 >= extract(epoch FROM s.ends_at - s.starts_at) * @attend_pct::int THEN 'attended' ELSE 'missed' END,
+    bonus_paise = CASE WHEN b.online_seconds * 100.0 >= extract(epoch FROM s.ends_at - s.starts_at) * @attend_pct::int THEN s.bonus_paise ELSE 0 END,
+    settled_at = @now::timestamptz
+FROM dispatch.shifts s
+WHERE s.id = b.shift_id AND b.status = 'booked' AND s.ends_at < @ended_before::timestamptz
+RETURNING b.id, b.rider_id, b.status, b.bonus_paise, s.starts_at, s.ends_at;
+
+-- name: RemindShifts :many
+UPDATE dispatch.shift_bookings b SET reminded_at = @now::timestamptz
+FROM dispatch.shifts s
+WHERE s.id = b.shift_id AND b.status = 'booked' AND b.reminded_at IS NULL
+  AND s.starts_at > @now::timestamptz AND s.starts_at <= @until::timestamptz
+RETURNING b.id, b.rider_id, s.starts_at, s.ends_at;
+
+-- name: CancelShift :one
+UPDATE dispatch.shifts SET cancelled_at = @now::timestamptz WHERE id = @id AND cancelled_at IS NULL AND starts_at > @now::timestamptz RETURNING starts_at, ends_at;
+
+-- name: CancelShiftBookings :many
+UPDATE dispatch.shift_bookings SET status = 'cancelled' WHERE shift_id = @shift_id AND status = 'booked' RETURNING id, rider_id;
+
+-- name: AdminShifts :many
+SELECT s.*, count(b.*) FILTER (WHERE b.status = 'booked')::int AS booked,
+       count(b.*) FILTER (WHERE b.status = 'attended')::int AS attended,
+       count(b.*) FILTER (WHERE b.status = 'missed')::int AS missed
+FROM dispatch.shifts s LEFT JOIN dispatch.shift_bookings b ON b.shift_id = s.id
+WHERE s.starts_at >= @since AND s.starts_at < @until
+GROUP BY s.id ORDER BY s.starts_at LIMIT 300;
+
+-- name: ShiftRiders :many
+SELECT b.rider_id, coalesce(r.full_name, '')::text AS name, b.status, b.online_seconds, b.last_seen_at, b.bonus_paise
+FROM dispatch.shift_bookings b LEFT JOIN dispatch.riders r ON r.rider_id = b.rider_id
+WHERE b.shift_id = @shift_id ORDER BY b.booked_at;
+
+-- name: ShiftBonusBetween :one
+SELECT coalesce(sum(bonus_paise), 0)::bigint FROM dispatch.shift_bookings
+WHERE rider_id = @rider_id AND status = 'attended' AND settled_at >= @since;
+
+-- name: ActiveBoosts :many
+SELECT * FROM dispatch.boosts WHERE ends_at > @now AND starts_at <= @now ORDER BY extra_paise DESC;
+
+-- name: EndBoosts :execrows
+-- Ends what is on for this zone (NULL is everywhere).
+UPDATE dispatch.boosts SET ends_at = @now::timestamptz
+WHERE ends_at > @now::timestamptz AND zone_id IS NOT DISTINCT FROM sqlc.narg(zone_id)::uuid;
+
+-- name: StartBoost :one
+INSERT INTO dispatch.boosts (zone_id, reason, extra_paise, starts_at, ends_at, created_by)
+VALUES (@zone_id, @reason, @extra_paise, @starts_at, @ends_at, @created_by) RETURNING *;

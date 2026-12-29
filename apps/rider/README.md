@@ -37,7 +37,9 @@ Background location needs a development build (Expo Go can't run it):
    statement (arrows for past weeks) and recent trips.
 7. **Cash**: a bar shows the cash held against the limit (₹2,000 by default). At the limit the app
    says to deposit it at the hub or by UPI; until staff record it you get no cash orders.
-8. **Bonuses**: "8 trips today, ₹100" cards with progress. Paid automatically when reached.
+8. **Shifts**: book hours for the next 7 days, with the bonus for turning up. The home screen shows the next shift and,
+   while it is on, the time counted so far. Rain, rush, late-night or festival pay shows on the home screen and in each offer.
+9. **Bonuses**: "8 trips today, ₹100" cards with progress. Paid automatically when reached.
 9. **Customer not answering**: at the door (within 300 m) tap **Customer not answering**. Call
    twice, wait out the timer, take a photo of the door and close. You are paid the trip; the app
    says whether to bring the food back to the restaurant or not.
@@ -54,6 +56,7 @@ Background location needs a development build (Expo Go can't run it):
   expo-task-manager, Android foreground service). Resumes after a restart if the rider was online.
 - `src/lib/realtime.ts`: Socket.IO; `offers:changed` and `order:updated` refresh the screens at once.
   Polling (4 s without the socket, 20 s with it) is the safety net.
+- `src/lib/shifts.ts`: pure helpers for the shifts screen (grouping by day, cancel cut-off, optimistic booking), unit tested.
 - `src/lib/trip.ts`: pure helpers (step from status, countdown, maps links, cash to collect), unit tested.
 - `src/lib/outbox.ts` + `queue.ts`: offline queue in SecureStore, retried every 15 s and on resume.
 - `src/components/DoorWait.tsx` (closed-door flow with camera), `SOSButton.tsx` (1 s hold).

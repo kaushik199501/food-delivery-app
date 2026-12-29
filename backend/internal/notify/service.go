@@ -37,6 +37,8 @@ const (
 	TopicTip = "order.tip"
 	// TopicPurchase carries memberships bought, refunded and about to end (#40).
 	TopicPurchase = "customer.purchase"
+	// TopicShift carries reminders and cancellations of booked rider shifts (#50).
+	TopicShift = "dispatch.shift"
 	// TopicChat tells the realtime gateway a chat message is waiting.
 	TopicChat = "notify.chat"
 )
@@ -126,6 +128,17 @@ type tipEvent struct {
 	RiderID     uuid.UUID `json:"rider_id"`
 	AmountPaise int64     `json:"amount_paise"`
 	At          time.Time `json:"at"`
+}
+
+// ist is India Standard Time, for the hours of a shift.
+var ist = time.FixedZone("IST", 5*3600+1800)
+
+type shiftEvent struct {
+	Reason   string    `json:"reason"` // soon, cancelled
+	Ref      uuid.UUID `json:"ref"`
+	RiderID  uuid.UUID `json:"rider_id"`
+	StartsAt time.Time `json:"starts_at"`
+	EndsAt   time.Time `json:"ends_at"`
 }
 
 type ticketEvent struct {
@@ -263,6 +276,22 @@ func (s *Service) HandleMessage(ctx context.Context, topic string, value []byte)
 				return map[string]string{"code": e.Code, "amount": rupees(e.AmountPaise)}
 			},
 			data: map[string]string{"type": "tip", "order_id": e.OrderID.String()}, dedupe: "tip:" + e.OrderID.String(), orderID: &e.OrderID})
+		return err
+	case TopicShift:
+		var e shiftEvent
+		if err := json.Unmarshal(value, &e); err != nil || e.RiderID == uuid.Nil || (e.Reason != "soon" && e.Reason != "cancelled") {
+			s.log.Warn("notify: bad shift event", "err", err)
+			return nil
+		}
+		if !e.StartsAt.After(s.now()) {
+			return nil // the shift is on, or over
+		}
+		_, err := s.send(ctx, outgoing{user: e.RiderID, app: "rider", channel: "push", kind: "order", template: "shift." + e.Reason,
+			vars: func(string) map[string]string {
+				from, to := e.StartsAt.In(ist), e.EndsAt.In(ist)
+				return map[string]string{"date": from.Format("02/01"), "from": from.Format("15:04"), "to": to.Format("15:04")}
+			},
+			data: map[string]string{"type": "shift"}, dedupe: "shift:" + e.Reason + ":" + e.Ref.String() + ":" + e.StartsAt.UTC().Format(time.RFC3339)})
 		return err
 	case TopicOffersChanged:
 		var e offerEvent

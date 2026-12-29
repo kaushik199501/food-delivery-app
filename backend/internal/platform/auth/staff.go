@@ -72,6 +72,8 @@ var staffAccess = []access{
 	{prefix: "/v1/dispatch/admin/riders/*/deposits", write: []string{RoleStaffFinance, RoleStaffOps}},
 	{prefix: "/v1/dispatch/admin/riders", write: []string{RoleStaffOps}, read: []string{RoleStaffFinance, RoleStaffSupport}},
 	{prefix: "/v1/dispatch/admin/incentives", write: []string{RoleStaffOps}, read: []string{RoleStaffFinance}},
+	{prefix: "/v1/dispatch/admin/shifts", write: []string{RoleStaffOps}, read: []string{RoleStaffFinance, RoleStaffSupport}},
+	{prefix: "/v1/dispatch/admin/boosts", write: []string{RoleStaffOps}, read: []string{RoleStaffFinance, RoleStaffSupport}},
 	{prefix: "/v1/dispatch/admin/sos", write: []string{RoleStaffOps, RoleStaffSupport}},
 	{prefix: "/v1/dispatch/admin/orders", write: []string{RoleStaffOps, RoleStaffSupport}},
 	{prefix: "/v1/dispatch/admin/live", write: []string{RoleStaffOps, RoleStaffSupport}},

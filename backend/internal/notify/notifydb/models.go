@@ -266,6 +266,16 @@ type CatalogZone struct {
 	ExtraFeePaise int32       `json:"extra_fee_paise"`
 }
 
+type DispatchBoost struct {
+	ID         uuid.UUID     `json:"id"`
+	ZoneID     uuid.NullUUID `json:"zone_id"`
+	Reason     string        `json:"reason"`
+	ExtraPaise int64         `json:"extra_paise"`
+	StartsAt   time.Time     `json:"starts_at"`
+	EndsAt     time.Time     `json:"ends_at"`
+	CreatedBy  uuid.NullUUID `json:"created_by"`
+}
+
 type DispatchCashDeposit struct {
 	ID          uuid.UUID     `json:"id"`
 	RiderID     uuid.UUID     `json:"rider_id"`
@@ -325,6 +335,9 @@ type DispatchJob struct {
 	PickupSeq       int16         `json:"pickup_seq"`
 	DropSeq         int16         `json:"drop_seq"`
 	FullPayoutPaise pgtype.Int8   `json:"full_payout_paise"`
+	ZoneID          uuid.NullUUID `json:"zone_id"`
+	ExtraPaise      int64         `json:"extra_paise"`
+	ExtraReason     string        `json:"extra_reason"`
 }
 
 type DispatchOffer struct {
@@ -370,6 +383,31 @@ type DispatchSetting struct {
 	Value     []byte        `json:"value"`
 	UpdatedBy uuid.NullUUID `json:"updated_by"`
 	UpdatedAt time.Time     `json:"updated_at"`
+}
+
+type DispatchShift struct {
+	ID          uuid.UUID     `json:"id"`
+	ZoneID      uuid.NullUUID `json:"zone_id"`
+	StartsAt    time.Time     `json:"starts_at"`
+	EndsAt      time.Time     `json:"ends_at"`
+	Seats       int32         `json:"seats"`
+	BonusPaise  int64         `json:"bonus_paise"`
+	CancelledAt *time.Time    `json:"cancelled_at"`
+	CreatedBy   uuid.NullUUID `json:"created_by"`
+	CreatedAt   time.Time     `json:"created_at"`
+}
+
+type DispatchShiftBooking struct {
+	ID            uuid.UUID  `json:"id"`
+	ShiftID       uuid.UUID  `json:"shift_id"`
+	RiderID       uuid.UUID  `json:"rider_id"`
+	Status        string     `json:"status"`
+	OnlineSeconds int32      `json:"online_seconds"`
+	LastSeenAt    *time.Time `json:"last_seen_at"`
+	RemindedAt    *time.Time `json:"reminded_at"`
+	SettledAt     *time.Time `json:"settled_at"`
+	BonusPaise    int64      `json:"bonus_paise"`
+	BookedAt      time.Time  `json:"booked_at"`
 }
 
 type DispatchSosAlert struct {
@@ -822,6 +860,7 @@ type OrdersOrder struct {
 	MemberSavingPaise       int64         `json:"member_saving_paise"`
 	DeliveryDiscountPaise   int64         `json:"delivery_discount_paise"`
 	PartyID                 uuid.NullUUID `json:"party_id"`
+	ZoneID                  uuid.NullUUID `json:"zone_id"`
 }
 
 type OrdersOrderItem struct {
