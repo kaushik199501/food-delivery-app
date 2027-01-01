@@ -1,7 +1,7 @@
-import type { Order } from "@fd/api-client";
+import type { Order, TripStop } from "@fd/api-client";
 import { describe, expect, it } from "vitest";
 
-import { cashToCollect, currentTrip, navigationUrls, secondsLeft, stepOf } from "./trip";
+import { cashToCollect, currentOrder, navigationUrls, nextStop, secondsLeft, stepOf } from "./trip";
 
 const order = (id: string, status: Order["status"]) => ({ id, status }) as Order;
 
@@ -32,10 +32,20 @@ describe("trip helpers", () => {
     expect(cashToCollect({ payment_method: "online", bill })).toBe(0);
   });
 
-  it("picks the trip in progress first", () => {
-    const list = [order("old", "delivered"), order("b", "ready"), order("c", "picked_up")];
-    expect(currentTrip(list, "c")?.id).toBe("c");
-    expect(currentTrip(list)?.id).toBe("b");
-    expect(currentTrip([order("x", "delivered")])).toBeUndefined();
+  it("leads through the stops of a shared trip", () => {
+    const stop = (kind: TripStop["kind"], order_id: string) => ({ kind, order_id, done: false }) as TripStop;
+    const stops = [stop("pickup", "b"), stop("pickup", "a"), stop("drop", "a"), stop("drop", "b")];
+    expect(currentOrder([order("a", "ready"), order("b", "accepted")], stops)?.id).toBe("b");
+    expect(currentOrder([order("a", "ready"), order("b", "picked_up")], stops)?.id).toBe("a");
+    expect(currentOrder([order("a", "picked_up"), order("b", "picked_up")], stops)?.id).toBe("a");
+    expect(nextStop([order("a", "delivered"), order("b", "picked_up")], stops)).toMatchObject({ kind: "drop", order_id: "b" });
+    // The rider may open the other order, until it is finished.
+    expect(currentOrder([order("a", "picked_up"), order("b", "picked_up")], stops, "b")?.id).toBe("b");
+    expect(currentOrder([order("a", "picked_up"), order("b", "delivered")], stops, "b")?.id).toBe("a");
+  });
+
+  it("finds the open order even without stops", () => {
+    expect(currentOrder([order("old", "delivered"), order("b", "ready")], [])?.id).toBe("b");
+    expect(currentOrder([order("x", "delivered")], [])).toBeUndefined();
   });
 });

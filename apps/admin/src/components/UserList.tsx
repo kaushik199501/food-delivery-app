@@ -7,7 +7,7 @@ import { useState } from "react";
 
 import { Empty, ErrorNote, Pager, Pill, when } from "@/components/ui";
 
-const ROLES = ["customer", "rider", "restaurant_owner", "restaurant_staff", "admin"];
+const ROLES = ["customer", "rider", "restaurant_owner", "restaurant_manager", "restaurant_staff", "admin"];
 
 /** Users newest first. With fixedRole the role filter is locked (the Riders page). */
 export function UserList({ title, fixedRole }: { title: string; fixedRole?: string }) {

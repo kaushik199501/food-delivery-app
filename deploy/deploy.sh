@@ -31,13 +31,14 @@ else
   tag=$(git rev-parse --short=12 HEAD)
   aws ecr get-login-password | docker login --username AWS --password-stdin "${repo%%/*}"
   docker buildx build --platform linux/amd64 --push -t "$repo:backend-$tag" -f docker/backend.Dockerfile .
-  # Empty URLs make the dashboards call the backend on their own address (see Caddyfile).
-  for app in restaurant admin; do
+  # Empty URLs make the website and dashboards call the backend on their own address (see Caddyfile).
+  for app in web restaurant admin; do
     docker buildx build --platform linux/amd64 --push -t "$repo:$app-$tag" -f docker/web.Dockerfile \
       --build-arg APP=$app --build-arg NEXT_PUBLIC_REALTIME_URL=/ \
       --build-arg NEXT_PUBLIC_IDENTITY_URL= --build-arg NEXT_PUBLIC_CATALOG_URL= \
       --build-arg NEXT_PUBLIC_ORDERS_URL= --build-arg NEXT_PUBLIC_DISPATCH_URL= \
-      --build-arg NEXT_PUBLIC_LEDGER_URL= --build-arg NEXT_PUBLIC_NOTIFY_URL= .
+      --build-arg NEXT_PUBLIC_LEDGER_URL= --build-arg NEXT_PUBLIC_NOTIFY_URL= \
+      --build-arg NEXT_PUBLIC_PARTNER_URL=/partner .
   done
 fi
 

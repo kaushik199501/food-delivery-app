@@ -11,11 +11,11 @@ import { api, useSession } from "./session";
 export const LOCATION_TASK = "rider-location";
 const ONLINE_KEY = "rider.online.v1";
 
-async function report(lat: number, lng: number): Promise<unknown> {
+async function report({ coords, mocked }: Location.LocationObject): Promise<unknown> {
   // The task can run headless (app closed), before the root layout loaded the tokens.
   if (!useSession.getState().ready) await useSession.getState().load();
   if (!useSession.getState().tokens) return undefined;
-  const { error } = await api.dispatch.POST("/v1/dispatch/rider/online", { body: { lat, lng } });
+  const { error } = await api.dispatch.POST("/v1/dispatch/rider/online", { body: { lat: coords.latitude, lng: coords.longitude, mocked: mocked ?? false } });
   return error;
 }
 
@@ -24,7 +24,7 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(LOCATION_TASK, 
   const last = data?.locations?.at(-1);
   if (error || !last) return;
   try {
-    await report(last.coords.latitude, last.coords.longitude);
+    await report(last);
   } catch {
     // Offline for a moment: the next update tries again.
   }
@@ -51,7 +51,7 @@ export async function goOnline(notification: { title: string; body: string }): P
   }
   if (!pos) return "no_fix";
   // Refused (e.g. documents not finished): say why instead of starting tracking.
-  const refused = await report(pos.coords.latitude, pos.coords.longitude);
+  const refused = await report(pos);
   if (refused) throw Object.assign(new Error("online"), { body: refused });
   await SecureStore.setItemAsync(ONLINE_KEY, "1");
 

@@ -108,6 +108,9 @@ importers:
       '@fd/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@fd/customer-core':
+        specifier: workspace:*
+        version: link:../../packages/customer-core
       '@fd/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -120,6 +123,9 @@ importers:
       expo:
         specifier: ~58.1.5
         version: 58.1.5(@babel/core@7.29.21)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(expo-router@58.1.2)(react-dom@19.3.1(react@19.3.0))(react-native-webview@14.0.1(react-native@0.88.2(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(react-native-worklets@0.15.0(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(metro-runtime@0.88.2)(metro@0.88.2)(react-native@0.88.2(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(@types/react@19.3.4)(react@19.3.0))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(@types/react@19.3.4)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
+      expo-application:
+        specifier: ~58.1.2
+        version: 58.1.2(expo@58.1.5)
       expo-constants:
         specifier: ~58.0.16
         version: 58.0.16(expo@58.1.5)(react-native@0.88.2(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(@types/react@19.3.4)(react@19.3.0))(typescript@6.0.3)
@@ -205,6 +211,9 @@ importers:
       '@fd/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@fd/customer-core':
+        specifier: workspace:*
+        version: link:../../packages/customer-core
       '@fd/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -290,6 +299,9 @@ importers:
       '@fd/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@fd/customer-core':
+        specifier: workspace:*
+        version: link:../../packages/customer-core
       '@fd/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -302,6 +314,9 @@ importers:
       expo-constants:
         specifier: ~58.0.16
         version: 58.0.16(expo@58.1.5)(react-native@0.88.2(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(@types/react@19.3.4)(react@19.3.0))(typescript@6.0.3)
+      expo-crypto:
+        specifier: ~58.0.9
+        version: 58.0.9(expo@58.1.5)
       expo-dev-client:
         specifier: ~58.0.23
         version: 58.0.23(expo@58.1.5)(react-native@0.88.2(@babel/core@7.29.21)(@react-native/metro-config@0.89.1(@babel/core@7.29.21))(@types/react@19.3.4)(react@19.3.0))
@@ -379,6 +394,85 @@ importers:
         specifier: ^4.1.2
         version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(terser@5.51.4))
 
+  apps/web:
+    dependencies:
+      '@fd/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
+      '@fd/customer-core':
+        specifier: workspace:*
+        version: link:../../packages/customer-core
+      '@fd/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      '@fd/web-auth':
+        specifier: workspace:*
+        version: link:../../packages/web-auth
+      '@fontsource/baloo-2':
+        specifier: ^6.0.1
+        version: 6.0.1
+      '@fontsource/baloo-da-2':
+        specifier: ^6.0.1
+        version: 6.0.1
+      '@fontsource/hind':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@fontsource/hind-siliguri':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@sentry/nextjs':
+        specifier: ^11.29.0
+        version: 11.29.0(next@16.5.3(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(vite@8.4.6(@types/node@24.19.5)(terser@5.51.4))
+      '@tanstack/react-query':
+        specifier: ^5.108.11
+        version: 5.108.11(@types/react@19.3.4)(react@19.3.1)
+      leaflet:
+        specifier: 1.9.4
+        version: 1.9.4
+      next:
+        specifier: 16.5.3
+        version: 16.5.3(@babel/core@7.29.21)(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+      socket.io-client:
+        specifier: ^4.8.4
+        version: 4.8.4
+      zustand:
+        specifier: ^5.1.1
+        version: 5.1.1(@types/react@19.3.4)(react@19.3.1)
+    devDependencies:
+      '@fd/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@types/leaflet':
+        specifier: ^1.9.23
+        version: 1.9.23
+      '@types/node':
+        specifier: ^24
+        version: 24.19.5
+      '@types/react':
+        specifier: ^19.3.4
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.4)
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5
+      eslint-plugin-react-hooks:
+        specifier: ^7.1.1
+        version: 7.1.1(eslint@9.39.5)
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.2
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(vite@8.4.6(@types/node@24.19.5)(terser@5.51.4))
+
   packages/api-client:
     dependencies:
       openapi-fetch:
@@ -409,6 +503,28 @@ importers:
       typescript-eslint:
         specifier: ^8.77.0
         version: 8.77.0(eslint@9.39.5)(typescript@6.0.3)
+
+  packages/customer-core:
+    dependencies:
+      '@fd/api-client':
+        specifier: workspace:*
+        version: link:../api-client
+      '@fd/i18n':
+        specifier: workspace:*
+        version: link:../i18n
+    devDependencies:
+      '@fd/config':
+        specifier: workspace:*
+        version: link:../config
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.2
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(terser@5.51.4))
 
   packages/i18n:
     devDependencies:
@@ -1090,6 +1206,18 @@ packages:
   '@expo/xcpretty@4.4.7':
     resolution: {integrity: sha512-EbxYllZ7/ozONVZd425cm4XnolfW+AmSFT5aP7Jdno6oc3WrYQcHz2CO20z/2rwWwYgztmV2PXvYH+BQ8YFjqg==}
     hasBin: true
+
+  '@fontsource/baloo-2@6.0.1':
+    resolution: {integrity: sha512-7bKpx/KmVePvf/BvLABfnaHpwQRz1EdBSsBf6Pln2wtrmMd80jlVoRvZ9sa85Dk+6WHewZ7/8Xmbprv4m8om1A==}
+
+  '@fontsource/baloo-da-2@6.0.1':
+    resolution: {integrity: sha512-eaisLxiNpo+Tx+fx7cpvBczaxax9w7omrBbRFmS1TC4ZtAtPxR9VqgTtBcFarLv+VFhdk4B9ynInGwNhvg2r2w==}
+
+  '@fontsource/hind-siliguri@6.0.0':
+    resolution: {integrity: sha512-VZmHx6SkuM2cWFfQFGa46teM5xl3iU8cy7JUkQrR9ts+PtqcobjF9BPkKuGllW2M8h5WG/ewSU5awUfzCzFmow==}
+
+  '@fontsource/hind@6.0.0':
+    resolution: {integrity: sha512-X7hyKWkFIoN7ImoDLFhP1AX3OHXZs60oiqq+rzHrTkTzyphbY1lRTrY5dKWOnWEiHz1C2Im/D7funQO3qfT62Q==}
 
   '@fontsource/noto-sans-bengali@6.0.0':
     resolution: {integrity: sha512-Q/liNqH6dT9MJTYPT6OZauK2Buh6YIMUuaMJhGC5L89keCGsaLzjTXHjybsXcrArq4qyL36I53CH/Or567Pt9Q==}
@@ -5782,6 +5910,14 @@ snapshots:
       chalk: 4.1.2
       js-yaml: 4.3.3
 
+  '@fontsource/baloo-2@6.0.1': {}
+
+  '@fontsource/baloo-da-2@6.0.1': {}
+
+  '@fontsource/hind-siliguri@6.0.0': {}
+
+  '@fontsource/hind@6.0.0': {}
+
   '@fontsource/noto-sans-bengali@6.0.0': {}
 
   '@fontsource/noto-sans-devanagari@6.0.0': {}
@@ -9680,3 +9816,8 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.4
       react: 19.3.0
+
+  zustand@5.1.1(@types/react@19.3.4)(react@19.3.1):
+    optionalDependencies:
+      '@types/react': 19.3.4
+      react: 19.3.1

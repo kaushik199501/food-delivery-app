@@ -212,6 +212,27 @@ func TestOnboardingFlow(t *testing.T) {
 	if _, err := o.Decide(ctx, a.ID, admin, AppRejected, "too late now"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("reject after approval: %v", err)
 	}
+
+	// Another outlet: a fresh application with the legal and bank details
+	// carried over and nothing else; asking twice gives the same one.
+	first, _ := o.Mine(ctx, user)
+	if _, err := tx.Exec(ctx, `UPDATE catalog.applications SET status = 'approved' WHERE id = $1`, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	next, err := o.Another(ctx, user)
+	if err != nil || next.ID == first.ID || next.Status != AppDraft || next.OutletName != "" || next.Pan != first.Pan || next.BankAccountLast4 != first.BankAccountLast4 || len(next.Documents) != 0 {
+		t.Fatalf("another: %+v %v", next, err)
+	}
+	if again, err := o.Another(ctx, user); err != nil || again.ID != next.ID {
+		t.Fatalf("one at a time: %+v %v", again, err)
+	}
+	row, err := o.q.GetApplicationByUser(ctx, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if acct, err := box.Open(row.BankAccountEnc, next.ID[:]); err != nil || string(acct) != "000123456789" {
+		t.Fatalf("account sealed again: %v", err)
+	}
 }
 
 func hasApp(rows []ApplicationSummary, id uuid.UUID) bool {

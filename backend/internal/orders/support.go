@@ -237,7 +237,7 @@ func (s *Service) loadTicket(ctx context.Context, c *auth.Claims, id uuid.UUID) 
 	case ActorCustomer:
 		ok = t.CustomerID == uid
 	case ActorRestaurant:
-		ok = canActForRestaurant(c, t.RestaurantID)
+		ok = c.Manages(t.RestaurantID)
 	case ActorAdmin:
 		ok = true
 	}
@@ -341,7 +341,7 @@ type TicketInput struct {
 }
 
 // claimValue is what the chosen lines cost the customer, after their share of
-// the order's discount.
+// the food discount (free delivery takes nothing off the food).
 func claimValue(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, claim []claimedLine) (int64, error) {
 	byLine := map[int32]ordersdb.OrdersOrderItem{}
 	for _, it := range items {
@@ -360,7 +360,7 @@ func claimValue(o ordersdb.OrdersOrder, items []ordersdb.OrdersOrderItem, claim 
 	if o.ItemsTotalPaise <= 0 {
 		return 0, nil
 	}
-	paid := o.ItemsTotalPaise - o.DiscountPaise
+	paid := o.ItemsTotalPaise - (o.DiscountPaise - o.DeliveryDiscountPaise)
 	if paid < 0 {
 		paid = 0
 	}
@@ -448,11 +448,17 @@ func (s *Service) OpenTicket(ctx context.Context, customerID, orderID uuid.UUID,
 	if err != nil {
 		return nil, err
 	}
+	flagged, err := s.needsPerson(ctx, customerID)
+	if err != nil {
+		return nil, err
+	}
 	paid := o.PaymentStatus == "paid"
 	reason := ""
 	switch {
 	case !slices.Contains(autoIssues, in.Issue):
 		reason = "needs a person: " + strings.ReplaceAll(in.Issue, "_", " ")
+	case flagged != "":
+		reason = flagged
 	case !rules.AutoRefund:
 		reason = "automatic refunds are off"
 	case !paid:
@@ -649,7 +655,7 @@ func (s *Service) DecideTicket(ctx context.Context, agent, id uuid.UUID, d Decis
 
 // RestaurantTickets lists complaints about a restaurant's orders.
 func (s *Service) RestaurantTickets(ctx context.Context, c *auth.Claims, restaurantID uuid.UUID, limit, offset int32) ([]Ticket, int, error) {
-	if !canActForRestaurant(c, restaurantID) {
+	if !c.Manages(restaurantID) {
 		return nil, 0, errForbidden
 	}
 	ts, err := s.q.RestaurantTickets(ctx, ordersdb.RestaurantTicketsParams{RestaurantID: restaurantID, MaxRows: limit, Skip: offset})

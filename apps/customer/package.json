@@ -8,17 +8,19 @@
     "android": "expo start --android",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
     "@expo-google-fonts/noto-sans": "^0.4.2",
     "@expo-google-fonts/noto-sans-bengali": "^0.4.4",
     "@expo-google-fonts/noto-sans-devanagari": "^0.4.2",
     "@fd/api-client": "workspace:*",
+    "@fd/customer-core": "workspace:*",
     "@fd/i18n": "workspace:*",
     "@react-native-community/datetimepicker": "9.2.1",
     "@tanstack/react-query": "^5.108.11",
     "expo": "~58.1.5",
+    "expo-application": "~58.1.2",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
     "expo-device": "~58.0.5",

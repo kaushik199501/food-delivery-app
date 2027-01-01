@@ -88,14 +88,14 @@ func (s *Service) ExportPayouts(ctx context.Context, w io.Writer, from, to strin
 	fin := s.finance.Get(ctx)
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"invoice_no", "invoice_date", "restaurant", "legal_name", "gstin", "period_start", "period_end", "orders", "food",
-		"commission", "cgst", "sgst", "igst", "adjustments", "net", "tds", "tcs", "paid", "status", "utr"})
+		"commission", "ads", "cgst", "sgst", "igst", "adjustments", "net", "tds", "tcs", "paid", "status", "utr"})
 	for _, r := range rows {
 		p := toPayout(r)
 		var b Billing
 		_ = json.Unmarshal(r.Billing, &b)
-		tax := splitGST(r.CommissionGstPaise, fin.StateCode, b.GSTIN)
+		tax := splitGST(r.CommissionGstPaise+r.AdsGstPaise, fin.StateCode, b.GSTIN)
 		_ = cw.Write([]string{p.InvoiceNo, p.InvoiceDate, cell(b.Name), cell(b.LegalName), b.GSTIN, p.PeriodStart, p.PeriodEnd, fmt.Sprint(p.Orders),
-			amount(p.FoodPaise), amount(p.CommissionPaise), amount(tax.CGST), amount(tax.SGST), amount(tax.IGST), amount(p.AdjustmentsPaise),
+			amount(p.FoodPaise), amount(p.CommissionPaise), amount(p.AdsPaise), amount(tax.CGST), amount(tax.SGST), amount(tax.IGST), amount(p.AdjustmentsPaise),
 			amount(p.NetPaise), amount(p.TDSPaise), amount(p.TCSPaise), amount(p.PayPaise), p.Status, cell(p.Reference)})
 	}
 	cw.Flush()

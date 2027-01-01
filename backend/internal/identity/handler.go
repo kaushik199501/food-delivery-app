@@ -31,6 +31,8 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/otp/verify", h.otpVerify)
 		r.Post("/signup", h.signup)
 		r.Post("/partner/signup", h.partnerSignup)
+		r.Post("/invites/look", h.lookInvite)
+		r.Post("/invites/accept", h.acceptInvite)
 		r.Post("/login", h.staffLogin)
 		r.Post("/totp/setup", h.totpSetup)
 		r.Post("/totp/confirm", h.totpConfirm)
@@ -48,6 +50,14 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Delete("/v1/me/addresses/{id}", h.deleteAddress)
 		r.Put("/v1/me/addresses/{id}/default", h.defaultAddress)
 		r.Get("/v1/places/reverse", h.reversePlace)
+	})
+	// Restaurant teams (#44): owners only.
+	r.Group(func(r chi.Router) {
+		r.Use(h.svc.verify.Middleware(auth.RoleRestaurantOwner))
+		r.Get("/v1/team", h.team)
+		r.Post("/v1/team/invites", h.invite)
+		r.Delete("/v1/team/invites/{id}", h.cancelInvite)
+		r.Put("/v1/team/{id}", h.setTeamRoles)
 	})
 	// Privacy (#31): anyone signed in can download their data; customers can
 	// delete their account themselves.
@@ -138,13 +148,15 @@ func (h *Handler) auditLog(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"events": out})
 }
 
-var knownRoles = map[string]bool{auth.RoleCustomer: true, auth.RoleRider: true, auth.RoleRestaurantOwner: true, auth.RoleRestaurantStaff: true, auth.RoleApplicant: true, auth.RoleAdmin: true,
+var knownRoles = map[string]bool{auth.RoleCustomer: true, auth.RoleRider: true, auth.RoleRestaurantOwner: true, auth.RoleRestaurantManager: true, auth.RoleRestaurantStaff: true, auth.RoleApplicant: true, auth.RoleAdmin: true,
 	auth.RoleStaffOps: true, auth.RoleStaffSupport: true, auth.RoleStaffCatalog: true, auth.RoleStaffFinance: true, auth.RoleStaffMarketing: true}
 
 // InternalRoutes are for other services only (shared key, never public).
 func (h *Handler) InternalRoutes(r chi.Router, key string) {
 	r.With(auth.InternalOnly(key)).Post("/internal/v1/users/{id}/grant-owner", h.grantOwner)
 	r.With(auth.InternalOnly(key)).Post("/internal/v1/users/contacts", h.contacts)
+	r.With(auth.InternalOnly(key)).Post("/internal/v1/users/cards", h.cards)
+	r.With(auth.InternalOnly(key)).Put("/internal/v1/users/{id}/blocked", h.setBlocked)
 }
 
 // contacts gives the notification service phone numbers and emails (#26).

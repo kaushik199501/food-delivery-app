@@ -1,15 +1,18 @@
-import type { SearchResult } from "@fd/api-client";
+import type { DietFilter, SearchResult } from "@fd/api-client";
 import { formatMoney } from "@fd/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 
+import { DietChips } from "@/components/DietChips";
 import { CartBar, VegMark } from "@/components/food";
-import { ClosedNote, isOpen, openRestaurant, RestaurantCard } from "@/components/RestaurantCard";
+import { AdCard, ClosedNote, isOpen, openRestaurant, RestaurantCard } from "@/components/RestaurantCard";
 import { Button, Screen, T } from "@/components/ui";
 import { useDeliveryPlace } from "@/lib/addresses";
-import { addRecent, loadRecent, saveRecent } from "@/lib/discovery";
+import { dietFacts, dietParam } from "@fd/customer-core/diet";
+import { addRecent } from "@fd/customer-core/discovery";
+import { loadRecent, saveRecent } from "@/lib/recentSearches";
 import { useI18n } from "@/lib/i18n";
 import { api } from "@/lib/session";
 import { colors, fontFamily, fontSize, radius, space, touch } from "@/lib/theme";
@@ -33,6 +36,8 @@ export default function SearchScreen() {
   const { t, locale } = useI18n();
   const { place } = useDeliveryPlace();
   const [text, setText] = useState(params.q ?? "");
+  const [diets, setDiets] = useState<DietFilter[]>([]);
+  const diet = dietParam(diets);
   const [recent, setRecent] = useState<string[]>([]);
   const q = useDebounced(text.trim(), 300);
   const semibold = { fontFamily: fontFamily(locale, "semibold") };
@@ -52,19 +57,21 @@ export default function SearchScreen() {
     void saveRecent(next);
   };
 
+  // With a diet chosen, nothing needs to be typed: it lists what fits nearby.
+  const active = q.length >= 2 || (!q && diet !== "");
   const res = useQuery({
-    queryKey: ["search", place.lat.toFixed(3), place.lng.toFixed(3), q.toLowerCase()],
+    queryKey: ["search", place.lat.toFixed(3), place.lng.toFixed(3), q.toLowerCase(), diet],
     queryFn: async (): Promise<SearchResult> => {
-      const { data, error } = await api.catalog.GET("/v1/search", { params: { query: { lat: place.lat, lng: place.lng, q } } });
+      const { data, error } = await api.catalog.GET("/v1/search", { params: { query: { lat: place.lat, lng: place.lng, ...(q ? { q } : {}), ...(diet ? { diet } : {}) } } });
       if (error) throw new Error(error.error.message);
       return data;
     },
-    enabled: q.length >= 2,
+    enabled: active,
     staleTime: 60_000,
     placeholderData: (prev) => prev,
   });
 
-  const data = q.length >= 2 ? res.data : undefined;
+  const data = active ? res.data : undefined;
   const nothing = data && data.restaurants.length === 0 && data.dishes.length === 0;
 
   return (
@@ -86,8 +93,10 @@ export default function SearchScreen() {
         />
       </View>
 
+      <DietChips value={diets} onChange={setDiets} />
+
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.pad}>
-        {q.length < 2 ? (
+        {!active ? (
           recent.length ? (
             <>
               <View style={styles.rowHead}>
@@ -118,9 +127,14 @@ export default function SearchScreen() {
             <Button kind="link" title={t("common.retry")} onPress={() => res.refetch()} />
           </View>
         ) : nothing ? (
-          <T style={styles.hint}>{t("home.searchEmpty", { query: q })}</T>
+          <T style={styles.hint}>{diet ? t("diet.none") : t("home.searchEmpty", { query: q })}</T>
         ) : data ? (
           <>
+            {data.ads.map((a) => (
+              <Pressable key={a.restaurant.id} onPressIn={() => remember(q)}>
+                <AdCard ad={a} />
+              </Pressable>
+            ))}
             {data.restaurants.length ? (
               <>
                 <T style={[styles.heading, semibold]}>{t("search.restaurants")}</T>
@@ -157,6 +171,7 @@ export default function SearchScreen() {
                         {d.has_options ? ` · ${t("pick.customisable")}` : ""}
                         {!d.is_available ? ` · ${t("restaurant.unavailable")}` : ""}
                       </T>
+                      {diet && dietFacts(t, d).length ? <T variant="muted">{dietFacts(t, d).join(" · ")}</T> : null}
                     </View>
                     {d.image_url ? <Image source={{ uri: d.image_url }} style={styles.thumb} /> : null}
                     <T style={styles.go}>›</T>

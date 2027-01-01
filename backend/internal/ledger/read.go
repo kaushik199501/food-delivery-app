@@ -63,14 +63,20 @@ type RiderSummary struct {
 	EarnedPaise int64 `json:"earned_paise"`
 	// COD cash the rider holds that belongs to us.
 	CashInHandPaise int64 `json:"cash_in_hand_paise"`
-	// Earned minus cash: positive means we pay the rider, negative means the
+	// Pay taken in advance and not paid back yet (#52).
+	AdvancePaise int64 `json:"advance_paise"`
+	// Earned minus cash and advance: positive means we pay the rider, negative means the
 	// rider deposits cash.
 	NetPaise int64 `json:"net_paise"`
 }
 
-// Rider sums a rider's two accounts.
+// Rider sums a rider's accounts.
 func (s *Service) Rider(ctx context.Context, riderID uuid.UUID) (*RiderSummary, error) {
-	bs, err := s.OwnerBalances(ctx, "rider", riderID)
+	return riderSummary(ctx, s.q, riderID)
+}
+
+func riderSummary(ctx context.Context, q *ledgerdb.Queries, riderID uuid.UUID) (*RiderSummary, error) {
+	bs, err := q.ListOwnerBalances(ctx, ledgerdb.ListOwnerBalancesParams{OwnerType: "rider", OwnerID: uuid.NullUUID{UUID: riderID, Valid: true}})
 	if err != nil {
 		return nil, err
 	}
@@ -78,12 +84,14 @@ func (s *Service) Rider(ctx context.Context, riderID uuid.UUID) (*RiderSummary, 
 	for _, b := range bs {
 		switch b.Code {
 		case accRiderPayable(riderID).Code:
-			out.EarnedPaise = b.BalancePaise
+			out.EarnedPaise = -b.DebitMinusCreditPaise
 		case accRiderCash(riderID).Code:
-			out.CashInHandPaise = b.BalancePaise
+			out.CashInHandPaise = b.DebitMinusCreditPaise
+		case accRiderAdvance(riderID).Code:
+			out.AdvancePaise = b.DebitMinusCreditPaise
 		}
 	}
-	out.NetPaise = out.EarnedPaise - out.CashInHandPaise
+	out.NetPaise = out.EarnedPaise - out.CashInHandPaise - out.AdvancePaise
 	return &out, nil
 }
 

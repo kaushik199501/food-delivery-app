@@ -21,7 +21,7 @@ func (h *Handler) ratingRoutes(r chi.Router) {
 		r.Post("/v1/orders/{id}/tip-check", h.tipCheck)
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantStaff))
+		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantManager, auth.RoleRestaurantStaff))
 		r.Get("/v1/restaurants/{restaurantID}/ratings", h.restaurantRatings)
 		r.Post("/v1/ratings/{id}/reply", h.answerReview)
 	})

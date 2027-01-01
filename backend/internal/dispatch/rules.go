@@ -15,6 +15,11 @@ type Rules struct {
 	PerKmPaise      int64         // per km restaurant to customer
 	MinPayoutPaise  int64
 	MaxPayoutPaise  int64
+	SurgeSharePct   int // of the customer's surge fee, paid to the rider (#50)
+	// Two orders on one trip (#49).
+	Batching       bool
+	BatchBasePaise int64 // paid for the added order, plus PerKmPaise for the extra distance
+	BatchMaxExtraM int   // how much longer the trip may get
 }
 
 // DefaultRules is the launch default: 5 riders at a time, 30 seconds to
@@ -28,6 +33,10 @@ func DefaultRules() Rules {
 		PerKmPaise:      600,
 		MinPayoutPaise:  3000,
 		MaxPayoutPaise:  12000,
+		SurgeSharePct:   80,
+		Batching:        true,
+		BatchBasePaise:  1500,
+		BatchMaxExtraM:  2500,
 	}
 }
 
@@ -56,6 +65,13 @@ func (r Rules) Payout(tripM int) int64 {
 	return p
 }
 
+// AddedPayout is what a second order adds to a trip that gets extraM metres
+// longer: never more than the order pays alone.
+func (r Rules) AddedPayout(extraM int, alone int64) int64 {
+	p := r.BatchBasePaise + (r.PerKmPaise*int64(extraM)+500)/1000
+	return min((p+50)/100*100, alone)
+}
+
 // Settings are the parts of Rules an admin can change (key "dispatch" in
 // dispatch.settings). Search radii stay in code until zones arrive (#17).
 type Settings struct {
@@ -65,6 +81,10 @@ type Settings struct {
 	PerKmPaise      int64 `json:"per_km_paise"`
 	MinPayoutPaise  int64 `json:"min_payout_paise"`
 	MaxPayoutPaise  int64 `json:"max_payout_paise"`
+	SurgeSharePct   int   `json:"surge_share_pct"`
+	Batching        bool  `json:"batching"`
+	BatchBasePaise  int64 `json:"batch_base_paise"`
+	BatchMaxExtraM  int   `json:"batch_max_extra_m"`
 }
 
 // SettingsOf returns the admin-managed part of r.
@@ -73,6 +93,7 @@ func SettingsOf(r Rules) Settings {
 		OfferTTLSeconds: int(r.OfferTTL / time.Second), RidersPerRound: r.RidersPerRound,
 		BasePayoutPaise: r.BasePayoutPaise, PerKmPaise: r.PerKmPaise,
 		MinPayoutPaise: r.MinPayoutPaise, MaxPayoutPaise: r.MaxPayoutPaise,
+		SurgeSharePct: r.SurgeSharePct, Batching: r.Batching, BatchBasePaise: r.BatchBasePaise, BatchMaxExtraM: r.BatchMaxExtraM,
 	}
 }
 
@@ -82,6 +103,8 @@ func (s Settings) Apply(r Rules) Rules {
 	r.RidersPerRound = s.RidersPerRound
 	r.BasePayoutPaise, r.PerKmPaise = s.BasePayoutPaise, s.PerKmPaise
 	r.MinPayoutPaise, r.MaxPayoutPaise = s.MinPayoutPaise, s.MaxPayoutPaise
+	r.SurgeSharePct = s.SurgeSharePct
+	r.Batching, r.BatchBasePaise, r.BatchMaxExtraM = s.Batching, s.BatchBasePaise, s.BatchMaxExtraM
 	return r
 }
 
@@ -96,6 +119,12 @@ func (s Settings) Validate() error {
 		return errors.New("payouts must not be negative")
 	case s.MinPayoutPaise < 0 || s.MaxPayoutPaise < s.MinPayoutPaise || s.MaxPayoutPaise > 100000:
 		return errors.New("maximum payout must be at least the minimum and at most ₹1000")
+	case s.SurgeSharePct < 0 || s.SurgeSharePct > 100:
+		return errors.New("the rider's share of the surge fee must be 0 to 100%")
+	case s.BatchBasePaise < 0 || s.BatchBasePaise > s.MaxPayoutPaise:
+		return errors.New("pay for an added order must be between ₹0 and the maximum trip pay")
+	case s.BatchMaxExtraM < 0 || s.BatchMaxExtraM > 10000:
+		return errors.New("extra distance for an added order must be between 0 and 10 km")
 	}
 	return nil
 }

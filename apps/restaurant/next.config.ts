@@ -4,7 +4,7 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   reactStrictMode: true,
   // The shared packages ship TypeScript source.
-  transpilePackages: ["@fd/api-client", "@fd/i18n", "@fd/web-auth"],
+  transpilePackages: ["@fd/api-client", "@fd/customer-core", "@fd/i18n", "@fd/web-auth"],
   poweredByHeader: false,
   // Docker images (docker/web.Dockerfile) ship a self-contained server.
   ...(process.env.NEXT_OUTPUT === "standalone"

@@ -1,33 +1,59 @@
-import type { RestaurantSummary } from "@fd/api-client";
+import type { Ad, RestaurantSummary } from "@fd/api-client";
 import { formatDistance, formatMoney, formatOpensAt } from "@fd/i18n";
 import { router } from "expo-router";
 import { Image, Pressable, StyleSheet, View } from "react-native";
 
 import { VegMark } from "@/components/food";
+import { Heart } from "@/components/Heart";
 import { T } from "@/components/ui";
 import { useI18n } from "@/lib/i18n";
-import { badgeFor, offerText, useOfferBadges } from "@/lib/offers";
+import { badgeFor, offerText } from "@fd/customer-core/offers";
+import { useOfferBadges } from "@/lib/offers";
+import { api } from "@/lib/session";
 import { colors, fontFamily, fontSize, radius, space } from "@/lib/theme";
 
 export const isOpen = (r: RestaurantSummary) => r.is_accepting_orders && r.open_now;
 
 const open = (id: string, dish?: string) => router.push({ pathname: "/restaurant/[id]", params: dish ? { id, dish } : { id } });
 
+/** A paid place, always marked "Ad"; the tap is reported so the restaurant is charged. */
+export function AdCard({ ad }: { ad: Ad }) {
+  return (
+    <RestaurantCard
+      r={ad.restaurant}
+      ad
+      onOpen={() => {
+        // Never in the way of opening the restaurant.
+        api.catalog.POST("/v1/ads/click", { body: { token: ad.token } }).catch(() => undefined);
+      }}
+    />
+  );
+}
+
 /** A full-width row in the restaurant list. */
-export function RestaurantCard({ r }: { r: RestaurantSummary }) {
+export function RestaurantCard({ r, ad, onOpen }: { r: RestaurantSummary; ad?: boolean; onOpen?: () => void }) {
   const { t, locale } = useI18n();
   const closed = !isOpen(r);
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={() => open(r.id)}
+      onPress={() => {
+        onOpen?.();
+        open(r.id);
+      }}
       style={({ pressed }) => [styles.card, pressed && styles.pressed, closed && styles.closed]}
     >
       <View style={styles.cardTop}>
+        {ad ? (
+          <T style={styles.ad} accessibilityLabel={`${t("ad.label")}. ${t("ad.about")}`}>
+            {t("ad.label")}
+          </T>
+        ) : null}
         <T style={[styles.name, { fontFamily: fontFamily(locale, "semibold") }]} numberOfLines={1}>
           {r.name}
         </T>
         <Rating r={r} />
+        <Heart kind="restaurant" id={r.id} name={r.name} />
       </View>
       <T variant="muted" numberOfLines={1}>
         {r.cuisines.join(", ")} · {r.area}
@@ -132,6 +158,7 @@ const styles = StyleSheet.create({
   closed: { opacity: 0.6 },
   busy: { color: "#8A5A00" },
   cardTop: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  ad: { fontSize: 13, color: colors.text, borderWidth: 1, borderColor: colors.textMuted, borderRadius: radius.sm, paddingHorizontal: 6 },
   name: { flex: 1, fontSize: fontSize.lg },
   rating: { backgroundColor: colors.veg, borderRadius: radius.sm, paddingHorizontal: 6, paddingVertical: 2 },
   ratingText: { color: "#fff", fontSize: 13 },

@@ -35,6 +35,12 @@ const (
 	TopicTicket = "order.ticket"
 	// TopicTip carries tips added after delivery (#28).
 	TopicTip = "order.tip"
+	// TopicPurchase carries memberships bought, refunded and about to end (#40).
+	TopicPurchase = "customer.purchase"
+	// TopicShift carries reminders and cancellations of booked rider shifts (#50).
+	TopicShift = "dispatch.shift"
+	// TopicLevel carries changes of a rider's level (#51).
+	TopicLevel = "dispatch.level"
 	// TopicChat tells the realtime gateway a chat message is waiting.
 	TopicChat = "notify.chat"
 )
@@ -99,6 +105,8 @@ type orderEvent struct {
 	RefundPaise   int64      `json:"refund_paise"`
 	TotalPaise    int64      `json:"total_paise"`
 	PaymentStatus string     `json:"payment_status"`
+	Fulfilment    string     `json:"fulfilment"`
+	PartyID       *uuid.UUID `json:"party_id"`
 	At            time.Time  `json:"at"`
 }
 
@@ -124,6 +132,31 @@ type tipEvent struct {
 	At          time.Time `json:"at"`
 }
 
+// ist is India Standard Time, for the hours of a shift.
+var ist = time.FixedZone("IST", 5*3600+1800)
+
+type shiftEvent struct {
+	Reason   string    `json:"reason"` // soon, cancelled
+	Ref      uuid.UUID `json:"ref"`
+	RiderID  uuid.UUID `json:"rider_id"`
+	StartsAt time.Time `json:"starts_at"`
+	EndsAt   time.Time `json:"ends_at"`
+}
+
+type levelEvent struct {
+	RiderID uuid.UUID `json:"rider_id"`
+	Level   string    `json:"level"`
+	Up      bool      `json:"up"`
+	At      time.Time `json:"at"`
+}
+
+// levelNames is each rider level in the three languages.
+var levelNames = map[string]map[string]string{
+	"bronze": {"en": "Bronze", "bn": "ব্রোঞ্জ", "hi": "ब्रॉन्ज़"},
+	"silver": {"en": "Silver", "bn": "সিলভার", "hi": "सिल्वर"},
+	"gold":   {"en": "Gold", "bn": "গোল্ড", "hi": "गोल्ड"},
+}
+
 type ticketEvent struct {
 	Action      string    `json:"action"`
 	TicketID    uuid.UUID `json:"ticket_id"`
@@ -135,6 +168,56 @@ type ticketEvent struct {
 	RefundTo    string    `json:"refund_to"`
 	Note        string    `json:"note"`
 	At          time.Time `json:"at"`
+}
+
+var kolkata = time.FixedZone("IST", 5*3600+1800)
+
+type purchaseEvent struct {
+	Event       string     `json:"event"`
+	Kind        string     `json:"kind"`
+	ID          uuid.UUID  `json:"id"`
+	CustomerID  uuid.UUID  `json:"customer_id"`
+	AmountPaise int64      `json:"amount_paise"`
+	RefundTo    string     `json:"refund_to"`
+	Name        string     `json:"name"`
+	Code        string     `json:"code"`
+	EndsAt      *time.Time `json:"ends_at"`
+	At          time.Time  `json:"at"`
+}
+
+// onPurchase tells the customer about their membership: bought, refunded, or
+// ending in a few days (it never renews by itself).
+func (s *Service) onPurchase(ctx context.Context, e purchaseEvent) error {
+	tmpl := e.Kind + "." + e.Event
+	if _, ok := templates[tmpl]; !ok || (!e.At.IsZero() && s.now().Sub(e.At) > staleOrderNews) || !s.prefs(ctx, e.CustomerID).OrderPush {
+		return nil
+	}
+	vars := func(locale string) map[string]string {
+		v := map[string]string{"name": e.Name, "code": e.Code, "amount": rupees(e.AmountPaise)}
+		if e.EndsAt != nil {
+			v["date"] = e.EndsAt.In(kolkata).Format("02/01/2006")
+			v["time"] = e.EndsAt.In(kolkata).Format("02/01/2006, 3:04 PM")
+		}
+		if e.Kind == "party" && e.Event == "cancelled" && e.AmountPaise == 0 {
+			v["text"] = ""
+		} else if e.Kind == "party" && e.Event == "cancelled" {
+			v["text"] = render("refund", locale, map[string]string{"amount": rupees(e.AmountPaise)}).Body
+		} else if e.Event == "refunded" {
+			key := "refund.source"
+			if e.RefundTo == "wallet" {
+				key = "refund.wallet"
+			}
+			v["text"] = render(key, locale, map[string]string{"amount": rupees(e.AmountPaise)}).Body
+		}
+		return v
+	}
+	dedupe := tmpl + ":" + e.ID.String()
+	if tmpl == "party.quoted" { // a restaurant can send a second price
+		dedupe += ":" + e.At.UTC().Format(time.RFC3339)
+	}
+	_, err := s.send(ctx, outgoing{user: e.CustomerID, app: "customer", channel: "push", kind: "order", template: tmpl, vars: vars,
+		data: map[string]string{"type": e.Kind, "id": e.ID.String()}, dedupe: dedupe})
+	return err
 }
 
 // onTicket tells the customer how their complaint was decided.
@@ -188,6 +271,13 @@ func (s *Service) HandleMessage(ctx context.Context, topic string, value []byte)
 			return nil
 		}
 		return s.onTicket(ctx, e)
+	case TopicPurchase:
+		var e purchaseEvent
+		if err := json.Unmarshal(value, &e); err != nil || e.ID == uuid.Nil || e.CustomerID == uuid.Nil {
+			s.log.Warn("notify: bad purchase event", "err", err)
+			return nil
+		}
+		return s.onPurchase(ctx, e)
 	case TopicTip:
 		var e tipEvent
 		if err := json.Unmarshal(value, &e); err != nil || e.OrderID == uuid.Nil || e.RiderID == uuid.Nil {
@@ -202,6 +292,39 @@ func (s *Service) HandleMessage(ctx context.Context, topic string, value []byte)
 				return map[string]string{"code": e.Code, "amount": rupees(e.AmountPaise)}
 			},
 			data: map[string]string{"type": "tip", "order_id": e.OrderID.String()}, dedupe: "tip:" + e.OrderID.String(), orderID: &e.OrderID})
+		return err
+	case TopicShift:
+		var e shiftEvent
+		if err := json.Unmarshal(value, &e); err != nil || e.RiderID == uuid.Nil || (e.Reason != "soon" && e.Reason != "cancelled") {
+			s.log.Warn("notify: bad shift event", "err", err)
+			return nil
+		}
+		if !e.StartsAt.After(s.now()) {
+			return nil // the shift is on, or over
+		}
+		_, err := s.send(ctx, outgoing{user: e.RiderID, app: "rider", channel: "push", kind: "order", template: "shift." + e.Reason,
+			vars: func(string) map[string]string {
+				from, to := e.StartsAt.In(ist), e.EndsAt.In(ist)
+				return map[string]string{"date": from.Format("02/01"), "from": from.Format("15:04"), "to": to.Format("15:04")}
+			},
+			data: map[string]string{"type": "shift"}, dedupe: "shift:" + e.Reason + ":" + e.Ref.String() + ":" + e.StartsAt.UTC().Format(time.RFC3339)})
+		return err
+	case TopicLevel:
+		var e levelEvent
+		if err := json.Unmarshal(value, &e); err != nil || e.RiderID == uuid.Nil || levelNames[e.Level] == nil {
+			s.log.Warn("notify: bad level event", "err", err)
+			return nil
+		}
+		if s.now().Sub(e.At) > 24*time.Hour {
+			return nil
+		}
+		key := "level.down"
+		if e.Up {
+			key = "level.up"
+		}
+		_, err := s.send(ctx, outgoing{user: e.RiderID, app: "rider", channel: "push", kind: "order", template: key,
+			vars: func(l string) map[string]string { return map[string]string{"level": levelNames[e.Level][l]} },
+			data: map[string]string{"type": "level"}, dedupe: "level:" + e.RiderID.String() + ":" + e.At.UTC().Format(time.RFC3339)})
 		return err
 	case TopicOffersChanged:
 		var e offerEvent
@@ -238,6 +361,14 @@ func (s *Service) onOrder(ctx context.Context, e orderEvent) error {
 	switch e.Status {
 	case "accepted", "picked_up", "delivered", "rejected":
 		tmpl = "order." + e.Status
+		if e.Status == "delivered" && e.Fulfilment == "pickup" {
+			tmpl = "order.collected"
+		}
+	case "ready":
+		if e.Fulfilment != "pickup" {
+			return nil // the rider's news, not the customer's
+		}
+		tmpl = "order.ready"
 	case "cancelled":
 		if e.Fault == "customer" {
 			return nil // they cancelled it themselves (or never paid): no need to tell them
@@ -245,6 +376,9 @@ func (s *Service) onOrder(ctx context.Context, e orderEvent) error {
 		tmpl = "order.cancelled"
 	default:
 		return nil
+	}
+	if tmpl == "order.accepted" && e.PartyID != nil {
+		tmpl = "party.cooking"
 	}
 	vars := func(locale string) map[string]string {
 		v := map[string]string{"code": e.Code}

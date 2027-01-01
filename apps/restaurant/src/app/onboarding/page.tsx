@@ -4,10 +4,12 @@ import type { Application, ApplicationInput } from "@fd/api-client";
 import type { MessageKey } from "@fd/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { LanguagePicker } from "@/components/LanguagePicker";
+import { restaurantIds } from "@/lib/board";
 import { useI18n } from "@/lib/i18n";
 import {
   checkStep,
@@ -62,9 +64,16 @@ export default function OnboardingPage() {
 
   const app = useQuery({ queryKey: KEY, queryFn: () => load(api), enabled: !!tokens });
 
+  // An owner adding one more outlet can go back to the ones they run (#44).
+  const hasOutlet = restaurantIds(tokens?.user.roles ?? []).length > 0;
   const header = (
     <header className="topbar">
       <span className="name">{t("onb.title")}</span>
+      {hasOutlet && (
+        <Link className="btn btn-small" href="/">
+          {t("rest.outlet.back")}
+        </Link>
+      )}
       <LanguagePicker />
       <button className="btn btn-small" onClick={() => void session.logout().then(() => router.replace("/login"))}>
         {t("rest.logout")}

@@ -3,6 +3,8 @@ import type { IncentiveInput } from "@fd/api-client";
 export const KYC_LABEL: Record<string, string> = { none: "Not started", verified: "Verified", failed: "Checks failed" };
 export const KYC_TONE: Record<string, string> = { none: "pending", verified: "active", failed: "failed" };
 
+export const LEVEL_LABEL: Record<string, string> = { bronze: "Bronze", silver: "Silver", gold: "Gold" };
+
 export const VEHICLE_LABEL: Record<string, string> = {
   bicycle: "Bicycle",
   scooter: "Scooter",

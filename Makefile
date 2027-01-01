@@ -13,7 +13,7 @@ MIGRATE := migrate -path backend/db/migrations -database "$(DATABASE_URL)"
 
 demo:          ## Build and start the whole app (services, web apps, seed data, demo logins); see docs/demo.md
 	docker compose --profile app up -d --build --wait
-	@echo "Restaurant dashboard http://localhost:3000   Admin http://localhost:3001   Logins: docs/demo.md"
+	@echo "Customer website http://localhost:3002   Restaurant dashboard http://localhost:3000   Admin http://localhost:3001   Logins: docs/demo.md"
 
 demo-down:     ## Stop the whole app (data is kept; add -v by hand to wipe it)
 	docker compose --profile app down

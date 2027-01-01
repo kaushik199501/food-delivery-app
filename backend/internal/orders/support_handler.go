@@ -26,7 +26,7 @@ func (h *Handler) supportRoutes(r chi.Router) {
 		r.Get("/v1/tickets/{ticketID}/photos/{n}", h.ticketPhoto)
 	})
 	r.Group(func(r chi.Router) {
-		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantStaff))
+		r.Use(h.verifier.Middleware(auth.RoleRestaurantOwner, auth.RoleRestaurantManager, auth.RoleRestaurantStaff))
 		r.Get("/v1/restaurants/{restaurantID}/tickets", h.restaurantTickets)
 		r.Post("/v1/tickets/{ticketID}/respond", h.respondTicket)
 	})

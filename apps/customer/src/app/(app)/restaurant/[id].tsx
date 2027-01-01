@@ -1,16 +1,22 @@
-import type { MenuCategory, MenuItem } from "@fd/api-client";
+import type { DietFilter, MenuCategory, MenuItem } from "@fd/api-client";
 import { formatMoney, formatOpensAt } from "@fd/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Image, SectionList, StyleSheet, View } from "react-native";
 
 import { CustomiseSheet } from "@/components/CustomiseSheet";
+import { DietChips } from "@/components/DietChips";
 import { CartBar, DishMarks, QtyStepper, VegMark } from "@/components/food";
+import { PartyLink } from "@/components/PartyLink";
+import { GroupNotice, StartGroup } from "@/components/Group";
+import { Heart } from "@/components/Heart";
 import { OfferStrip } from "@/components/RestaurantCard";
 import { Button, Screen, T } from "@/components/ui";
-import { cartRules, type NewLine, useCart } from "@/lib/cart";
-import { needsSheet } from "@/lib/customise";
+import { cartRules, type NewLine } from "@fd/customer-core/cart";
+import { useCart } from "@/lib/cart";
+import { fitsAll, usefulDiets } from "@fd/customer-core/diet";
+import { needsSheet } from "@fd/customer-core/customise";
 import { useI18n } from "@/lib/i18n";
 import { api } from "@/lib/session";
 import { colors, fontFamily, fontSize, space } from "@/lib/theme";
@@ -36,9 +42,11 @@ export default function RestaurantScreen() {
   });
 
   // Opened from search: scroll to that dish once the menu is here.
+  const [diets, setDiets] = useState<DietFilter[]>([]);
+  const choices = useMemo(() => usefulDiets((page.data?.menu ?? []).flatMap((c) => c.items)), [page.data]);
   const sections: Section[] = (page.data?.menu ?? [])
-    .filter((c) => c.items.length > 0)
-    .map((c) => ({ title: c.name, serves: c.serves, servedNow: c.served_now, data: c.items }));
+    .map((c) => ({ title: c.name, serves: c.serves, servedNow: c.served_now, data: c.items.filter((i) => fitsAll(i, diets)) }))
+    .filter((c) => c.data.length > 0);
   useEffect(() => {
     if (!dish || !sections.length) return;
     const sectionIndex = sections.findIndex((s) => s.data.some((i) => i.id === dish));
@@ -47,7 +55,13 @@ export default function RestaurantScreen() {
     const go = () => listRef.current?.scrollToLocation({ sectionIndex, itemIndex: itemIndex + 1, viewOffset: 80, animated: true });
     const timer = setTimeout(go, 300);
     return () => clearTimeout(timer);
-  }, [dish, sections.length]);
+  }, [dish, page.isSuccess]); // not when a filter changes the list
+
+  // Counted once a day per person for the owner's insights (#47).
+  const step = !page.isSuccess ? null : cart.restaurant?.id === id && cart.items.length ? "cart" : "menu";
+  useEffect(() => {
+    if (step) api.catalog.POST("/v1/restaurants/{id}/visits", { params: { path: { id } }, body: { step } }).catch(() => undefined);
+  }, [id, step]);
 
   if (page.isPending) {
     return (
@@ -119,9 +133,12 @@ export default function RestaurantScreen() {
         ListHeaderComponent={
           <View style={styles.header}>
             <Button kind="link" title={`‹ ${t("common.back")}`} onPress={() => router.back()} />
-            <T variant="title" accessibilityRole="header">
-              {r.name}
-            </T>
+            <View style={styles.titleRow}>
+              <T variant="title" accessibilityRole="header" style={styles.flex}>
+                {r.name}
+              </T>
+              <Heart kind="restaurant" id={r.id} name={r.name} />
+            </View>
             <T variant="muted">
               {r.cuisines.join(", ")} · {r.area}
             </T>
@@ -134,6 +151,8 @@ export default function RestaurantScreen() {
               />
             ) : null}
             <OfferStrip id={r.id} />
+            {cart.group ? <GroupNotice restaurantId={r.id} /> : <StartGroup restaurantId={r.id} />}
+            <PartyLink restaurantId={r.id} />
             {r.busy_minutes > 0 && !closed ? (
               <View style={styles.closedBox} accessibilityLiveRegion="polite">
                 <T>⏱ {t("delay.busy", { minutes: r.busy_minutes })}</T>
@@ -145,11 +164,12 @@ export default function RestaurantScreen() {
                   {t("open.closedNow")}
                   {open.opens_at ? ` · ${formatOpensAt(locale, open.opens_at)}` : ""}
                 </T>
-                <T variant="muted">{t("open.closedCantOrder")}</T>
+                <T variant="muted">{t(r.is_accepting_orders ? "when.canPlan" : "open.closedCantOrder")}</T>
               </View>
             ) : closed ? (
               <T variant="error">{t("restaurant.closed")}</T>
             ) : null}
+            {choices.length ? <DietChips value={diets} onChange={setDiets} choices={choices} /> : null}
           </View>
         }
         renderSectionHeader={({ section }) => (
@@ -162,6 +182,8 @@ export default function RestaurantScreen() {
         )}
         renderItem={({ item }) => {
           const later = !item.served_now;
+          // Closed by its hours: the dish can still be ordered for a later time.
+          const planned = closedByHours && r.is_accepting_orders;
           return (
             <View style={[styles.item, item.id === dish && styles.found]}>
               <View style={styles.itemText}>
@@ -175,6 +197,7 @@ export default function RestaurantScreen() {
                 {item.description ? <T variant="muted">{item.description}</T> : null}
                 {later && item.serves ? <T variant="muted">{t("dish.servedBetween", { from: item.serves.from, until: item.serves.until })}</T> : null}
               </View>
+              <Heart kind="dish" id={item.id} name={item.name} />
               <View style={styles.side}>
                 {/* Rows are virtualised, so photos below the fold load only when scrolled to. */}
                 {item.image_url ? <Image source={{ uri: item.image_url }} style={styles.photo} accessibilityIgnoresInvertColors /> : null}
@@ -182,13 +205,14 @@ export default function RestaurantScreen() {
                   qty={cartRules.quantityOf(cart, item.id)}
                   onAdd={() => add(item)}
                   onRemove={() => remove(item)}
-                  disabled={closed || !item.is_available || later}
+                  disabled={!r.is_accepting_orders || !item.is_available || (later && !planned)}
                 />
                 {needsSheet(item) ? <T variant="muted" style={styles.small}>{t("pick.customisable")}</T> : null}
               </View>
             </View>
           );
         }}
+        ListEmptyComponent={<T variant="muted">{t("web.menuEmpty")}</T>}
         contentContainerStyle={styles.pad}
         initialNumToRender={12}
       />
@@ -214,12 +238,14 @@ const styles = StyleSheet.create({
   section: { backgroundColor: colors.background, paddingTop: space.lg, paddingBottom: space.sm },
   item: {
     flexDirection: "row",
-    gap: space.md,
+    gap: space.sm,
     alignItems: "center",
     paddingVertical: space.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
+  flex: { flex: 1 },
+  titleRow: { flexDirection: "row", alignItems: "center" },
   itemText: { flex: 1, gap: 2 },
   side: { alignItems: "center", gap: space.xs },
   found: { backgroundColor: "#FFF7E6", borderRadius: 8, paddingHorizontal: space.sm },

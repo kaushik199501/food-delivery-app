@@ -33,13 +33,14 @@ func (s *Service) MarkPaid(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, am
 	if o.TotalPaise != amountPaise {
 		return errors.New("orders: paid amount differs from the order total")
 	}
+	to := firstStatus(o.ReleaseAt)
 	if err := q.UpdateOrderStatus(ctx, ordersdb.UpdateOrderStatusParams{
-		ID: orderID, Status: StatusPlaced, PaymentStatus: pgtype.Text{String: "paid", Valid: true},
+		ID: orderID, Status: to, PaymentStatus: pgtype.Text{String: "paid", Valid: true},
 	}); err != nil {
 		return err
 	}
 	if err := q.InsertStatusEvent(ctx, ordersdb.InsertStatusEventParams{
-		OrderID: orderID, FromStatus: pgtype.Text{String: o.Status, Valid: true}, ToStatus: StatusPlaced,
+		OrderID: orderID, FromStatus: pgtype.Text{String: o.Status, Valid: true}, ToStatus: to,
 		ActorRole: ActorSystem, Note: "payment received",
 	}); err != nil {
 		return err
@@ -48,7 +49,7 @@ func (s *Service) MarkPaid(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, am
 	if err != nil {
 		return err
 	}
-	return outbox(ctx, q, TopicOrderPlaced, updated)
+	return announce(ctx, q, updated)
 }
 
 // awaiting loads a customer's own order that waits for payment.
@@ -129,11 +130,18 @@ func (s *Service) PayCash(ctx context.Context, customerID, orderID uuid.UUID) (*
 		if o.Status != StatusAwaitingPayment {
 			return errNotAwaiting
 		}
-		if err := q.SwitchToCash(ctx, orderID); err != nil {
+		if o.Fulfilment == Pickup {
+			return errPrepayPickup
+		}
+		if o.HideBill {
+			return errPrepayHidden
+		}
+		to := firstStatus(o.ReleaseAt)
+		if err := q.SwitchToCash(ctx, ordersdb.SwitchToCashParams{ID: orderID, Status: to}); err != nil {
 			return err
 		}
 		if err := q.InsertStatusEvent(ctx, ordersdb.InsertStatusEventParams{
-			OrderID: orderID, FromStatus: pgtype.Text{String: o.Status, Valid: true}, ToStatus: StatusPlaced,
+			OrderID: orderID, FromStatus: pgtype.Text{String: o.Status, Valid: true}, ToStatus: to,
 			ActorRole: ActorCustomer, ActorID: uuid.NullUUID{UUID: customerID, Valid: true}, Note: "switched to cash on delivery",
 		}); err != nil {
 			return err
@@ -142,7 +150,7 @@ func (s *Service) PayCash(ctx context.Context, customerID, orderID uuid.UUID) (*
 		if err != nil {
 			return err
 		}
-		return outbox(ctx, q, TopicOrderPlaced, updated)
+		return announce(ctx, q, updated)
 	})
 	if err != nil {
 		return nil, err
@@ -172,7 +180,7 @@ func (s *Service) ExpireUnpaid(ctx context.Context) (int, error) {
 			if o.Status != StatusAwaitingPayment {
 				return nil // paid after all
 			}
-			reason := "payment not completed in time"
+			reason := reasonUnpaid
 			if err := q.UpdateOrderStatus(ctx, ordersdb.UpdateOrderStatusParams{
 				ID: id, Status: StatusCancelled, CancelReason: pgtype.Text{String: reason, Valid: true},
 				Fault: pgtype.Text{String: FaultCustomer, Valid: true},

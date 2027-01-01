@@ -1,5 +1,6 @@
 /**
- * Server side of staff login for the web dashboards (Next.js route handlers).
+ * Server side of login for the web apps (Next.js route handlers): staff with
+ * email, password and TOTP; customers of the website with a phone code.
  *
  * The browser never sees the refresh token: it lives in an httpOnly,
  * SameSite=Strict cookie scoped to the session routes. The access token
@@ -17,7 +18,7 @@ import type { LoginResult, Tokens } from "@fd/api-client";
 export interface SessionOptions {
   /** Identity service base URL as seen from the Next.js server. */
   identityUrl: string;
-  app: "restaurant" | "admin";
+  app: "restaurant" | "admin" | "customer";
   /** Cookie name; defaults to fd_<app>_refresh. */
   cookieName?: string;
   /** Path the cookie is sent on; defaults to /api/session. */
@@ -35,13 +36,23 @@ export type PublicLoginResult = Omit<LoginResult, "tokens"> & { tokens?: PublicT
 
 export const SESSION_HEADER = "X-FD-Session";
 
-const ACTIONS = ["login", "totp-setup", "totp-confirm", "totp-verify", "refresh", "logout", "partner-signup"] as const;
+const ACTIONS = ["login", "totp-setup", "totp-confirm", "totp-verify", "refresh", "logout", "partner-signup", "otp-request", "otp-verify", "signup"] as const;
 export type SessionAction = (typeof ACTIONS)[number];
 
 const TOTP_PATHS = {
   "totp-setup": "/v1/auth/totp/setup",
   "totp-confirm": "/v1/auth/totp/confirm",
   "totp-verify": "/v1/auth/totp/verify",
+} as const;
+
+/** The customer website logs in by phone only; the dashboards by email only. */
+const PHONE_ACTIONS: readonly SessionAction[] = ["otp-request", "otp-verify", "signup"];
+const SHARED_ACTIONS: readonly SessionAction[] = ["refresh", "logout"];
+
+const PHONE_PATHS = {
+  "otp-request": "/v1/auth/otp/request",
+  "otp-verify": "/v1/auth/otp/verify",
+  signup: "/v1/auth/signup",
 } as const;
 
 export function createSessionRoutes(opts: SessionOptions) {
@@ -91,6 +102,7 @@ export function createSessionRoutes(opts: SessionOptions) {
   async function relay(res: Response): Promise<Response> {
     const text = await res.text();
     if (!res.ok) return new Response(text, { status: res.status, headers: { "Content-Type": "application/json" } });
+    if (!text) return json(200, {}); // "code sent" has no body
     const body = JSON.parse(text) as LoginResult;
     if (!body.tokens) return json(200, body);
     const { refresh_token, refresh_expires_at, ...rest } = body.tokens;
@@ -115,7 +127,22 @@ export function createSessionRoutes(opts: SessionOptions) {
     if (!(ACTIONS as readonly string[]).includes(action)) return fail(404, "not_found", "no such session action");
 
     const act = action as SessionAction;
+    if (!SHARED_ACTIONS.includes(act) && PHONE_ACTIONS.includes(act) !== (opts.app === "customer")) {
+      return fail(404, "not_found", "no such session action");
+    }
     switch (act) {
+      case "otp-request":
+      case "otp-verify":
+      case "signup": {
+        const b = await readBody(req);
+        if (!b) return fail(400, "invalid_request", "body must be JSON");
+        const payload =
+          act === "signup"
+            ? { signup_token: str(b.signup_token), full_name: str(b.full_name), date_of_birth: str(b.date_of_birth) }
+            : { phone: str(b.phone), app: opts.app, ...(act === "otp-verify" ? { code: str(b.code) } : {}) };
+        // Codes are rate-limited per visitor, so identity must see who is asking.
+        return relay(await call(PHONE_PATHS[act], payload, req.headers.get("x-forwarded-for")));
+      }
       case "login": {
         const b = await readBody(req);
         if (!b) return fail(400, "invalid_request", "body must be JSON");

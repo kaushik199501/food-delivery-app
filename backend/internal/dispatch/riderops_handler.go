@@ -127,6 +127,20 @@ func (h *Handler) closeUnreachable(w http.ResponseWriter, r *http.Request) {
 	h.reply(w, out, err)
 }
 
+// riderBanks tells the ledger where to send rider pay: the account holder, the
+// last four digits and the IFSC of verified riders only.
+func (h *Handler) riderBanks(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IDs []uuid.UUID `json:"ids"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+		httpx.Fail(w, http.StatusBadRequest, "invalid_request", "send ids")
+		return
+	}
+	out, err := h.svc.RiderBanks(r.Context(), in.IDs)
+	h.reply(w, map[string]any{"riders": out}, err)
+}
+
 func (h *Handler) getRiderRules(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, h.svc.RiderRules(r.Context()))
 }

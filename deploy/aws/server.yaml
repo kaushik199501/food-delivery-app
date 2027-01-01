@@ -29,8 +29,8 @@ Resources:
       ImageTagMutability: IMMUTABLE
       LifecyclePolicy:
         LifecyclePolicyText: |
-          {"rules":[{"rulePriority":1,"description":"keep the last 10 versions, three images each",
-            "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":30},
+          {"rules":[{"rulePriority":1,"description":"keep the last 10 versions, four images each",
+            "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":40},
             "action":{"type":"expire"}}]}
 
   Bucket:

@@ -7,7 +7,7 @@ later deploys are one command.
 You run every command from the repo root on your Mac. Nothing here has been
 created on AWS yet.
 
-**Status (28 Dec 2026):** all seven services and both dashboards deploy this way. The
+**Status (1 Jan 2027):** all seven services, the customer website and both dashboards deploy this way. The
 mobile apps connect to it but are installed separately (step 7). Production can't go
 live yet; see [Moving to production](#moving-to-production).
 
@@ -16,11 +16,12 @@ live yet; see [Moving to production](#moving-to-production).
 ```
 phones, browsers ──► Elastic IP ──► EC2 t3.small, Docker Compose
                                     └─ caddy :80 :443, automatic HTTPS
+                                       ├─ <domain>             customer website
                                        ├─ api.<domain>         seven Go services
                                        ├─ restaurant.<domain>  restaurant dashboard
                                        └─ admin.<domain>       admin panel
                                     postgres, redis, kafka (not reachable from outside)
-ECR              Docker images, three per version
+ECR              Docker images, four per version
 S3 (private)     one bucket for deploy files and database backups (kept 14 days),
                  one for sign-up documents, doorstep and complaint photos
 Parameter Store  secrets, encrypted
@@ -38,7 +39,7 @@ Systems Manager.
 
 Prices are from the AWS price list on 27 Dec 2026. A new AWS account gets
 [$100 in credits, up to $200](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier.html).
-The whole app used about 600 MB of memory when idle, so 2 GB is enough for testing. If it
+The whole app used about 700 MB of memory when idle, so 2 GB is enough for testing. If it
 gets slow, see [Use a bigger server](#everyday-tasks).
 
 ## 1. Set up your account and Mac (once)
@@ -88,12 +89,13 @@ Note the `Address` in the table. It stays the same when the server restarts.
 
 ## 3. Choose the address and add the secrets (once)
 
-The app needs one domain name with three addresses under it: `api.`, `restaurant.` and
-`admin.`. Pick one of these:
+The customer website uses the domain name itself. Three more addresses sit under it: `api.`,
+`restaurant.` and `admin.`. Pick one of these:
 
-- **Your own domain.** At your domain provider, add three `A` records, all pointing to the
-  server address: `api.dev`, `restaurant.dev` and `admin.dev`. Then `DOMAIN` is
-  `dev.yourdomain.in`. Wait until `dig +short api.dev.yourdomain.in` prints the address.
+- **Your own domain.** At your domain provider, add four `A` records, all pointing to the
+  server address: `dev`, `api.dev`, `restaurant.dev` and `admin.dev`. Then `DOMAIN` is
+  `dev.yourdomain.in`. Wait until `dig +short dev.yourdomain.in` and
+  `dig +short api.dev.yourdomain.in` both print the address.
 - **No domain yet.** The free service [sslip.io](https://sslip.io) turns any address into a
   name. For `13.200.1.2`, `DOMAIN` is `13-200-1-2.sslip.io`, with no records to add. It's
   shared by many people, so a certificate may be refused at busy times.
@@ -104,6 +106,7 @@ echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> deploy/dev.env
 echo "INTERNAL_API_KEY=$(openssl rand -hex 32)" >> deploy/dev.env
 echo "PAYMENTS_WEBHOOK_SECRET=$(openssl rand -hex 32)" >> deploy/dev.env
 echo "NOTIFY_UNSUBSCRIBE_SECRET=$(openssl rand -hex 32)" >> deploy/dev.env
+echo "GIFT_CARD_SECRET=$(openssl rand -hex 32)" >> deploy/dev.env
 go -C backend run ./cmd/idctl keygen >> deploy/dev.env
 
 aws ssm put-parameter --name /delivery/dev/env --type SecureString \
@@ -114,12 +117,14 @@ These are new secrets, separate from your local `.env`. Git ignores `deploy/dev.
 To change a setting later, edit the file, run the last command again with
 `--overwrite`, and deploy.
 
-Don't change these three after the first deploy:
+Don't change these four after the first deploy:
 
 - `POSTGRES_PASSWORD`: Postgres only reads it when the database is first created.
 - `IDENTITY_ENC_KEY`: staff could no longer log in, because it encrypts their 2FA secrets.
 - `KYC_ENCRYPTION_KEY`: the bank and ID numbers restaurants and riders gave could no longer
   be read.
+- `GIFT_CARD_SECRET`: unused gift cards would stop working, and so would the message checks set up
+  in restaurants' tills.
 
 ## 4. Deploy
 
@@ -129,7 +134,7 @@ Commit your changes, then:
 deploy/deploy.sh dev
 ```
 
-The script builds three images named after the commit, pushes them to ECR, and tells the
+The script builds four images named after the commit, pushes them to ECR, and tells the
 server to back up the database, run migrations, and start the new version. The first
 build is slow, because your Mac's processor differs from the server's. It finishes when
 every service reports healthy:
@@ -190,10 +195,11 @@ idctl create-rider -phone 98XXXXXXXX -name "Ravi" -dob 1998-04-02
 The restaurant id is the `id` in the restaurant list from step 5. Log in to both dashboards
 now, because an account has no 2FA until its first login.
 
-Restaurants can also sign themselves up from the dashboard's login page, and riders enter their
+Restaurants can also sign themselves up from the website or the dashboard's login page, and riders enter their
 documents in the app. Use only made-up details on this server: the ID and bank checks are
 simulated.
 
+- Customer website: `https://dev.yourdomain.in`
 - Admin panel: `https://admin.dev.yourdomain.in`
 - Restaurant dashboard: `https://restaurant.dev.yourdomain.in`
 
@@ -324,12 +330,14 @@ database between deploys. These need to be in place first:
   **Call** is off, or dials one fixed number instead of connecting the customer and the rider.
 - **A payment gateway.** Online payment uses a built-in test page that takes no money.
   Adding a real one, such as Razorpay or Cashfree, needs new code as well as an account.
-- **A payout provider** to send restaurants their money. Bank transfers are simulated today.
+- **A payout provider** to send restaurants and riders their money. Bank transfers are simulated today.
 - **Real ID and bank checks** for restaurants and riders. Today they are simulated.
 - **Photo storage.** Dish photos sit on the server's disk here. Production needs an S3 bucket
   behind CloudFront, set with `MEDIA_S3_BUCKET` and `MEDIA_BASE_URL`; `catalog` refuses to
   start in production without them.
 - **A map provider.** The maps use OpenStreetMap's free tiles, which are for development only.
+- **Legal text and checks.** The website needs approved terms and a privacy policy. Have a
+  lawyer check rider advances, and an accountant the tax on ads and rider pay.
 - **Nightly backups and alerts.** Set up the nightly backup and weekly restore check in the
   [backup runbook](runbooks/backup-restore.md). `monitoring/` has ready-made alert rules, but
   the setup above doesn't collect metrics.

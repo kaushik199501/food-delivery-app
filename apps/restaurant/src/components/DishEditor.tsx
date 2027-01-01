@@ -5,7 +5,7 @@ import type { MessageKey } from "@fd/i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useI18n } from "@/lib/i18n";
-import { ALLERGENS, type DishForm, emptyDish, fromItem, localProblems, move, toInput } from "@/lib/menuEditor";
+import { ALLERGENS, DIET_TAGS, type DishForm, emptyDish, fromItem, localProblems, move, toInput } from "@/lib/menuEditor";
 import { useSession } from "@/lib/session";
 
 const MAX_PHOTO = 10 * 1024 * 1024;
@@ -202,6 +202,31 @@ export function DishEditor({
           </div>
           {err("allergens")}
         </fieldset>
+
+        <fieldset className="field">
+          <legend>{t("menu.f.diet")}</legend>
+          <p className="muted hint">{t("menu.f.dietHint")}</p>
+          <div className="row">
+            {DIET_TAGS.map((d) => (
+              <label key={d} className="check">
+                <input type="checkbox" checked={form.diets.includes(d)} onChange={(e) => set({ diets: e.target.checked ? [...form.diets, d] : form.diets.filter((x) => x !== d) })} />
+                {t(`diet.${d}` as MessageKey)}
+              </label>
+            ))}
+          </div>
+          {err("diet_tags")}
+        </fieldset>
+
+        <h3 className="drawer-sub">{t("menu.f.nutrition")}</h3>
+        <p className="muted hint">{t("menu.f.nutritionHint")}</p>
+        <div className="row">
+          <Field id="d-kcal" label={t("menu.f.calories")} error={err("calories")}>
+            <input id="d-kcal" inputMode="numeric" value={form.calories} maxLength={4} onChange={(e) => set({ calories: e.target.value })} />
+          </Field>
+          <Field id="d-protein" label={t("menu.f.protein")} error={err("protein_g")}>
+            <input id="d-protein" inputMode="numeric" value={form.protein} maxLength={3} onChange={(e) => set({ protein: e.target.value })} />
+          </Field>
+        </div>
 
         <fieldset className="field">
           <legend>{t("menu.f.when")}</legend>

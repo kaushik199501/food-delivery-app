@@ -13,7 +13,6 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/payments"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/auth"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/db"
-	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/geo"
 )
 
 type fakeItem struct {
@@ -28,9 +27,13 @@ type fakeItem struct {
 type fakeCatalog struct {
 	pc   *PriceCheck
 	menu map[uuid.UUID]fakeItem
+	// peers are the restaurants nearby (#47).
+	peers []Peer
 }
 
-func (f *fakeCatalog) PriceCheck(_ context.Context, rid uuid.UUID, lines []CartLine, _ geo.Point) (*PriceCheck, error) {
+func (f *fakeCatalog) Peers(context.Context, uuid.UUID) ([]Peer, error) { return f.peers, nil }
+
+func (f *fakeCatalog) PriceCheck(_ context.Context, rid uuid.UUID, lines []CartLine, _ Destination) (*PriceCheck, error) {
 	if rid != f.pc.Restaurant.ID {
 		return nil, ErrRestaurantNotFound
 	}
@@ -98,7 +101,8 @@ func setup(t *testing.T) *fixture {
 	}
 	t.Cleanup(pool.Close)
 	if _, err := pool.Exec(ctx, `TRUNCATE orders.orders, orders.outbox, orders.coupons, payments.payments, payments.refunds,
-		payments.wallets, payments.wallet_txns, payments.sim_gateway, payments.recon_runs CASCADE`); err != nil {
+		payments.wallets, payments.wallet_txns, payments.sim_gateway, payments.recon_runs,
+		orders.devices, orders.risk_cases, orders.risk_accounts CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	f := &fixture{restaurant: uuid.New(), biryani: uuid.New(), kebab: uuid.New()}

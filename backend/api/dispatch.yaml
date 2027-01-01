@@ -64,6 +64,12 @@ paths:
       parameters: [{ $ref: "#/components/parameters/OrderID" }]
       responses:
         "204": { description: Declined }
+  /v1/dispatch/rider/trip:
+    get:
+      operationId: getRiderTrip
+      summary: The trip in hand as ordered stops, one or two orders (rider)
+      responses:
+        "200": { description: Current trip, content: { application/json: { schema: { $ref: "#/components/schemas/CurrentTrip" } } } }
   /v1/dispatch/rider/trips:
     get:
       operationId: listRiderTrips
@@ -223,6 +229,43 @@ paths:
       responses:
         "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/DispatchSettings" } } } }
         "400": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/risk:
+    get:
+      operationId: listRiderRisk
+      summary: Riders whose positions look false, latest sign first (operations)
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [open, closed], default: open } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: Cases
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cases, has_more]
+                properties:
+                  cases: { type: array, items: { $ref: "#/components/schemas/RiderRisk" } }
+                  has_more: { type: boolean }
+  /v1/dispatch/admin/risk/{id}/close:
+    post:
+      operationId: closeRiderRisk
+      summary: Mark a rider's case dealt with; new signs open a new one (operations)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [note], properties: { note: { type: string, maxLength: 300 } } } } } }
+      responses:
+        "200": { description: Closed, content: { application/json: { schema: { type: object, properties: { status: { type: string } } } } } }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/risk/riders/{riderID}:
+    put:
+      operationId: setRiderBlocked
+      summary: Block a rider (offline at once, can't sign in) or let them back (operations)
+      parameters: [{ name: riderID, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [blocked], properties: { blocked: { type: boolean } } } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { type: object, properties: { blocked: { type: boolean } } } } } }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/dispatch/admin/rider-rules:
     get:
       operationId: getRiderRules
@@ -237,6 +280,21 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/RiderRulesInput" } } }
       responses:
         "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/RiderRules" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/rider-levels:
+    get:
+      operationId: getLevelRules
+      summary: What silver and gold riders need and get (admin)
+      responses:
+        "200": { description: Rules, content: { application/json: { schema: { $ref: "#/components/schemas/LevelRules" } } } }
+    put:
+      operationId: putLevelRules
+      summary: Change the level rules; fields left out keep their value (admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LevelRulesInput" } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/LevelRules" } } } }
         "400": { $ref: "#/components/responses/Error" }
   /v1/dispatch/admin/riders:
     get:
@@ -315,6 +373,113 @@ paths:
         "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/Incentive" } } } }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/rider/level:
+    get:
+      operationId: getRiderLevel
+      summary: The rider's level, the numbers behind it and what each level needs and gives (rider)
+      responses:
+        "200": { description: Level, content: { application/json: { schema: { $ref: "#/components/schemas/RiderLevel" } } } }
+  /v1/dispatch/rider/shifts:
+    get:
+      operationId: listRiderShifts
+      summary: Shifts to book in the next 7 days, and how the last two weeks went (rider)
+      responses:
+        "200": { $ref: "#/components/responses/RiderShifts" }
+  /v1/dispatch/rider/shifts/{id}/book:
+    post:
+      operationId: bookShift
+      summary: Take a place on a shift (rider)
+      parameters: [{ $ref: "#/components/parameters/ShiftID" }]
+      responses:
+        "200": { $ref: "#/components/responses/RiderShifts" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/rider/shifts/{id}/cancel:
+    post:
+      operationId: cancelShiftBooking
+      summary: Give the place back, up to the cut-off before the start (rider)
+      parameters: [{ $ref: "#/components/parameters/ShiftID" }]
+      responses:
+        "200": { $ref: "#/components/responses/RiderShifts" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/shifts:
+    get:
+      operationId: listShifts
+      summary: 14 days of shifts with bookings and attendance (staff)
+      parameters: [{ name: from, in: query, schema: { type: string, format: date }, description: "First day; today when left out" }]
+      responses:
+        "200":
+          description: Shifts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shifts]
+                properties: { shifts: { type: array, items: { $ref: "#/components/schemas/AdminShift" } } }
+        "400": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createShifts
+      summary: Open a shift, on one day or several in a row (staff)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ShiftInput" } } }
+      responses:
+        "200":
+          description: Created
+          content: { application/json: { schema: { type: object, required: [created], properties: { created: { type: integer } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/shifts/{id}/riders:
+    get:
+      operationId: listShiftRiders
+      summary: Who booked a shift and how it went (staff)
+      parameters: [{ $ref: "#/components/parameters/ShiftID" }]
+      responses:
+        "200":
+          description: Riders
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [riders]
+                properties: { riders: { type: array, items: { $ref: "#/components/schemas/ShiftRider" } } }
+  /v1/dispatch/admin/shifts/{id}/cancel:
+    post:
+      operationId: cancelShift
+      summary: Call a shift off before it starts; riders who booked it are told (staff)
+      parameters: [{ $ref: "#/components/parameters/ShiftID" }]
+      responses:
+        "204": { description: Cancelled }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/dispatch/admin/boosts:
+    get:
+      operationId: listBoosts
+      summary: Extra pay per trip that is on now (staff)
+      responses:
+        "200":
+          description: Boosts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [boosts]
+                properties: { boosts: { type: array, items: { $ref: "#/components/schemas/Boost" } } }
+    post:
+      operationId: startBoost
+      summary: Switch extra pay on for a zone or everywhere; it ends by itself (staff)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/BoostInput" } } }
+      responses:
+        "200": { description: On, content: { application/json: { schema: { $ref: "#/components/schemas/Boost" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: stopBoost
+      summary: Switch extra pay off (staff). Trips already offered keep it.
+      parameters: [{ name: zone_id, in: query, schema: { type: string, format: uuid }, description: "Left out: the one that is on everywhere" }]
+      responses:
+        "204": { description: "Off" }
   /v1/dispatch/admin/sos:
     get:
       operationId: listSOS
@@ -380,6 +545,7 @@ components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, bearerFormat: JWT }
   parameters:
+    ShiftID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     OrderID: { name: orderID, in: path, required: true, schema: { type: string, format: uuid } }
     RiderID: { name: riderID, in: path, required: true, schema: { type: string, format: uuid } }
   responses:
@@ -392,6 +558,9 @@ components:
     RiderProfile:
       description: Rider profile
       content: { application/json: { schema: { $ref: "#/components/schemas/RiderProfile" } } }
+    RiderShifts:
+      description: Shifts
+      content: { application/json: { schema: { $ref: "#/components/schemas/RiderShifts" } } }
     RiderCash:
       description: Cash held
       content: { application/json: { schema: { $ref: "#/components/schemas/RiderCash" } } }
@@ -399,6 +568,144 @@ components:
       description: Wait at the door
       content: { application/json: { schema: { $ref: "#/components/schemas/Unreachable" } } }
   schemas:
+    Level: { type: string, enum: [bronze, silver, gold] }
+    LevelRules:
+      type: object
+      required: [silver_trips, silver_rating, silver_acceptance_pct, silver_completion_pct, silver_early_days, silver_bonus_pct, gold_trips, gold_rating, gold_acceptance_pct, gold_completion_pct, gold_early_days, gold_bonus_pct]
+      properties:
+        silver_trips: { type: integer }
+        silver_rating: { type: number, format: double, description: "Average stars, 1 to 5" }
+        silver_acceptance_pct: { type: integer }
+        silver_completion_pct: { type: integer }
+        silver_early_days: { type: integer, description: "Shifts open this many days sooner" }
+        silver_bonus_pct: { type: integer, description: "More on daily bonuses" }
+        gold_trips: { type: integer }
+        gold_rating: { type: number, format: double, description: "Average stars, 1 to 5" }
+        gold_acceptance_pct: { type: integer }
+        gold_completion_pct: { type: integer }
+        gold_early_days: { type: integer, description: "Shifts open this many days sooner" }
+        gold_bonus_pct: { type: integer, description: "More on daily bonuses" }
+    LevelRulesInput:
+      type: object
+      additionalProperties: false
+      properties:
+        silver_trips: { type: integer }
+        silver_rating: { type: number, format: double, description: "Average stars, 1 to 5" }
+        silver_acceptance_pct: { type: integer }
+        silver_completion_pct: { type: integer }
+        silver_early_days: { type: integer, description: "Shifts open this many days sooner" }
+        silver_bonus_pct: { type: integer, description: "More on daily bonuses" }
+        gold_trips: { type: integer }
+        gold_rating: { type: number, format: double, description: "Average stars, 1 to 5" }
+        gold_acceptance_pct: { type: integer }
+        gold_completion_pct: { type: integer }
+        gold_early_days: { type: integer, description: "Shifts open this many days sooner" }
+        gold_bonus_pct: { type: integer, description: "More on daily bonuses" }
+    LevelGoal:
+      type: object
+      required: [trips, rating, acceptance_pct, completion_pct, early_days, bonus_pct]
+      properties:
+        trips: { type: integer }
+        rating: { type: number, format: double }
+        acceptance_pct: { type: integer }
+        completion_pct: { type: integer }
+        early_days: { type: integer }
+        bonus_pct: { type: integer }
+    RiderLevel:
+      type: object
+      required: [level, heading, review_on, days, stats, silver, gold]
+      properties:
+        level: { $ref: "#/components/schemas/Level" }
+        heading: { $ref: "#/components/schemas/Level" }
+        review_on: { type: string, format: date, description: "The next Monday; a level only goes down then, to `heading`" }
+        days: { type: integer, description: "How many days the numbers cover" }
+        stats:
+          type: object
+          required: [trips]
+          description: A number left out is too young to judge and never holds a rider back
+          properties:
+            trips: { type: integer }
+            rating: { type: number, format: double }
+            acceptance_pct: { type: integer }
+            completion_pct: { type: integer }
+        silver: { $ref: "#/components/schemas/LevelGoal" }
+        gold: { $ref: "#/components/schemas/LevelGoal" }
+    Shift:
+      type: object
+      required: [id, starts_at, ends_at, bonus_paise, seats_left, status, online_minutes]
+      properties:
+        id: { type: string, format: uuid }
+        zone_id: { type: string, format: uuid, description: "Left out: riders of every zone" }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        bonus_paise: { type: integer, format: int64, description: "For turning up; what was paid, on a past shift" }
+        seats_left: { type: integer }
+        status: { type: string, enum: [open, booked, attended, missed] }
+        online_minutes: { type: integer }
+        early: { type: boolean, description: "Open to this rider's level before others" }
+    RiderShifts:
+      type: object
+      required: [shifts, past, cancel_minutes, attend_pct]
+      properties:
+        shifts: { type: array, items: { $ref: "#/components/schemas/Shift" } }
+        past: { type: array, items: { $ref: "#/components/schemas/Shift" } }
+        cancel_minutes: { type: integer, description: "A booking can be cancelled until this long before the start" }
+        attend_pct: { type: integer, description: "Share of the hours to be online for the bonus" }
+    ShiftInput:
+      type: object
+      additionalProperties: false
+      required: [date, start, end, days, seats, bonus_paise]
+      properties:
+        zone_id: { type: [string, "null"], format: uuid }
+        date: { type: string, format: date }
+        start: { type: string, description: "HH:MM, India time" }
+        end: { type: string, description: "HH:MM; earlier than start means the next morning" }
+        days: { type: integer, minimum: 1, maximum: 14 }
+        seats: { type: integer, minimum: 1, maximum: 500 }
+        bonus_paise: { type: integer, format: int64, minimum: 0, maximum: 200000 }
+    AdminShift:
+      type: object
+      required: [id, starts_at, ends_at, seats, bonus_paise, booked, attended, missed]
+      properties:
+        id: { type: string, format: uuid }
+        zone_id: { type: string, format: uuid }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        seats: { type: integer }
+        bonus_paise: { type: integer, format: int64 }
+        cancelled_at: { type: string, format: date-time }
+        booked: { type: integer }
+        attended: { type: integer }
+        missed: { type: integer }
+    ShiftRider:
+      type: object
+      required: [rider_id, name, status, online_minutes, bonus_paise]
+      properties:
+        rider_id: { type: string, format: uuid }
+        name: { type: string }
+        status: { type: string, enum: [booked, cancelled, attended, missed] }
+        online_minutes: { type: integer }
+        last_seen_at: { type: string, format: date-time }
+        bonus_paise: { type: integer, format: int64 }
+    BoostReason: { type: string, enum: [rain, demand, late_night, festival] }
+    Boost:
+      type: object
+      required: [id, reason, extra_paise, ends_at]
+      properties:
+        id: { type: string, format: uuid }
+        zone_id: { type: string, format: uuid, description: "Left out: everywhere" }
+        reason: { $ref: "#/components/schemas/BoostReason" }
+        extra_paise: { type: integer, format: int64, description: "Per trip" }
+        ends_at: { type: string, format: date-time }
+    BoostInput:
+      type: object
+      additionalProperties: false
+      required: [reason, extra_paise, hours]
+      properties:
+        zone_id: { type: [string, "null"], format: uuid }
+        reason: { $ref: "#/components/schemas/BoostReason" }
+        extra_paise: { type: integer, format: int64, minimum: 100, maximum: 10000 }
+        hours: { type: integer, minimum: 1, maximum: 12 }
     LiveRider:
       type: object
       required: [rider_id, name, vehicle, lat, lng]
@@ -411,7 +718,7 @@ components:
         busy_order_id: { type: string, format: uuid }
     LiveJob:
       type: object
-      required: [order_id, code, status, picked_up, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, round, created_at]
+      required: [order_id, code, status, picked_up, restaurant_id, pickup_lat, pickup_lng, drop_lat, drop_lng, shared, round, created_at]
       properties:
         order_id: { type: string, format: uuid }
         code: { type: string }
@@ -423,6 +730,7 @@ components:
         pickup_lng: { type: number }
         drop_lat: { type: number }
         drop_lng: { type: number }
+        shared: { type: boolean, description: On one trip with another order }
         round: { type: integer, description: Offer rounds so far (searching trips) }
         created_at: { type: string, format: date-time }
     Live:
@@ -447,7 +755,28 @@ components:
       type: object
       required: [lat, lng]
       additionalProperties: false
-      properties: { lat: { type: number }, lng: { type: number } }
+      properties:
+        lat: { type: number }
+        lng: { type: number }
+        mocked: { type: boolean, description: "The phone says a fake GPS app made this up; refused with fake_location" }
+    RiderRisk:
+      type: object
+      required: [id, rider_id, name, phone, level, blocked, mocked, jumps, worst_kmh, first_at, last_at, status]
+      properties:
+        id: { type: string, format: uuid }
+        rider_id: { type: string, format: uuid }
+        name: { type: string }
+        phone: { type: string }
+        level: { type: string }
+        blocked: { type: boolean }
+        mocked: { type: integer, description: Positions from a fake GPS app }
+        jumps: { type: integer, description: Moves no vehicle can make }
+        worst_kmh: { type: integer }
+        first_at: { type: string, format: date-time }
+        last_at: { type: string, format: date-time }
+        status: { type: string, enum: [open, closed] }
+        note: { type: string }
+        decided_at: { type: string, format: date-time }
     RiderHome:
       type: object
       required: [online, today_trips, today_payout_paise, today_tips_paise, today_bonus_paise, kyc_status, cash_paise, cash_limit_paise]
@@ -462,6 +791,9 @@ components:
         zone_id: { type: string, format: uuid }
         cash_paise: { type: integer, format: int64, description: "Cash held from cash-on-delivery orders" }
         cash_limit_paise: { type: integer, format: int64, description: "At or above it, no cash orders until a deposit" }
+        boost: { $ref: "#/components/schemas/Boost" }
+        next_shift: { $ref: "#/components/schemas/Shift" }
+        level: { $ref: "#/components/schemas/Level" }
     KYCStatus: { type: string, enum: [none, verified, failed] }
     Vehicle: { type: string, enum: [bicycle, scooter, motorbike, ev_scooter] }
     KYCCheck:
@@ -503,8 +835,8 @@ components:
       allOf:
         - { $ref: "#/components/schemas/RiderProfile" }
         - type: object
-          required: [online, busy]
-          properties: { online: { type: boolean }, busy: { type: boolean } }
+          required: [online, busy, level]
+          properties: { online: { type: boolean }, busy: { type: boolean }, level: { $ref: "#/components/schemas/Level" } }
     Deposit:
       type: object
       required: [id, amount_paise, method, reference, created_at]
@@ -548,6 +880,7 @@ components:
         active: { type: boolean }
         trips_done: { type: integer, description: "Rider view: deliveries today, up to the target" }
         earned: { type: boolean, description: "Rider view: bonus already earned today" }
+        level_extra_paise: { type: integer, format: int64, description: "Rider view: the part of bonus_paise their level adds" }
     RiderWeek:
       type: object
       required: [week, trips, trip_pay_paise, tips_paise, bonus_paise, earned_paise, cash_paise, deposit_paise, net_paise]
@@ -598,13 +931,18 @@ components:
         closed_at: { type: string, format: date-time }
     RiderRules:
       type: object
-      required: [cash_limit_paise, unreachable_wait_minutes, unreachable_min_calls, return_within_m, at_door_m, insurer_name, insurance_helpline, accident_cover_paise, hospital_cover_paise]
+      required: [cash_limit_paise, unreachable_wait_minutes, unreachable_min_calls, return_within_m, at_door_m, shift_attend_pct, shift_cancel_minutes, refuse_fake_gps, max_speed_kmh, risk_signs, insurer_name, insurance_helpline, accident_cover_paise, hospital_cover_paise]
       properties:
         cash_limit_paise: { type: integer, format: int64 }
         unreachable_wait_minutes: { type: integer }
         unreachable_min_calls: { type: integer }
         return_within_m: { type: integer }
         at_door_m: { type: integer }
+        shift_attend_pct: { type: integer }
+        shift_cancel_minutes: { type: integer }
+        refuse_fake_gps: { type: boolean }
+        max_speed_kmh: { type: integer, description: The fastest a rider can move between two positions }
+        risk_signs: { type: integer, description: False-looking positions before ops is asked to check }
         insurer_name: { type: string }
         insurance_helpline: { type: string }
         accident_cover_paise: { type: integer, format: int64 }
@@ -618,13 +956,18 @@ components:
         unreachable_min_calls: { type: integer, minimum: 1, maximum: 5 }
         return_within_m: { type: integer, minimum: 0, maximum: 10000 }
         at_door_m: { type: integer, minimum: 50, maximum: 1000 }
+        shift_attend_pct: { type: integer, minimum: 10, maximum: 100 }
+        shift_cancel_minutes: { type: integer, minimum: 0, maximum: 1440 }
+        refuse_fake_gps: { type: boolean }
+        max_speed_kmh: { type: integer, minimum: 80, maximum: 500 }
+        risk_signs: { type: integer, minimum: 1, maximum: 100 }
         insurer_name: { type: string, maxLength: 80 }
         insurance_helpline: { type: string, maxLength: 30 }
         accident_cover_paise: { type: integer, format: int64, minimum: 0 }
         hospital_cover_paise: { type: integer, format: int64, minimum: 0 }
     Offer:
       type: object
-      required: [order_id, order_code, pickup_lat, pickup_lng, drop_lat, drop_lng, pickup_m, trip_m, payout_paise, expires_at]
+      required: [order_id, order_code, pickup_lat, pickup_lng, drop_lat, drop_lng, pickup_m, trip_m, payout_paise, expires_at, added]
       properties:
         order_id: { type: string, format: uuid }
         order_code: { type: string }
@@ -636,6 +979,27 @@ components:
         trip_m: { type: integer, description: "Restaurant to customer" }
         payout_paise: { type: integer, format: int64 }
         expires_at: { type: string, format: date-time }
+        added: { type: boolean, description: "Joins the trip in hand; payout_paise is on top of what that trip pays" }
+        extra_paise: { type: integer, format: int64, description: "Rain or rush pay, inside payout_paise" }
+        extra_reason: { type: string, description: "rain, demand, late_night, traffic or festival" }
+        extra_m: { type: integer, description: "How much longer the trip gets (added orders)" }
+    CurrentTrip:
+      type: object
+      required: [stops, payout_paise]
+      properties:
+        stops: { type: array, items: { $ref: "#/components/schemas/Stop" }, description: "In the order to visit them; empty when free" }
+        payout_paise: { type: integer, format: int64, description: "For every order on the trip" }
+    Stop:
+      type: object
+      required: [kind, order_id, order_code, lat, lng, done]
+      properties:
+        kind: { type: string, enum: [pickup, drop] }
+        order_id: { type: string, format: uuid }
+        order_code: { type: string }
+        lat: { type: number }
+        lng: { type: number }
+        done: { type: boolean }
+        by: { type: string, format: date-time, description: "Food ready by (pickup) or promised by (drop)" }
     TripStatus: { type: string, enum: [searching, assigned, delivered, undeliverable, cancelled] }
     Trip:
       type: object
@@ -650,6 +1014,8 @@ components:
         finished_at: { type: string, format: date-time }
         tip_paise: { type: integer, format: int64, description: "The customer's tip, all of it the rider's" }
         cash_paise: { type: integer, format: int64, description: "Collected at the door" }
+        extra_paise: { type: integer, format: int64, description: "Rain or rush pay, inside payout_paise" }
+        shared: { type: boolean, description: "Delivered on one trip with another order" }
     RiderPosition:
       type: object
       required: [order_id, searching]
@@ -659,10 +1025,11 @@ components:
         rider_id: { type: string, format: uuid }
         lat: { type: number }
         lng: { type: number }
+        other_stop_first: { type: boolean, description: "The rider drops another order off before this one" }
     DispatchSettings:
       type: object
       additionalProperties: false
-      required: [offer_ttl_seconds, riders_per_round, base_payout_paise, per_km_paise, min_payout_paise, max_payout_paise]
+      required: [offer_ttl_seconds, riders_per_round, base_payout_paise, per_km_paise, min_payout_paise, max_payout_paise, surge_share_pct, batching, batch_base_paise, batch_max_extra_m]
       properties:
         offer_ttl_seconds: { type: integer, minimum: 10, maximum: 120, description: "How long a rider has to accept" }
         riders_per_round: { type: integer, minimum: 1, maximum: 20 }
@@ -670,3 +1037,7 @@ components:
         per_km_paise: { type: integer, format: int64 }
         min_payout_paise: { type: integer, format: int64 }
         max_payout_paise: { type: integer, format: int64 }
+        surge_share_pct: { type: integer, minimum: 0, maximum: 100, description: "Of the customer's surge fee, paid to the rider" }
+        batching: { type: boolean, description: "Offer a second nearby order to a rider on the way to pick up" }
+        batch_base_paise: { type: integer, format: int64, description: "Pay for the added order, plus the per-km pay for the extra distance" }
+        batch_max_extra_m: { type: integer, minimum: 0, maximum: 10000, description: "How much longer a trip may get" }

@@ -69,6 +69,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/invites/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What a restaurant team invitation link is for */
+        post: operations["lookInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/invites/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Join a restaurant team, creating the login if there is none. Works once. Log in next. */
+        post: operations["acceptInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/login": {
         parameters: {
             query?: never;
@@ -259,6 +293,77 @@ export interface paths {
         /** The area a map pin is in, to prefill the address form; place is null when unknown (customer) */
         get: operations["reversePlace"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Everyone who works at the outlets the caller owns, and invitations not used yet (owner) */
+        get: operations["getTeam"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make an invitation link for one email address (owner). Replaces the sender's older invite to it. */
+        post: operations["inviteToTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/invites/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take back an invitation nobody has used (owner) */
+        delete: operations["cancelTeamInvite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/team/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set what somebody does at the caller's outlets; an empty list removes them (owner)
+         * @description A login they are using keeps working for up to 15 minutes. Owners can't be changed here.
+         */
+        put: operations["setTeamRoles"];
         post?: never;
         delete?: never;
         options?: never;
@@ -538,9 +643,43 @@ export interface components {
                 message: string;
             };
         };
+        /**
+         * @description restaurant_staff is the kitchen login
+         * @enum {string}
+         */
+        TeamRoleName: "restaurant_manager" | "restaurant_staff";
+        TeamRole: {
+            /** Format: uuid */
+            restaurant_id: string;
+            /** @enum {string} */
+            role: "restaurant_owner" | "restaurant_manager" | "restaurant_staff";
+        };
+        TeamMember: {
+            /** Format: uuid */
+            id: string;
+            email: string;
+            full_name: string;
+            status: string;
+            /** @description false until they have logged in once */
+            totp_enabled: boolean;
+            roles: components["schemas"]["TeamRole"][];
+        };
+        TeamInvite: {
+            /** Format: uuid */
+            id: string;
+            email: string;
+            role: components["schemas"]["TeamRoleName"];
+            restaurant_ids: string[];
+            /** Format: date-time */
+            expires_at: string;
+        };
+        Team: {
+            members: components["schemas"]["TeamMember"][];
+            invites: components["schemas"]["TeamInvite"][];
+        };
         Role: {
             /** @enum {string} */
-            name: "customer" | "rider" | "restaurant_owner" | "restaurant_staff" | "restaurant_applicant" | "admin";
+            name: "customer" | "rider" | "restaurant_owner" | "restaurant_manager" | "restaurant_staff" | "restaurant_applicant" | "admin";
             /**
              * Format: uuid
              * @description e.g. the restaurant ID for restaurant roles
@@ -791,6 +930,80 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+        };
+    };
+    lookInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The invitation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        email: string;
+                        role: components["schemas"]["TeamRoleName"];
+                        restaurant_ids: string[];
+                        inviter: string;
+                        /** @description true: ask only for the password of that account */
+                        has_account: boolean;
+                    };
+                };
+            };
+            404: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+        };
+    };
+    acceptInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                    /** @description At least 12 characters for a new login; the current one for an existing account */
+                    password: string;
+                    /** @description New logins only */
+                    full_name?: string;
+                    /**
+                     * Format: date
+                     * @description New logins only; must be 18 or older
+                     */
+                    date_of_birth?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Joined; log in next */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             422: components["responses"]["Error"];
             429: components["responses"]["Error"];
@@ -1096,10 +1309,118 @@ export interface operations {
             400: components["responses"]["Error"];
         };
     };
+    getTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The team */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    inviteToTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email: string;
+                    role: components["schemas"]["TeamRoleName"];
+                    restaurant_ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description The invitation. The token is shown only here; the link is <dashboard>/invite#<token> */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        invite: components["schemas"]["TeamInvite"];
+                        token: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+        };
+    };
+    cancelTeamInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cancelled */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    setTeamRoles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    roles: components["schemas"]["TeamRole"][];
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     adminListUsers: {
         parameters: {
             query?: {
-                role?: "customer" | "rider" | "restaurant_owner" | "restaurant_staff" | "restaurant_applicant" | "admin";
+                role?: "customer" | "rider" | "restaurant_owner" | "restaurant_manager" | "restaurant_staff" | "restaurant_applicant" | "admin";
                 /** @description Matches name, phone or email */
                 q?: string;
                 limit?: number;

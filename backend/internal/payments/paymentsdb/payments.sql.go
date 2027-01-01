@@ -83,6 +83,39 @@ func (q *Queries) CapturedBetween(ctx context.Context, arg CapturedBetweenParams
 	return items, nil
 }
 
+const capturedPaymentFor = `-- name: CapturedPaymentFor :one
+SELECT id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at, purpose FROM payments.payments WHERE order_id = $1 AND status = 'captured' AND purpose = $2
+ORDER BY captured_at LIMIT 1
+`
+
+type CapturedPaymentForParams struct {
+	OrderID uuid.UUID `json:"order_id"`
+	Purpose string    `json:"purpose"`
+}
+
+// The payment behind something other than an order (a membership, #40).
+func (q *Queries) CapturedPaymentFor(ctx context.Context, arg CapturedPaymentForParams) (PaymentsPayment, error) {
+	row := q.db.QueryRow(ctx, capturedPaymentFor, arg.OrderID, arg.Purpose)
+	var i PaymentsPayment
+	err := row.Scan(
+		&i.ID,
+		&i.OrderID,
+		&i.CustomerID,
+		&i.AmountPaise,
+		&i.Provider,
+		&i.ProviderOrderID,
+		&i.ProviderPaymentID,
+		&i.Method,
+		&i.Status,
+		&i.FailureReason,
+		&i.CreatedAt,
+		&i.CapturedAt,
+		&i.UpdatedAt,
+		&i.Purpose,
+	)
+	return i, err
+}
+
 const capturedPaymentForOrder = `-- name: CapturedPaymentForOrder :one
 SELECT id, order_id, customer_id, amount_paise, provider, provider_order_id, provider_payment_id, method, status, failure_reason, created_at, captured_at, updated_at, purpose FROM payments.payments WHERE order_id = $1 AND status = 'captured' AND purpose = 'order'
 ORDER BY captured_at LIMIT 1

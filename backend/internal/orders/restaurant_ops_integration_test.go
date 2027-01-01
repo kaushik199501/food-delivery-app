@@ -164,6 +164,19 @@ func TestSalesDashboard(t *testing.T) {
 	if h != 2 {
 		t.Fatalf("hours %v", s.Hours)
 	}
+	// The combined page: a manager of two outlets sees both, a cook none.
+	quiet := uuid.New()
+	boss := &auth.Claims{Roles: []auth.Role{{Name: auth.RoleRestaurantManager, Scope: &f.restaurant}, {Name: auth.RoleRestaurantOwner, Scope: &quiet}}}
+	all, err := f.svc.SalesAcross(ctx, boss, 7, time.Now())
+	if err != nil || all.Orders != 2 || all.SalesPaise != s.SalesPaise || len(all.Days) != 7 || all.Days[6].Delivered != 2 ||
+		len(all.Outlets) != 2 || all.Outlets[0].RestaurantID != f.restaurant || all.Outlets[0].Rejected != 1 || all.Outlets[1].Orders != 0 {
+		t.Fatalf("combined: %+v %v", all, err)
+	}
+	cook := &auth.Claims{Roles: []auth.Role{{Name: auth.RoleRestaurantStaff, Scope: &f.restaurant}}}
+	_, err = f.svc.SalesAcross(ctx, cook, 7, time.Now())
+	wantErr(t, err, "forbidden")
+	_, err = f.svc.SalesFor(ctx, cook, f.restaurant, 7, time.Now())
+	wantErr(t, err, "not_found")
 	_, err = f.svc.SalesFor(ctx, f.other, f.restaurant, 7, time.Now())
 	wantErr(t, err, "not_found")
 	_, err = f.svc.SalesFor(ctx, f.owner, f.restaurant, 0, time.Now())

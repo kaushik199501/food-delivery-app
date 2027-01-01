@@ -31,7 +31,7 @@ export default function MenuPage() {
   const [newSection, setNewSection] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const owner = restaurant.isOwner;
+  const owner = restaurant.isManager; // the kitchen can only mark dishes sold out
 
   // Same cache entry as the top bar, so the menu shows up instantly.
   const page = useQuery({ queryKey: key, queryFn: () => fetchRestaurantPage(api, restaurant.id) });

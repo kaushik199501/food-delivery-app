@@ -1,4 +1,5 @@
-import { formatMoney, type MessageKey } from "@fd/i18n";
+import { slotText, statusKey } from "@fd/customer-core/orderKinds";
+import { formatMoney } from "@fd/i18n";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
@@ -8,17 +9,6 @@ import { useI18n } from "@/lib/i18n";
 import { signOut } from "@/lib/push";
 import { api } from "@/lib/session";
 import { colors, fontFamily, space } from "@/lib/theme";
-
-const LABEL: Record<string, MessageKey> = {
-  awaiting_payment: "order.awaitingPayment",
-  placed: "order.placed",
-  accepted: "order.preparing",
-  ready: "order.ready",
-  picked_up: "order.pickedUp",
-  delivered: "order.delivered",
-  rejected: "order.rejected",
-  cancelled: "order.cancelled",
-};
 
 /** Order history, newest first. Also home to "Log out", out of the way of ordering. */
 export default function OrdersScreen() {
@@ -47,6 +37,7 @@ export default function OrdersScreen() {
       <T variant="title" accessibilityRole="header">
         {t("home.yourOrders")}
       </T>
+      <Button kind="link" title={t("group.haveLink")} onPress={() => router.push("/group/join")} />
       {orders.isPending ? (
         <ActivityIndicator style={styles.loader} color={colors.brand} />
       ) : (
@@ -72,7 +63,8 @@ export default function OrdersScreen() {
                 {o.items.map((i) => `${i.quantity} × ${i.name}${i.options ? ` (${i.options})` : ""}`).join(", ")}
               </T>
               <T variant="muted">
-                {t(LABEL[o.status] ?? "order.placed")} · {formatMoney(locale, o.bill.total_paise)} · {date.format(new Date(o.placed_at))}
+                {t(statusKey(o.status, o.fulfilment))} · {formatMoney(locale, o.bill.total_paise)} ·{" "}
+                {o.status === "scheduled" && o.scheduled_for ? slotText(t, locale, o.scheduled_for) : date.format(new Date(o.placed_at))}
               </T>
             </Pressable>
           )}
@@ -85,6 +77,11 @@ export default function OrdersScreen() {
         onPress={() => router.push("/wallet")}
       />
       <View style={styles.links}>
+        <Button kind="link" title={t("party.title")} onPress={() => router.push("/party")} />
+        <Button kind="link" title={t("member.title")} onPress={() => router.push("/membership")} />
+        <Button kind="link" title={t("invite.title")} onPress={() => router.push("/invite")} />
+        <Button kind="link" title={t("giftcard.title")} onPress={() => router.push("/gift-cards")} />
+        <Button kind="link" title={t("fav.title")} onPress={() => router.push("/favourites")} />
         <Button kind="link" title={t("help.open")} onPress={() => router.push({ pathname: "/chat", params: { thread: "support:me" } })} />
         <Button kind="link" title={t("notify.title")} onPress={() => router.push("/notifications")} />
         <Button kind="link" title={t("privacy.title")} onPress={() => router.push("/privacy")} />

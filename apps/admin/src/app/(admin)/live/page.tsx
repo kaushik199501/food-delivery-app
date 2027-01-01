@@ -133,7 +133,7 @@ function Trip({ j, focus, pick, rider, onDone }: { j: LiveJob; focus?: string; p
       <span className="muted">
         {j.status === "searching"
           ? `waiting ${mins} min · round ${j.round}`
-          : `${rider ?? "Rider"} · ${j.picked_up ? "has the food" : "going to the restaurant"}`}
+          : `${rider ?? "Rider"} · ${j.picked_up ? "has the food" : "going to the restaurant"}${j.shared ? " · 2 orders on this trip" : ""}`}
       </span>
       <div className="actions" style={{ marginTop: 4 }}>
         <Link className="btn btn-small" href={`/orders/${j.order_id}`}>

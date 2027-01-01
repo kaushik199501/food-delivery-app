@@ -55,6 +55,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/restaurants/{id}/slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Half-hour slots an order can be scheduled for, today and the next two days; for delivery to a point, or for pickup */
+        get: operations["listOrderSlots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{id}/pickup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Let customers collect at the counter, or stop it (owner or staff) */
+        put: operations["setOffersPickup"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/restaurants/{id}/busy": {
         parameters: {
             query?: never;
@@ -239,6 +273,264 @@ export interface paths {
         get: operations["search"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/favourites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the customer saved (restaurants, dishes, own collections), as seen from a point */
+        get: operations["getFavourites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/favourites/my-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download my data (catalog part): saved restaurants, dishes and collections */
+        get: operations["favouritesMyData"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/favourites/restaurants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Save a restaurant (safe to repeat) */
+        put: operations["saveRestaurant"];
+        post?: never;
+        /** Remove a restaurant from favourites (safe to repeat) */
+        delete: operations["unsaveRestaurant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/favourites/dishes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Save a dish (safe to repeat) */
+        put: operations["saveDish"];
+        post?: never;
+        /** Remove a dish from favourites (safe to repeat) */
+        delete: operations["unsaveDish"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/favourites/lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a collection; names are unique per customer */
+        post: operations["createFavouriteList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/favourites/lists/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Rename a collection */
+        put: operations["renameFavouriteList"];
+        post?: never;
+        /** Delete a collection (what was in it stays saved) */
+        delete: operations["deleteFavouriteList"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/favourites/lists/{id}/{favouriteID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                favouriteID: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Put a favourite in a collection */
+        put: operations["addToFavouriteList"];
+        post?: never;
+        /** Take a favourite out of a collection */
+        delete: operations["removeFromFavouriteList"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ads/click": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say that an ad was tapped (anyone; a token that is old, repeated or made up is ignored) */
+        post: operations["clickAd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{id}/visits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** People who opened the menu and started a cart, by Kolkata day (owner or manager). Days with nobody are left out. */
+        get: operations["getMenuVisits"];
+        put?: never;
+        /** Say that somebody opened the menu or put a dish in the cart (anyone; counted once a day per person) */
+        post: operations["reportMenuVisit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{id}/ads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** The outlet's ad, earlier ones and 30 days of results (owner) */
+        get: operations["getRestaurantAds"];
+        put?: never;
+        /** Ask for an ad; our team looks at it before it shows (owner) */
+        post: operations["createRestaurantAd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/restaurants/{id}/ads/{adID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change, pause, resume or end an ad (owner) */
+        put: operations["changeRestaurantAd"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/ads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Restaurants' ads, newest first, with 30-day results (marketing; finance and support can look) */
+        get: operations["adminListAds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/ads/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Prices, budgets and places for ads */
+        get: operations["adminGetAdRules"];
+        /** Change the rules (marketing) */
+        put: operations["adminPutAdRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/ads/{adID}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or reject an ad in review, or stop a running one for good (marketing) */
+        post: operations["adminDecideAd"];
         delete?: never;
         options?: never;
         head?: never;
@@ -575,6 +867,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/partner/application/another": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an application for one more outlet (owner). Copies the legal and bank details; returns the open one if there is one. */
+        post: operations["anotherApplication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/partner/application/submit": {
         parameters: {
             query?: never;
@@ -852,6 +1161,8 @@ export interface components {
         HomeFeed: {
             zone: components["schemas"]["ZoneInfo"];
             banners: components["schemas"]["Banner"][];
+            /** @description Paid places, best first; always show them marked as ads */
+            ads: components["schemas"]["Ad"][];
             cuisines: {
                 name: string;
                 count: number;
@@ -873,9 +1184,32 @@ export interface components {
             image_url: string;
             /** @description Has sizes or add-ons */
             has_options: boolean;
+            calories: number | null;
+            protein_g: number | null;
+            diet_tags: components["schemas"]["DietTag"][];
+        };
+        /** @description A saved restaurant, or a saved dish when dish is present */
+        Favourite: {
+            /** Format: uuid */
+            id: string;
+            delivers_here: boolean;
+            restaurant: components["schemas"]["RestaurantSummary"];
+            dish?: components["schemas"]["DishHit"];
+        };
+        FavouriteList: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            favourite_ids: string[];
+        };
+        FavouritesPage: {
+            favourites: components["schemas"]["Favourite"][];
+            lists: components["schemas"]["FavouriteList"][];
         };
         SearchResult: {
             query: string;
+            /** @description Paid places among what was found; always show them marked as ads */
+            ads: components["schemas"]["Ad"][];
             restaurants: components["schemas"]["RestaurantSummary"][];
             /** @description Grouped by restaurant, best match first, orderable restaurants first; up to 5 dishes each */
             dishes: {
@@ -913,6 +1247,13 @@ export interface components {
             /** @description Extra cooking minutes while the kitchen is busy; 0 normally */
             busy_minutes: number;
         };
+        /** @description The food arrives (or is ready to collect) in this half hour. */
+        OrderSlot: {
+            /** Format: date-time */
+            start: string;
+            /** Format: date-time */
+            end: string;
+        };
         Restaurant: {
             /** Format: uuid */
             id: string;
@@ -933,6 +1274,8 @@ export interface components {
             lng: number;
             /** @description Extra cooking minutes while the kitchen is busy; 0 normally */
             busy_minutes: number;
+            /** @description Customers can collect at the counter */
+            offers_pickup: boolean;
             /**
              * Format: date-time
              * @description When busy mode ends (null when not busy)
@@ -971,6 +1314,13 @@ export interface components {
             max: number;
             addons: components["schemas"]["Addon"][];
         };
+        /** @enum {string} */
+        DietTag: "vegan" | "jain" | "no_onion_garlic" | "high_protein" | "low_oil";
+        /**
+         * @description A tag, veg, or light (500 kcal or less)
+         * @enum {string}
+         */
+        DietFilter: "veg" | "vegan" | "jain" | "no_onion_garlic" | "high_protein" | "low_oil" | "light";
         MenuItem: {
             /** Format: uuid */
             id: string;
@@ -984,6 +1334,11 @@ export interface components {
             contains_egg: boolean;
             spice_level: number;
             allergens: components["schemas"]["Allergen"][];
+            /** @description kcal in a serving (with sizes: the smallest); null = not stated */
+            calories: number | null;
+            protein_g: number | null;
+            /** @description high_protein is set by the server from protein_g (20 g or more) */
+            diet_tags: components["schemas"]["DietTag"][];
             serves: components["schemas"]["Window"];
             variants: components["schemas"]["Variant"][];
             addon_groups: components["schemas"]["AddonGroup"][];
@@ -1012,6 +1367,11 @@ export interface components {
             contains_egg?: boolean;
             spice_level?: number;
             allergens?: components["schemas"]["Allergen"][];
+            /** @description kcal in a serving (with sizes: the smallest); null = not stated */
+            calories?: number | null;
+            protein_g?: number | null;
+            /** @description high_protein is set by the server from protein_g (20 g or more) */
+            diet_tags?: components["schemas"]["DietTag"][];
             serves?: components["schemas"]["Window"];
             /** @description None, or 2 to 8 sizes */
             variants?: {
@@ -1123,6 +1483,140 @@ export interface components {
             name: string;
             polygon: number[][];
         };
+        Ad: {
+            restaurant: components["schemas"]["RestaurantSummary"];
+            /** @description Send it to /v1/ads/click when the ad is tapped; good for an hour */
+            token: string;
+        };
+        MenuVisitDay: {
+            /** Format: date */
+            day: string;
+            /**
+             * Format: int64
+             * @description People who opened the menu
+             */
+            menu: number;
+            /**
+             * Format: int64
+             * @description People with a dish in the cart
+             */
+            cart: number;
+        };
+        /** @enum {string} */
+        AdStatus: "review" | "running" | "paused" | "rejected" | "stopped" | "ended";
+        AdRules: {
+            enabled: boolean;
+            /** Format: int64 */
+            min_bid_paise: number;
+            /** Format: int64 */
+            max_bid_paise: number;
+            /**
+             * Format: int64
+             * @description A day
+             */
+            min_budget_paise: number;
+            /** Format: int64 */
+            max_budget_paise: number;
+            home_slots: number;
+            search_slots: number;
+        };
+        AdInput: {
+            /**
+             * Format: int64
+             * @description Most for one click, before GST
+             */
+            bid_paise: number;
+            /**
+             * Format: int64
+             * @description Before GST; covers at least 5 clicks
+             */
+            daily_budget_paise: number;
+            in_home: boolean;
+            in_search: boolean;
+            /** @description 2027-01-31 (India); empty = today */
+            starts_on?: string;
+            /** @description Last day; empty = until stopped */
+            ends_on?: string;
+        };
+        /** @description Amounts, places and the last day are read only with status running */
+        AdChange: {
+            /** @enum {string} */
+            status: "running" | "paused" | "ended";
+            /** Format: int64 */
+            bid_paise?: number;
+            /** Format: int64 */
+            daily_budget_paise?: number;
+            in_home?: boolean;
+            in_search?: boolean;
+            ends_on?: string;
+        };
+        AdCampaign: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            restaurant_id: string;
+            status: components["schemas"]["AdStatus"];
+            /** @description Why our team rejected or stopped it */
+            note: string;
+            /** Format: int64 */
+            bid_paise: number;
+            /** Format: int64 */
+            daily_budget_paise: number;
+            in_home: boolean;
+            in_search: boolean;
+            /** Format: date */
+            starts_on: string;
+            /** Format: date */
+            ends_on: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdResults: {
+            /** Format: int64 */
+            shown: number;
+            /**
+             * Format: int64
+             * @description Paid ones
+             */
+            clicks: number;
+            /**
+             * Format: int64
+             * @description Before GST
+             */
+            spend_paise: number;
+            /**
+             * Format: int64
+             * @description Delivered, by signed-in customers within a day of tapping
+             */
+            orders: number;
+            /** Format: int64 */
+            sales_paise: number;
+        };
+        AdDayResults: components["schemas"]["AdResults"] & {
+            /** Format: date */
+            day: string;
+        };
+        RestaurantAds: {
+            rules: components["schemas"]["AdRules"];
+            current: components["schemas"]["AdCampaign"] | null;
+            past: components["schemas"]["AdCampaign"][];
+            /** @description Days with results in the last 30, newest first */
+            days: components["schemas"]["AdDayResults"][];
+        };
+        AdminAd: components["schemas"]["AdCampaign"] & {
+            restaurant_name: string;
+            area: string;
+            rating: number;
+            rating_count: number;
+            results: components["schemas"]["AdResults"];
+        };
+        AdminAds: {
+            totals: components["schemas"]["AdResults"];
+            /** Format: int64 */
+            waiting: number;
+            ads: components["schemas"]["AdminAd"][];
+            has_more: boolean;
+        };
     };
     responses: {
         /** @description Saved */
@@ -1221,6 +1715,8 @@ export interface operations {
                 /** @description 1 = pure veg only */
                 veg?: "0" | "1" | "true" | "false";
                 cuisine?: string;
+                /** @description Comma-separated DietFilter values. Keeps restaurants with an available dish that fits all of them */
+                diet?: string;
                 /** @description A home collection's filters (top_rated, fast, pure_veg, budget); other filters add to it */
                 collection?: components["schemas"]["CollectionKey"];
             };
@@ -1298,6 +1794,70 @@ export interface operations {
                 content: {
                     "application/json": {
                         is_accepting_orders: boolean;
+                    };
+                };
+            };
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    listOrderSlots: {
+        parameters: {
+            query?: {
+                /** @description Required for delivery */
+                lat?: number;
+                /** @description Required for delivery */
+                lng?: number;
+                pickup?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Slots, soonest first (empty when closed for new orders) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        slots: components["schemas"]["OrderSlot"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    setOffersPickup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    offers_pickup: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        offers_pickup: boolean;
                     };
                 };
             };
@@ -1629,7 +2189,10 @@ export interface operations {
             query: {
                 lat: components["parameters"]["Lat"];
                 lng: components["parameters"]["Lng"];
-                q: string;
+                /** @description At least 2 letters; may be left out when diet is given, which lists every dish that fits */
+                q?: string;
+                /** @description Comma-separated DietFilter values; a dish must fit all of them */
+                diet?: string;
             };
             header?: never;
             path?: never;
@@ -1647,6 +2210,531 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+        };
+    };
+    getFavourites: {
+        parameters: {
+            query: {
+                lat: components["parameters"]["Lat"];
+                lng: components["parameters"]["Lng"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Favourites, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavouritesPage"];
+                };
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    favouritesMyData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The data */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    saveRestaurant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    unsaveRestaurant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    saveDish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    unsaveDish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    createFavouriteList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The new, empty collection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavouriteList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    renameFavouriteList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    deleteFavouriteList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    addToFavouriteList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                favouriteID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    removeFromFavouriteList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                favouriteID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    clickAd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Noted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    getMenuVisits: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Visits, oldest day first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        days: components["schemas"]["MenuVisitDay"][];
+                    };
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    reportMenuVisit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    step: "menu" | "cart";
+                };
+            };
+        };
+        responses: {
+            /** @description Noted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+        };
+    };
+    getRestaurantAds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ads */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestaurantAds"];
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    createRestaurantAd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdInput"];
+            };
+        };
+        responses: {
+            /** @description Waiting for review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdCampaign"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    changeRestaurantAd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                adID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdChange"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdCampaign"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    adminListAds: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["AdStatus"];
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ads */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminAds"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    adminGetAdRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdRules"];
+                };
+            };
+            403: components["responses"]["Error"];
+        };
+    };
+    adminPutAdRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdRules"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdRules"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    adminDecideAd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                adID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    decision: "approve" | "reject" | "stop";
+                    /** @description Why; the owner reads it. Needed to reject or stop */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Decided */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdCampaign"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     adminListBanners: {
@@ -2288,6 +3376,19 @@ export interface operations {
             200: components["responses"]["Application"];
             409: components["responses"]["Error"];
             422: components["responses"]["Error"];
+        };
+    };
+    anotherApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Application"];
+            403: components["responses"]["Error"];
         };
     };
     submitApplication: {

@@ -34,7 +34,7 @@ x-backend: &backend
     ORDERS_INTERNAL_URL: http://orders:8083
     DISPATCH_INTERNAL_URL: http://dispatch:8084
     ORDERS_URL: http://orders:8083
-    CORS_ORIGINS: &origins "${SCHEME:-https}://restaurant.${DOMAIN:?},${SCHEME:-https}://admin.${DOMAIN:?}"
+    CORS_ORIGINS: &origins "${SCHEME:-https}://${DOMAIN:?},${SCHEME:-https}://restaurant.${DOMAIN:?},${SCHEME:-https}://admin.${DOMAIN:?}"
     REALTIME_CORS_ORIGINS: *origins
 
 # Private files: sign-up documents, doorstep and complaint photos. Access comes from the
@@ -136,6 +136,12 @@ services:
       PAYMENTS_PROVIDER: sim
       PAYMENTS_WEBHOOK_SECRET: ${PAYMENTS_WEBHOOK_SECRET:?}
       PAYMENTS_PUBLIC_URL: ${SCHEME:-https}://api.${DOMAIN:?}
+      # The website: where payments return to, and where shared links point.
+      PAYMENTS_RETURN_ORIGINS: ${SCHEME:-https}://${DOMAIN:?}
+      CUSTOMER_WEB_URL: ${SCHEME:-https}://${DOMAIN:?}
+      GIFT_CARD_SECRET: ${GIFT_CARD_SECRET:?}
+      # Restaurants choose where their till's orders are sent: never to this server's own network.
+      POS_LOCAL_WEBHOOKS: "false"
       # Complaint photos. No KYC_ENCRYPTION_KEY: orders has no use for it.
       KYC_S3_BUCKET: ${KYC_S3_BUCKET:?}
       AWS_REGION: ${AWS_REGION:?}
@@ -201,6 +207,22 @@ services:
     image: ${REPO:?}:admin-${TAG:?}
     environment: *webenv
     healthcheck: *webhealth
+
+  customer-web:
+    <<: *web
+    image: ${REPO:?}:web-${TAG:?}
+    environment:
+      <<: *webenv
+      PORT: "3002"
+      CATALOG_URL: http://catalog:8081
+      ORDERS_URL: http://orders:8083
+      SITE_URL: ${SCHEME:-https}://${DOMAIN:?}
+    depends_on:
+      identity: { condition: service_healthy }
+      catalog: { condition: service_healthy }
+      orders: { condition: service_healthy }
+    # Not the home page: loading it counts as a view of the restaurants' ads.
+    healthcheck: { <<: *health, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3002/robots.txt"] }
 
   caddy:
     image: caddy:2-alpine

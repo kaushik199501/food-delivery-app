@@ -26,12 +26,29 @@ export type Variant = CatalogSchemas["Variant"];
 export type Addon = CatalogSchemas["Addon"];
 export type AddonGroup = CatalogSchemas["AddonGroup"];
 export type ServeWindow = CatalogSchemas["Window"];
+export type DietTag = CatalogSchemas["DietTag"];
+export type DietFilter = CatalogSchemas["DietFilter"];
 export type Allergen = CatalogSchemas["Allergen"];
 export type CategoryInput = CatalogSchemas["CategoryInput"];
 export type ItemInput = CatalogSchemas["ItemInput"];
 export type HomeFeed = CatalogSchemas["HomeFeed"];
 export type SearchResult = CatalogSchemas["SearchResult"];
 export type DishHit = CatalogSchemas["DishHit"];
+export type Favourite = CatalogSchemas["Favourite"];
+export type FavouriteList = CatalogSchemas["FavouriteList"];
+export type FavouritesPage = CatalogSchemas["FavouritesPage"];
+export type Ad = CatalogSchemas["Ad"];
+export type AdStatus = CatalogSchemas["AdStatus"];
+export type AdRules = CatalogSchemas["AdRules"];
+export type AdInput = CatalogSchemas["AdInput"];
+export type AdChange = CatalogSchemas["AdChange"];
+export type AdCampaign = CatalogSchemas["AdCampaign"];
+export type AdResults = CatalogSchemas["AdResults"];
+export type AdDayResults = CatalogSchemas["AdDayResults"];
+export type MenuVisitDay = CatalogSchemas["MenuVisitDay"];
+export type RestaurantAds = CatalogSchemas["RestaurantAds"];
+export type AdminAd = CatalogSchemas["AdminAd"];
+export type AdminAds = CatalogSchemas["AdminAds"];
 export type Banner = CatalogSchemas["Banner"];
 export type AdminBanner = CatalogSchemas["AdminBanner"];
 export type BannerInput = CatalogSchemas["BannerInput"];
@@ -50,9 +67,19 @@ export type Contract = CatalogSchemas["Contract"];
 export type Tokens = IdentitySchemas["Tokens"];
 export type User = IdentitySchemas["User"];
 export type Role = IdentitySchemas["Role"];
+export type Team = IdentitySchemas["Team"];
+export type TeamMember = IdentitySchemas["TeamMember"];
+export type TeamInvite = IdentitySchemas["TeamInvite"];
+export type TeamRole = IdentitySchemas["TeamRole"];
+export type TeamRoleName = IdentitySchemas["TeamRoleName"];
 export type LoginResult = IdentitySchemas["LoginResult"];
 export type Order = OrdersSchemas["Order"];
 export type OrderStatus = OrdersSchemas["OrderStatus"];
+export type Fulfilment = OrdersSchemas["Fulfilment"];
+export type Tracking = OrdersSchemas["Tracking"];
+export type Group = OrdersSchemas["Group"];
+export type GroupPerson = OrdersSchemas["GroupPerson"];
+export type Share = OrdersSchemas["Share"];
 export type Quote = OrdersSchemas["Quote"];
 export type Bill = OrdersSchemas["Bill"];
 export type Cart = OrdersSchemas["Cart"];
@@ -75,6 +102,18 @@ export type OpsStatus = OrdersSchemas["OpsStatus"];
 export type RestaurantAlert = OrdersSchemas["RestaurantAlert"];
 export type Sales = OrdersSchemas["Sales"];
 export type SalesDay = OrdersSchemas["SalesDay"];
+export type Insights = OrdersSchemas["Insights"];
+export type Analytics = OrdersSchemas["Analytics"];
+export type AnalyticsDay = OrdersSchemas["AnalyticsDay"];
+export type AnalyticsReason = OrdersSchemas["AnalyticsReason"];
+export type Cohort = OrdersSchemas["Cohort"];
+export type DishSales = OrdersSchemas["DishSales"];
+export type Benchmark = OrdersSchemas["Benchmark"];
+export type BenchmarkMetric = OrdersSchemas["BenchmarkMetric"];
+export type PosSetup = OrdersSchemas["PosSetup"];
+export type PosKey = OrdersSchemas["PosKey"];
+export type PosDelivery = OrdersSchemas["PosDelivery"];
+export type CombinedSales = OrdersSchemas["CombinedSales"];
 export type TopDish = OrdersSchemas["TopDish"];
 export type PublicReview = OrdersSchemas["PublicReview"];
 export type Reviews = OrdersSchemas["Reviews"];
@@ -84,9 +123,29 @@ export type AfterTip = OrdersSchemas["Tip"];
 export type TipResult = OrdersSchemas["TipResult"];
 export type RiderHome = DispatchSchemas["RiderHome"];
 export type Offer = DispatchSchemas["Offer"];
+export type CurrentTrip = DispatchSchemas["CurrentTrip"];
+export type Shift = DispatchSchemas["Shift"];
+export type Level = DispatchSchemas["Level"];
+export type RiderLevel = DispatchSchemas["RiderLevel"];
+export type LevelGoal = DispatchSchemas["LevelGoal"];
+export type RiderShifts = DispatchSchemas["RiderShifts"];
+export type ShiftInput = DispatchSchemas["ShiftInput"];
+export type AdminShift = DispatchSchemas["AdminShift"];
+export type Boost = DispatchSchemas["Boost"];
+export type BoostReason = DispatchSchemas["BoostReason"];
+export type TripStop = DispatchSchemas["Stop"];
 export type Trip = DispatchSchemas["Trip"];
 export type RiderPosition = DispatchSchemas["RiderPosition"];
 export type RiderMoney = LedgerSchemas["RiderSummary"];
+export type RiskCase = OrdersSchemas["RiskCase"];
+export type RiskAccount = OrdersSchemas["RiskAccount"];
+export type RiskState = OrdersSchemas["RiskState"];
+export type RiskKind = OrdersSchemas["RiskKind"];
+export type RiderRisk = DispatchSchemas["RiderRisk"];
+export type RiderPay = LedgerSchemas["RiderPay"];
+export type RiderPayout = LedgerSchemas["RiderPayout"];
+export type AdminRiderPayouts = LedgerSchemas["AdminRiderPayouts"];
+export type RiderPayRules = LedgerSchemas["RiderPayRules"];
 export type RestaurantMoney = LedgerSchemas["RestaurantSummary"];
 export type LedgerBalance = LedgerSchemas["Balance"];
 export type LedgerEntryLine = LedgerSchemas["EntryLine"];
@@ -139,8 +198,36 @@ export type OfferBadge = OrdersSchemas["OfferBadge"];
 export type OfferBadges = OrdersSchemas["OfferBadges"];
 export type CouponResult = OrdersSchemas["CouponResult"];
 export type CouponProblem = OrdersSchemas["CouponProblem"];
+export type OfferLimits = OrdersSchemas["OfferLimits"];
+export type OwnOffer = OrdersSchemas["OwnOffer"];
+export type OwnOffers = OrdersSchemas["OwnOffers"];
+export type NewOffer = OrdersSchemas["NewOffer"];
 export type CouponKind = OrdersSchemas["CouponKind"];
 export type Coupon = OrdersSchemas["Coupon"];
+export type MemberPlan = OrdersSchemas["MemberPlan"];
+export type AdminMemberPlan = OrdersSchemas["AdminMemberPlan"];
+export type MemberPlanInput = OrdersSchemas["MemberPlanInput"];
+export type MemberBenefits = OrdersSchemas["MemberBenefits"];
+export type MemberPeriod = OrdersSchemas["MemberPeriod"];
+export type Membership = OrdersSchemas["Membership"];
+export type JoinedMembership = OrdersSchemas["JoinedMembership"];
+export type MemberOffer = OrdersSchemas["MemberOffer"];
+export type Referral = OrdersSchemas["Referral"];
+export type ReferralRules = OrdersSchemas["ReferralRules"];
+export type ReferralStatus = OrdersSchemas["ReferralStatus"];
+export type ReferralReport = OrdersSchemas["ReferralReport"];
+export type RefusedReferral = OrdersSchemas["RefusedReferral"];
+export type Party = OrdersSchemas["Party"];
+export type PartyStatus = OrdersSchemas["PartyStatus"];
+export type PartyTerms = OrdersSchemas["PartyTerms"];
+export type PartySettings = OrdersSchemas["PartySettings"];
+export type PartyRules = OrdersSchemas["PartyRules"];
+export type PartyLine = OrdersSchemas["PartyLine"];
+export type PartyRequest = OrdersSchemas["PartyRequest"];
+export type GiftCard = OrdersSchemas["GiftCard"];
+export type GiftLook = OrdersSchemas["GiftLook"];
+export type GiftStatus = OrdersSchemas["GiftStatus"];
+export type AdminGiftCard = OrdersSchemas["AdminGiftCard"];
 export type CouponInput = OrdersSchemas["CouponInput"];
 export type SurgeReason = OrdersSchemas["SurgeReason"];
 export type DispatchSettings = DispatchSchemas["DispatchSettings"];
@@ -173,6 +260,12 @@ export interface ApiConfig {
   /** Called when the refresh token is rejected; the app should show its login screen. */
   onLoggedOut?: () => void;
   fetch?: typeof globalThis.fetch;
+  /**
+   * The customer app's own id for this phone or browser (random or a hash,
+   * never a hardware number). Sent to orders only, where new-customer coupons
+   * count per phone (#53).
+   */
+  device?: () => string | null | Promise<string | null>;
 }
 
 /** Paths that must never trigger a refresh-and-retry (they are the refresh). */
@@ -212,6 +305,10 @@ export function createApi(config: ApiConfig) {
   }
 
   const authFetch = async (input: Request): Promise<Response> => {
+    if (config.device && input.url.startsWith(config.ordersUrl)) {
+      const id = await Promise.resolve(config.device()).catch(() => null);
+      if (id) input.headers.set("X-Device-ID", id);
+    }
     const retry = input.clone();
     const tokens = await config.tokens.get();
     if (tokens) input.headers.set("Authorization", `Bearer ${tokens.access_token}`);

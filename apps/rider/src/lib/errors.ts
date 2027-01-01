@@ -40,6 +40,27 @@ export function errorKey(body: unknown): MessageKey {
       return "rider.door.waitMore";
     case "invalid_photo":
       return "rider.door.badPhoto";
+    case "shift_full":
+      return "rider.shifts.err.full";
+    case "shift_closed":
+    case "other_zone":
+      return "rider.shifts.err.closed";
+    case "shift_clash":
+      return "rider.shifts.err.clash";
+    case "shift_too_late":
+      return "rider.shifts.err.late";
+    case "fake_location":
+      return "rider.fakeGps";
+    case "bank_refused":
+      return "rider.pay.err.refused";
+    case "no_bank":
+      return "rider.pay.not.no_bank";
+    case "day_limit":
+      return "rider.pay.not.day_limit";
+    case "too_much":
+    case "too_little":
+    case "advance_unavailable":
+      return "rider.pay.err.changed";
     case "trip_over":
       return "rider.trip.changed";
     default:

@@ -3,10 +3,11 @@ package identity
 import (
 	"errors"
 	"net/mail"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/phone"
 )
 
 // MinAge is the minimum age to hold an account. Under-18s can't enter a
@@ -14,33 +15,11 @@ import (
 // so the app does not accept them.
 const MinAge = 18
 
-var indianMobile = regexp.MustCompile(`^[6-9][0-9]{9}$`)
-
 // kolkata is used to decide which calendar day it is for age checks.
 var kolkata = time.FixedZone("IST", 5*3600+1800)
 
-// NormalizePhone accepts an Indian mobile number in common forms
-// ("98300 12345", "+91 9830012345", "09830012345") and returns E.164.
-func NormalizePhone(in string) (string, error) {
-	s := strings.Map(func(r rune) rune {
-		if r == ' ' || r == '-' || r == '(' || r == ')' {
-			return -1
-		}
-		return r
-	}, in)
-	switch {
-	case strings.HasPrefix(s, "+91"):
-		s = s[3:]
-	case len(s) == 12 && strings.HasPrefix(s, "91"):
-		s = s[2:]
-	case len(s) == 11 && strings.HasPrefix(s, "0"):
-		s = s[1:]
-	}
-	if !indianMobile.MatchString(s) {
-		return "", errors.New("enter a valid 10-digit Indian mobile number")
-	}
-	return "+91" + s, nil
-}
+// NormalizePhone returns an Indian mobile number in E.164.
+func NormalizePhone(in string) (string, error) { return phone.Normalize(in) }
 
 // NormalizeEmail lower-cases and checks an email address.
 func NormalizeEmail(in string) (string, error) {

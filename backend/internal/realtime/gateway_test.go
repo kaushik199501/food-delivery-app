@@ -79,7 +79,7 @@ func dial(t *testing.T, url, tok string) (*conn, error) {
 	ready := make(chan error, 1)
 	_ = s.On("connect", func(...any) { ready <- nil })
 	_ = s.On("connect_error", func(a ...any) { ready <- errFrom(a) })
-	for _, ev := range []string{"order:updated", "offers:changed", "rider:location"} {
+	for _, ev := range []string{"order:updated", "offers:changed", "rider:location", "group:changed"} {
 		_ = s.On(types.EventName(ev), func(a ...any) {
 			m, _ := a[0].(map[string]any)
 			c.mu.Lock()
@@ -238,6 +238,16 @@ func TestRoomsAndForwarding(t *testing.T) {
 		t.Fatalf("location: %v", m)
 	}
 	kitchen.expectNone(t) // the restaurant didn't watch this order's map
+
+	// A changed shared cart reaches the people in it, and nobody else.
+	group, _ := json.Marshal(groupEvent{Code: "K74vf7XDrc", To: []uuid.UUID{customer}})
+	if err := g.Forward(TopicGroup, group); err != nil {
+		t.Fatal(err)
+	}
+	if m := cust.expect(t, "group:changed"); m["code"] != "K74vf7XDrc" {
+		t.Fatalf("group: %v", m)
+	}
+	kitchen.expectNone(t)
 }
 
 func TestRejectsBadTokensAndDisconnectsOnExpiry(t *testing.T) {

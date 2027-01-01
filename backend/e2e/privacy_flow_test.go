@@ -69,11 +69,11 @@ func TestPrivacyEndToEnd(t *testing.T) {
 		t.Fatalf("delete account: %d %s", status, b)
 	}
 	waitFor(t, 45*time.Second, "every service to erase the account", func() bool {
-		var n int
-		if err := conn.QueryRow(ctx, `SELECT count(*) FROM privacy.erasure_steps WHERE user_id = $1`, mine.Profile.ID).Scan(&n); err != nil {
+		var done string
+		if err := conn.QueryRow(ctx, `SELECT COALESCE(string_agg(service, ' ' ORDER BY service), '') FROM privacy.erasure_steps WHERE user_id = $1`, mine.Profile.ID).Scan(&done); err != nil {
 			t.Fatal(err)
 		}
-		return n == 5
+		return done == "catalog dispatch identity ledger notify orders"
 	})
 	var status string
 	var phoneLeft *string
@@ -86,7 +86,7 @@ func TestPrivacyEndToEnd(t *testing.T) {
 	if code, _ := send(t, "GET", identityURL+"/v1/me/data", customer, nil); code == 200 {
 		t.Fatal("deleted account can still read its data")
 	}
-	step("account deleted; identity, orders, dispatch, ledger and notify each erased their part")
+	step("account deleted; identity, catalog, orders, dispatch, ledger and notify each erased their part")
 
 	pw := "e2e privacy password 31"
 	adminEmail := "e2e-privacy-admin-" + uuid.NewString()[:8] + "@e2e.test"

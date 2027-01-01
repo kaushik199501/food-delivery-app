@@ -15,6 +15,7 @@ export function breakdown(p: Payout | UpcomingPayout): Row[] {
     { key: "rest.pay.commission", paise: -p.commission_paise },
     { key: "rest.pay.commissionGst", paise: -p.commission_gst_paise },
   ];
+  if (p.ads_paise > 0) rows.push({ key: "rest.pay.ads", paise: -p.ads_paise - p.ads_gst_paise });
   if (p.adjustments_paise !== 0) rows.push({ key: "rest.pay.adjust", paise: p.adjustments_paise });
   if (p.tds_paise > 0) rows.push({ key: "rest.pay.tds", paise: -p.tds_paise });
   if (p.tcs_paise > 0) rows.push({ key: "rest.pay.tcs", paise: -p.tcs_paise });

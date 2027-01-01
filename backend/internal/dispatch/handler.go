@@ -37,6 +37,7 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Post("/v1/dispatch/rider/offers/{orderID}/accept", h.accept)
 		r.Post("/v1/dispatch/rider/offers/{orderID}/decline", h.decline)
 		r.Get("/v1/dispatch/rider/trips", h.trips)
+		r.Get("/v1/dispatch/rider/trip", h.currentTrip)
 		// #24 rider operations
 		r.Get("/v1/dispatch/rider/profile", h.profile)
 		r.Put("/v1/dispatch/rider/profile/kyc", h.submitKYC)
@@ -44,6 +45,10 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Get("/v1/dispatch/rider/cash", h.cash)
 		r.Get("/v1/dispatch/rider/incentives", h.riderIncentives)
 		r.Get("/v1/dispatch/rider/weeks", h.weeks)
+		r.Get("/v1/dispatch/rider/shifts", h.riderShifts)
+		r.Post("/v1/dispatch/rider/shifts/{id}/book", h.bookShift)
+		r.Post("/v1/dispatch/rider/shifts/{id}/cancel", h.cancelBooking)
+		r.Get("/v1/dispatch/rider/level", h.riderLevel)
 		r.Get("/v1/dispatch/rider/help", h.help)
 		r.Post("/v1/dispatch/rider/sos", h.sos)
 		r.Get("/v1/dispatch/rider/trips/{orderID}/unreachable", h.unreachableState)
@@ -57,12 +62,22 @@ func (h *Handler) Routes(r chi.Router) {
 		r.Put("/v1/dispatch/admin/settings", h.putSettings)
 		r.Get("/v1/dispatch/admin/rider-rules", h.getRiderRules)
 		r.Put("/v1/dispatch/admin/rider-rules", h.putRiderRules)
+		r.Get("/v1/dispatch/admin/rider-levels", h.getLevelRules)
+		r.Put("/v1/dispatch/admin/rider-levels", h.putLevelRules)
 		r.Get("/v1/dispatch/admin/riders", h.adminRiders)
+		h.riskRoutes(r)
 		r.Post("/v1/dispatch/admin/riders/{riderID}/deposits", h.recordDeposit)
 		r.Get("/v1/dispatch/admin/riders/{riderID}/cash", h.adminRiderCash)
 		r.Get("/v1/dispatch/admin/incentives", h.listIncentives)
 		r.Post("/v1/dispatch/admin/incentives", h.createIncentive)
 		r.Put("/v1/dispatch/admin/incentives/{id}", h.updateIncentive)
+		r.Get("/v1/dispatch/admin/shifts", h.adminShifts)
+		r.Post("/v1/dispatch/admin/shifts", h.createShifts)
+		r.Get("/v1/dispatch/admin/shifts/{id}/riders", h.shiftRiders)
+		r.Post("/v1/dispatch/admin/shifts/{id}/cancel", h.cancelShift)
+		r.Get("/v1/dispatch/admin/boosts", h.boosts)
+		r.Post("/v1/dispatch/admin/boosts", h.startBoost)
+		r.Delete("/v1/dispatch/admin/boosts", h.stopBoost)
 		r.Get("/v1/dispatch/admin/sos", h.listSOS)
 		r.Post("/v1/dispatch/admin/sos/{id}/resolve", h.resolveSOS)
 		r.Get("/v1/dispatch/admin/orders/{orderID}/doorstep-photo", h.doorstepPhoto)
@@ -78,6 +93,7 @@ func (h *Handler) Routes(r chi.Router) {
 // InternalRoutes mounts service-to-service endpoints (guarded by the caller).
 func (h *Handler) InternalRoutes(r chi.Router) {
 	r.Get("/internal/v1/trips/{orderID}", h.trip)
+	r.Post("/internal/v1/riders/banks", h.riderBanks) // #52
 }
 
 func (h *Handler) trip(w http.ResponseWriter, r *http.Request) {
@@ -119,8 +135,9 @@ func (h *Handler) home(w http.ResponseWriter, r *http.Request) {
 }
 
 type location struct {
-	Lat float64 `json:"lat"`
-	Lng float64 `json:"lng"`
+	Lat    float64 `json:"lat"`
+	Lng    float64 `json:"lng"`
+	Mocked bool    `json:"mocked"` // the phone says a fake GPS app made this up
 }
 
 func (h *Handler) online(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +145,7 @@ func (h *Handler) online(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &b) {
 		return
 	}
-	out, err := h.svc.GoOnline(r.Context(), rider(r), b.Lat, b.Lng)
+	out, err := h.svc.Report(r.Context(), rider(r), b.Lat, b.Lng, b.Mocked)
 	h.reply(w, out, err)
 }
 
@@ -163,6 +180,11 @@ func (h *Handler) decline(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h *Handler) currentTrip(w http.ResponseWriter, r *http.Request) {
+	out, err := h.svc.CurrentTrip(r.Context(), rider(r))
+	h.reply(w, out, err)
+}
+
 func (h *Handler) trips(w http.ResponseWriter, r *http.Request) {
 	out, err := h.svc.Trips(r.Context(), rider(r))
 	h.reply(w, map[string]any{"trips": out}, err)
@@ -175,10 +197,8 @@ func (h *Handler) position(w http.ResponseWriter, r *http.Request) {
 	}
 	c, _ := auth.FromContext(r.Context())
 	v := Viewer{
-		Admin: c.Staff(auth.RoleStaffOps, auth.RoleStaffSupport),
-		RestaurantOK: func(rid uuid.UUID) bool {
-			return c.HasScoped(auth.RoleRestaurantOwner, rid) || c.HasScoped(auth.RoleRestaurantStaff, rid)
-		},
+		Admin:        c.Staff(auth.RoleStaffOps, auth.RoleStaffSupport),
+		RestaurantOK: c.WorksAt,
 	}
 	if c.Has(auth.RoleCustomer) {
 		v.CustomerID, _ = c.UserID()

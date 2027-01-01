@@ -11,11 +11,14 @@
 //	platform:gst_output     liability  GST collected, owed to the government
 //	platform:rider_payouts  expense    what trips cost us
 //	platform:discounts      expense    platform-funded discounts
+//	platform:member_fees    revenue    memberships sold (#40), without GST
+//	platform:member_benefits expense   free delivery and discounts members got
 //	customer:{id}:prepaid   liability  paid online, not yet delivered
 //	customer:{id}:wallet    liability  wallet balance (refunds in, wallet payments out)
 //	restaurant:{id}:payable liability  owed to the restaurant
 //	rider:{id}:payable      liability  owed to the rider (trip pay and tips)
 //	rider:{id}:cash         asset      COD cash the rider collected for us
+//	rider:{id}:advance      asset      pay lent in advance, taken back from earnings (#52)
 //	platform:bank           asset      our bank account (payouts go out of it)
 //	platform:tds_payable    liability  income tax withheld from restaurant payouts
 //	platform:tcs_payable    liability  GST TCS withheld from restaurant payouts
@@ -56,6 +59,24 @@ const (
 	KindRiderIncentive = "rider_incentive"
 	// Added in #25: a weekly restaurant payout (order_id holds the payout id).
 	KindRestaurantPayout = "restaurant_payout"
+	// Added in #40: a membership sold, and one refunded (order_id holds its id).
+	KindMembershipSold   = "membership_sold"
+	KindMembershipRefund = "membership_refund"
+	// Added in #41 and #42 (order_id holds the credit or card id).
+	KindReferralCredit   = "referral_credit"
+	KindGiftCardSold     = "gift_card_sold"
+	KindGiftCardRefund   = "gift_card_refund"
+	KindGiftCardRedeemed = "gift_card_redeemed"
+	KindGiftCardExpired  = "gift_card_expired"
+	// Party orders (#43).
+	KindPartyDeposit       = "party_deposit"
+	KindPartyBalance       = "party_balance"
+	KindPartyDepositRefund = "party_deposit_refund"
+	KindPartyBalanceRefund = "party_balance_refund"
+	KindPartyDepositKept   = "party_deposit_kept"
+	KindAdSpend            = "ad_spend" // #46: a day of paid clicks
+
+	KindPartyStarted = "party_started"
 )
 
 // Rules hold the commission terms. Launch defaults; a restaurant's own
@@ -90,6 +111,10 @@ type Service struct {
 	payer       Payer
 	finance     *settings.Store[Finance]
 
+	// Rider payouts and advances (#52); see SetRiders.
+	riders   Riders
+	riderPay *settings.Store[RiderPay]
+
 	accounts sync.Map // code -> account id; accounts never change once created
 }
 
@@ -102,7 +127,13 @@ func NewService(pool *pgxpool.Pool, trips Trips, rules Rules, log *slog.Logger) 
 			return q.PutSetting(ctx, ledgerdb.PutSettingParams{Key: key, Value: value, UpdatedBy: by})
 		},
 	}, DefaultFinance, 30*time.Second, log)
-	return &Service{pool: pool, q: q, trips: trips, rules: rules, log: log, finance: fin, payer: SimPayer{}}
+	pay := settings.New("rider_pay", settings.Backend{
+		Get: q.GetSetting,
+		Put: func(ctx context.Context, key string, value []byte, by uuid.NullUUID) error {
+			return q.PutSetting(ctx, ledgerdb.PutSettingParams{Key: key, Value: value, UpdatedBy: by})
+		},
+	}, DefaultRiderPay, 30*time.Second, log)
+	return &Service{pool: pool, q: q, trips: trips, rules: rules, log: log, finance: fin, riderPay: pay, payer: SimPayer{}}
 }
 
 // SetSettlements connects restaurant billing details (catalog) and the bank
@@ -150,6 +181,7 @@ func owned(ownerType string, id uuid.UUID, suffix, kind, name string) Account {
 
 var (
 	accGateway      = platform("gateway", "asset", "Payment gateway")
+	accAds          = platform("ads", "revenue", "Sponsored listings")
 	accCommission   = platform("commission", "revenue", "Commission")
 	accDeliveryFees = platform("delivery_fees", "revenue", "Delivery fees")
 	accPlatformFees = platform("platform_fees", "revenue", "Platform fees")
@@ -167,7 +199,15 @@ var (
 	// #25: restaurant payouts leave the bank with tax withheld.
 	accBank       = platform("bank", "asset", "Bank account")
 	accTDSPayable = platform("tds_payable", "liability", "TDS withheld (income tax)")
-	accTCSPayable = platform("tcs_payable", "liability", "TCS withheld (GST)")
+	// #40: what members pay us, and what their benefits cost us.
+	accMemberFees     = platform("member_fees", "revenue", "Membership fees")
+	accMemberBenefits = platform("member_benefits", "expense", "Membership benefits")
+	// #41 and #42.
+	accReferrals       = platform("referrals", "expense", "Invite rewards")
+	accGiftCards       = platform("gift_cards", "liability", "Gift cards not used yet")
+	accParties         = platform("party_deposits", "liability", "Paid for parties to come")
+	accGiftCardExpired = platform("gift_cards_expired", "revenue", "Gift cards that expired")
+	accTCSPayable      = platform("tcs_payable", "liability", "TCS withheld (GST)")
 )
 
 func accPrepaid(customer uuid.UUID) Account {

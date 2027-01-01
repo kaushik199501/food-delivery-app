@@ -25,11 +25,15 @@ import (
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/events"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/httpx"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/observability"
+	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/people"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/privacy"
 	"github.com/kaushik199501/food-delivery-app/backend/internal/platform/seal"
 )
 
-const service = "dispatch"
+const (
+	service    = "dispatch"
+	topicRated = "order.rated" // the customer's stars for the delivery (#51)
+)
 
 func main() {
 	log := observability.Logger(service)
@@ -89,7 +93,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer producer.Close()
-	consumer, err := events.NewConsumer(brokers, "dispatch", "order.status_changed")
+	consumer, err := events.NewConsumer(brokers, "dispatch", "order.status_changed", topicRated)
 	if err != nil {
 		return err
 	}
@@ -98,15 +102,21 @@ func run(log *slog.Logger) error {
 	orders := &dispatch.HTTPOrders{BaseURL: config.Env("ORDERS_INTERNAL_URL", "http://localhost:8083"), InternalKey: config.Env("INTERNAL_API_KEY", "")}
 	fleet := dispatch.NewFleet(rc.Client, 60*time.Second)
 	svc := dispatch.NewService(pool, fleet, orders, events.Publisher{Client: producer}, dispatch.DefaultRules(), log)
+	svc.SetPeople(&people.HTTP{BaseURL: config.Env("IDENTITY_INTERNAL_URL", "http://localhost:8082"), InternalKey: config.Env("INTERNAL_API_KEY", "")}) // #53
 
 	if err := setupKYC(ctx, svc, log); err != nil {
 		return err
 	}
 	go svc.RunRounds(ctx, 2*time.Second)
+	go svc.RunShifts(ctx, time.Minute)
+	go svc.RunLevels(ctx, 10*time.Minute)
 	go privacy.RunErasures(ctx, pool, "dispatch", 15*time.Second, dispatch.Erase, log) // deleted accounts (#31)
 	go svc.RunOutbox(ctx, producer)
 	go func() {
 		err := events.Consume(ctx, consumer, func(ctx context.Context, r *kgo.Record) error {
+			if r.Topic == topicRated {
+				return svc.HandleRated(ctx, r.Value)
+			}
 			e, err := dispatch.DecodeOrderEvent(r.Value)
 			if err != nil {
 				log.Error("dispatch: bad order event, skipped", "offset", r.Offset, "err", err)

@@ -72,6 +72,16 @@ type RiderRules struct {
 	ReturnWithinM int `json:"return_within_m"`
 	// The rider must be this close to the address to start the wait.
 	AtDoorM int `json:"at_door_m"`
+	// Shifts (#50): the part of the hours a rider must be online to have
+	// attended, and how long before the start they can still cancel.
+	ShiftAttendPct     int `json:"shift_attend_pct"`
+	ShiftCancelMinutes int `json:"shift_cancel_minutes"`
+	// Fraud checks (#53): refuse positions from fake GPS apps, the fastest a
+	// rider can move between two positions, and how many false-looking ones
+	// put a rider in the queue.
+	RefuseFakeGPS bool `json:"refuse_fake_gps"`
+	MaxSpeedKmh   int  `json:"max_speed_kmh"`
+	RiskSigns     int  `json:"risk_signs"`
 	// Insurance shown on the rider's help page.
 	InsurerName        string `json:"insurer_name"`
 	InsuranceHelpline  string `json:"insurance_helpline"`
@@ -83,6 +93,8 @@ type RiderRules struct {
 func DefaultRiderRules() RiderRules {
 	return RiderRules{
 		CashLimitPaise: 200000, UnreachableWaitMinutes: 8, UnreachableMinCalls: 2, ReturnWithinM: 2000, AtDoorM: 300,
+		ShiftAttendPct: 80, ShiftCancelMinutes: 60,
+		RefuseFakeGPS: true, MaxSpeedKmh: 150, RiskSigns: 3,
 		InsurerName: "", InsuranceHelpline: "", AccidentCoverPaise: 100000000, HospitalCoverPaise: 10000000,
 	}
 }
@@ -100,6 +112,14 @@ func (r RiderRules) Validate() error {
 		return errors.New("return distance must be 0 to 10 km")
 	case r.AtDoorM < 50 || r.AtDoorM > 1000:
 		return errors.New("distance from the door must be 50 to 1000 m")
+	case r.ShiftAttendPct < 10 || r.ShiftAttendPct > 100:
+		return errors.New("time online for a shift must be 10 to 100%")
+	case r.ShiftCancelMinutes < 0 || r.ShiftCancelMinutes > 1440:
+		return errors.New("shifts can be cancelled until 0 to 1440 minutes before")
+	case r.MaxSpeedKmh < 80 || r.MaxSpeedKmh > 500:
+		return errors.New("the top speed must be 80 to 500 km/h")
+	case r.RiskSigns < 1 || r.RiskSigns > 100:
+		return errors.New("false positions before a check must be 1 to 100")
 	case r.AccidentCoverPaise < 0 || r.HospitalCoverPaise < 0:
 		return errors.New("cover amounts must not be negative")
 	case len(r.InsurerName) > 80 || len(r.InsuranceHelpline) > 30:
@@ -306,6 +326,33 @@ func (s *Service) readyToWork(ctx context.Context, riderID uuid.UUID) error {
 	return nil
 }
 
+// RiderBank is where a rider's pay goes.
+type RiderBank struct {
+	RiderID    uuid.UUID `json:"rider_id"`
+	BankHolder string    `json:"bank_holder_name"`
+	BankLast4  string    `json:"bank_account_last4"`
+	BankIFSC   string    `json:"bank_ifsc"`
+}
+
+// RiderBanks answers for verified riders; others are left out.
+func (s *Service) RiderBanks(ctx context.Context, ids []uuid.UUID) ([]RiderBank, error) {
+	rows, err := s.q.RiderBanks(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RiderBank, len(rows))
+	for i, r := range rows {
+		var m map[string]string
+		_ = json.Unmarshal(r.KycMasked, &m)
+		digits := m["bank_account"]
+		if len(digits) > 4 {
+			digits = digits[len(digits)-4:]
+		}
+		out[i] = RiderBank{RiderID: r.RiderID, BankHolder: r.FullName, BankLast4: digits, BankIFSC: m["ifsc"]}
+	}
+	return out, nil
+}
+
 // ---------- After a delivery: cash and incentives ----------
 
 // afterDelivery runs in finish's transaction: adds cash collected to what
@@ -318,9 +365,9 @@ func (s *Service) afterDelivery(ctx context.Context, q *dispatchdb.Queries, job 
 		}
 	}
 	today, midnight := s.today()
-	zone := uuid.NullUUID{}
+	zone, level := uuid.NullUUID{}, LevelBronze
 	if r, err := q.GetRider(ctx, rid); err == nil {
-		zone = r.ZoneID
+		zone, level = r.ZoneID, r.Level
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -336,7 +383,8 @@ func (s *Service) afterDelivery(ctx context.Context, q *dispatchdb.Queries, job 
 		if done < inc.TripsTarget {
 			continue
 		}
-		a, err := q.AwardIncentive(ctx, dispatchdb.AwardIncentiveParams{IncentiveID: inc.ID, RiderID: rid, Day: today, BonusPaise: inc.BonusPaise})
+		a, err := q.AwardIncentive(ctx, dispatchdb.AwardIncentiveParams{IncentiveID: inc.ID, RiderID: rid, Day: today,
+			BonusPaise: withBonus(inc.BonusPaise, s.LevelRules(ctx).Goal(level).BonusPct)})
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue // already given today
 		}
@@ -448,6 +496,8 @@ type Incentive struct {
 	// Rider view only: trips done today and whether the bonus is earned.
 	TripsDone *int32 `json:"trips_done,omitempty"`
 	Earned    *bool  `json:"earned,omitempty"`
+	// The part of BonusPaise the rider's level adds (#51).
+	LevelExtraPaise int64 `json:"level_extra_paise,omitempty"`
 }
 
 func incentiveOf(i dispatchdb.DispatchIncentive) Incentive {
@@ -543,9 +593,9 @@ func (s *Service) SaveIncentive(ctx context.Context, id *uuid.UUID, in Incentive
 // TodayIncentives is the rider's list for today with progress.
 func (s *Service) TodayIncentives(ctx context.Context, riderID uuid.UUID) ([]Incentive, error) {
 	today, midnight := s.today()
-	zone := uuid.NullUUID{}
+	zone, level := uuid.NullUUID{}, LevelBronze
 	if r, err := s.q.GetRider(ctx, riderID); err == nil {
-		zone = r.ZoneID
+		zone, level = r.ZoneID, r.Level
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
@@ -561,14 +611,20 @@ func (s *Service) TodayIncentives(ctx context.Context, riderID uuid.UUID) ([]Inc
 	if err != nil {
 		return nil, err
 	}
-	got := map[uuid.UUID]bool{}
+	got := map[uuid.UUID]int64{}
 	for _, a := range awards {
-		got[a.IncentiveID] = true
+		got[a.IncentiveID] = a.BonusPaise
 	}
+	pct := s.LevelRules(ctx).Goal(level).BonusPct
 	out := make([]Incentive, len(running))
 	for i, r := range running {
 		out[i] = incentiveOf(r)
-		d, e := min(done, r.TripsTarget), got[r.ID]
+		paid, e := got[r.ID]
+		d := min(done, r.TripsTarget)
+		if !e {
+			paid = withBonus(r.BonusPaise, pct)
+		}
+		out[i].BonusPaise, out[i].LevelExtraPaise = paid, max(0, paid-r.BonusPaise)
 		out[i].TripsDone, out[i].Earned = &d, &e
 	}
 	return out, nil
@@ -733,8 +789,9 @@ func (s *Service) ResolveSOS(ctx context.Context, id uuid.UUID, note string, by 
 // AdminRider is one row of the admin's rider list.
 type AdminRider struct {
 	RiderProfile
-	Online bool `json:"online"`
-	Busy   bool `json:"busy"`
+	Online bool   `json:"online"`
+	Busy   bool   `json:"busy"`
+	Level  string `json:"level"`
 }
 
 // AdminRiders lists riders newest first, with live online state (one Redis
@@ -763,7 +820,7 @@ func (s *Service) AdminRiders(ctx context.Context, status, search string) ([]Adm
 	for i, r := range rows {
 		created := r.CreatedAt
 		out[i] = AdminRider{RiderProfile: profileOf(r.RiderID, r.FullName, r.Vehicle, r.VehicleNumber, r.KycStatus, r.KycMasked, r.KycChecks, r.KycAt, r.ZoneID, r.CashPaise),
-			Online: states[i].Online, Busy: states[i].BusyOrderID != nil}
+			Online: states[i].Online, Busy: states[i].BusyOrderID != nil, Level: r.Level}
 		out[i].CreatedAt = &created
 	}
 	return out, nil

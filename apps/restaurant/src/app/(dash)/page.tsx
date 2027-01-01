@@ -1,6 +1,7 @@
 "use client";
 
 import type { Order, OrderStatus } from "@fd/api-client";
+import { slotTimes } from "@fd/customer-core/orderKinds";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -142,7 +143,13 @@ function OrderCard({
   busy: boolean;
   onChange: (c: Change) => void;
 }) {
-  const { t, money } = useI18n();
+  const { t, money, locale } = useI18n();
+  const pickup = o.fulfilment === "pickup";
+  const party = !!o.party_id;
+  const bring = o.fulfilment === "restaurant"; // a party the restaurant takes there itself
+  // A pickup order goes to the customer, so there is no rider to wait for.
+  const byCode = pickup || bring;
+  const canHand = byCode || !!o.rider_id;
   const [prep, setPrep] = useState<number>(o.prep_time_minutes ?? 20);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState<RejectReason>("items_unavailable");
@@ -167,6 +174,15 @@ function OrderCard({
           {left > 0 ? t("rest.card.acceptLeft", { minutes: left }) : t("rest.card.acceptNow")}
         </p>
       )}
+      {(pickup || o.scheduled_for || o.hide_bill || party) && (
+        <div className="meta">
+          {party && <strong className="pill pill-warn">{t("party.r.badge")}</strong>}
+          {o.scheduled_for && <strong className="pill">{t("rest.card.for", { time: slotTimes(locale, o.scheduled_for).from })}</strong>}
+          {pickup && <span className="pill">{t("rest.card.pickup")}</span>}
+          {o.hide_bill && <span className="pill pill-cod">{t("rest.card.hideBill")}</span>}
+        </div>
+      )}
+      {bring && o.status !== "ready" && <p className="note">{t("party.r.bring", { address: o.delivery_address ?? "" })}</p>}
       <ul className="items">
         {o.items.map((l, n) => (
           <li key={`${l.item_id}-${n}`}>
@@ -176,6 +192,8 @@ function OrderCard({
               {l.name}
               {/* The kitchen must see the size and extras to cook it right. */}
               {l.options && <span className="line-options">{l.options}</span>}
+              {/* Group orders are packed person by person. */}
+              {l.for_name && <span className="line-options">{t("group.for", { name: l.for_name })}</span>}
             </span>
           </li>
         ))}
@@ -241,7 +259,7 @@ function OrderCard({
       {o.status === "ready" && (
         <>
           <p className="muted" style={{ margin: "0 0 8px" }}>
-            {o.rider_id ? t("rest.card.riderComing") : t("rest.card.findingRider")}
+            {bring ? t("party.r.bring", { address: o.delivery_address ?? "" }) : pickup ? t("rest.card.waitingCustomer") : o.rider_id ? t("rest.card.riderComing") : t("rest.card.findingRider")}
           </p>
           <form
             className="otp"
@@ -251,7 +269,7 @@ function OrderCard({
             }}
           >
             <label className="sr-only" htmlFor={`otp-${o.id}`}>
-              {t("rest.handover.label")}
+              {t(byCode ? "rest.collect.label" : "rest.handover.label")}
             </label>
             <input
               id={`otp-${o.id}`}
@@ -260,14 +278,14 @@ function OrderCard({
               placeholder="0000"
               value={otp}
               onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
-              disabled={!o.rider_id}
+              disabled={!canHand}
             />
-            <button className="btn btn-ok" disabled={busy || otp.length !== 4 || !o.rider_id}>
+            <button className="btn btn-ok" disabled={busy || otp.length !== 4 || !canHand}>
               {t("rest.handover.button")}
             </button>
           </form>
           <p className="muted" style={{ fontSize: 13, margin: "6px 0 0" }}>
-            {t("rest.handover.hint")}
+            {t(byCode ? "rest.collect.hint" : "rest.handover.hint")}
           </p>
         </>
       )}

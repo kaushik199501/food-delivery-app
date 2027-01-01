@@ -77,10 +77,12 @@ export default function Earnings() {
                 <T>{t("rider.earnings.cash")}</T>
                 <T style={styles.amount}>{b ? money(b.cash_in_hand_paise) : "…"}</T>
               </View>
+              {b && b.advance_paise > 0 ? <Row label={t("rider.pay.advanceLeft")} value={`− ${money(b.advance_paise)}`} /> : null}
               <View style={[styles.line, styles.total]}>
                 <T style={styles.amount}>{b && b.net_paise < 0 ? t("rider.earnings.youDeposit") : t("rider.earnings.wePay")}</T>
                 <T style={styles.amount}>{b ? money(Math.abs(b.net_paise)) : "…"}</T>
               </View>
+              <Button kind="outline" title={t("rider.pay.open")} onPress={() => router.push("/pay")} />
             </Card>
             {r ? (
               <Card>
@@ -143,6 +145,7 @@ export default function Earnings() {
                     : t("rider.earnings.inProgress")}
               </T>
               {item.tip_paise ? <T variant="muted">{t("rider.earnings.tip", { amount: money(item.tip_paise) })}</T> : null}
+              {item.shared ? <T variant="muted">{t("rider.earnings.shared")}</T> : null}
               {item.status === "undeliverable" ? <T variant="muted">{t("rider.earnings.undeliverable")}</T> : null}
             </View>
           </View>

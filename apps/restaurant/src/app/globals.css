@@ -202,6 +202,46 @@ label.btn:focus-within { outline: 3px solid #f0b39f; outline-offset: 1px; }
 .table th, .table td { padding: 8px 4px; border-bottom: 1px solid var(--line); text-align: left; }
 .table th { font-size: 13px; color: var(--muted); }
 
+/* Party orders (#43). */
+.party-lines { display: grid; gap: 8px; margin-bottom: 8px; }
+.party-line { display: grid; grid-template-columns: minmax(0, 1fr) 90px 110px 44px; gap: 8px; align-items: start; }
+.party-line input:not([type="checkbox"]) { width: 100%; min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.party-line .btn { min-height: 44px; padding: 0; }
+.party-line .check { margin-top: 6px; font-size: 14px; }
+.party-head { font-size: 13px; font-weight: 600; color: var(--muted); }
+.party-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 12px; }
+
+/* Offers (#45). */
+.offer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 12px; align-items: start; }
+.offer-example { background: var(--bg); border-radius: 10px; padding: 10px 12px; margin: 0 0 14px; font-weight: 600; }
+.offer-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 10px 0; }
+.offer-results span { display: block; }
+.offer-results strong { font-size: 18px; }
+.offer-code { font-family: ui-monospace, monospace; border: 1px dashed var(--muted); border-radius: 6px; padding: 1px 8px; font-weight: 700; }
+
+/* Ads (#46). */
+.ad-days { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
+.ad-days th, .ad-days td { padding: 6px 8px; text-align: right; white-space: nowrap; border-top: 1px solid var(--line); font-weight: 400; }
+.ad-days thead th { border-top: 0; color: var(--muted); }
+.ad-days th:first-child { text-align: left; }
+
+/* Team (#44). */
+.team-set { border: 0; padding: 0; margin: 0 0 14px; display: grid; gap: 8px; }
+.team-set legend { font-weight: 600; font-size: 14px; margin-bottom: 6px; }
+.team-role { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.team-role:has(input:checked) { border-color: var(--ink); background: var(--bg); }
+.team-role input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; }
+.team-role span { display: block; }
+.team-link { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.team-row { flex-wrap: wrap; }
+.team-row .title { min-width: 200px; }
+.team-email { overflow-wrap: anywhere; }
+.team-new { color: var(--warn); }
+.team-access { display: grid; gap: 6px; }
+.team-access label { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.team-access select { min-height: 44px; border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; background: #fff; }
+.team-ask { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1 1 260px; }
+
 /*
  * Tablet layout (#29). Most kitchens run the board on a tablet: landscape
  * tablets (1024 px and up) keep three columns, portrait tablets get two
@@ -216,6 +256,9 @@ label.btn:focus-within { outline: 3px solid #f0b39f; outline-offset: 1px; }
   .board .col:first-child { grid-row: auto; }
   .tabs { overflow-x: auto; max-width: 100%; }
   .tabs a { white-space: nowrap; }
+  .party-head { display: none; }
+  .party-line { grid-template-columns: 1fr 1fr 44px; }
+  .party-line > div:first-child { grid-column: 1 / -1; }
 }
 /* Fingers, not a mouse: bigger buttons and chips. */
 @media (pointer: coarse) {
@@ -224,3 +267,32 @@ label.btn:focus-within { outline: 3px solid #f0b39f; outline-offset: 1px; }
   .tabs a { padding: 12px 14px; }
   .code { font-size: 22px; }
 }
+
+/* Insights (#47). One hue, light to dark, for "how busy". */
+.funnel { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 12px; }
+.funnel li { display: grid; gap: 4px; }
+.funnel-bar { display: block; height: 14px; background: var(--brand); border-radius: 0 4px 4px 0; }
+.ins-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 0 16px; align-items: start; }
+.heat { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 2px; }
+.heat th { font-size: 12px; font-weight: 600; color: var(--muted); text-align: left; padding: 0; position: relative; height: 18px; }
+.heat tr > th:first-child { width: 44px; }
+.heat-hour { position: absolute; left: 0; top: 0; white-space: nowrap; }
+.heat td { height: 30px; padding: 0; border-radius: 4px; text-align: center; font-size: 12px; font-weight: 600; }
+.heat td:hover { outline: 2px solid var(--ink); }
+.heat-0 { background: #f1eee8; }
+.heat-1 { background: #fadfd6; }
+.heat-2 { background: #f2ae9b; }
+.heat-3 { background: #e27a5e; }
+.heat-4 { background: #a92f12; color: #fff; }
+.standing { white-space: nowrap; font-size: 14px; padding-left: 12px !important; }
+.standing-better { color: var(--ok); }
+.standing-same { color: var(--muted); }
+.standing-behind { color: var(--warn); }
+@media (max-width: 640px) {
+  .heat td span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .heat { border-spacing: 1px; }
+}
+
+/* Till (#48). */
+.pos-ok { color: var(--ok); font-weight: 600; white-space: nowrap; }
+.pos-bad { color: var(--danger); font-weight: 600; }

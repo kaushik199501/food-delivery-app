@@ -5,7 +5,7 @@ import { emptyDish, fromItem, localProblems, move, toInput, toPaise } from "./me
 
 const item: MenuItem = {
   id: "b", name: "Biryani", description: "Kolkata style", price_paise: 22000, is_veg: false, is_available: true, image_url: "",
-  contains_egg: true, spice_level: 2, allergens: ["dairy"], serves: { from: "12:00", until: "16:00" }, served_now: true,
+  contains_egg: true, spice_level: 2, allergens: ["dairy"], calories: 640, protein_g: 31, diet_tags: ["high_protein", "low_oil"], serves: { from: "12:00", until: "16:00" }, served_now: true,
   variants: [{ id: "h", name: "Half", price_paise: 22000 }, { id: "f", name: "Full", price_paise: 38050 }],
   addon_groups: [{ id: "g", name: "Extras", min: 0, max: 2, addons: [{ id: "e", name: "Egg", price_paise: 2000, is_veg: false, is_available: true }] }],
 };
@@ -25,6 +25,7 @@ describe("menu editor form", () => {
     expect(input.addon_groups?.[0]).toMatchObject({ id: "g", min: 0, max: 1 }); // max capped to the 1 add-on
     expect(input.serves).toEqual({ from: "12:00", until: "16:00" });
     expect(input.allergens).toEqual(["dairy"]);
+    expect([input.calories, input.protein_g, input.diet_tags]).toEqual([640, 31, ["low_oil"]]); // the server adds high_protein
   });
   it("flags what the owner must fix before saving", () => {
     const f = emptyDish("c1");
