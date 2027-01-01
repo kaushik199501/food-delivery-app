@@ -19,7 +19,7 @@ The backend `.env` must list `http://localhost:3001` in `CORS_ORIGINS` (the exam
 
 ```sh
 set -a && . ./.env && set +a
-IDCTL_PASSWORD='choose-12+-chars' go run ./backend/cmd/idctl create-staff -email you@example.in -name "Your Name" -role admin
+IDCTL_PASSWORD='choose-12+-chars' go -C backend run ./cmd/idctl create-staff -email you@example.in -name "Your Name" -role admin
 ```
 
 The first login shows a QR code for an authenticator app; later logins ask for the 6-digit code.

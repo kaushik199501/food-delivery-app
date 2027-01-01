@@ -23,7 +23,7 @@ Create a restaurant owner (or staff) account for one of the seeded restaurants:
 
 ```sh
 set -a && . ./.env && set +a
-IDCTL_PASSWORD='choose-12+-chars' go run ./backend/cmd/idctl create-staff \
+IDCTL_PASSWORD='choose-12+-chars' go -C backend run ./cmd/idctl create-staff \
   -email owner@example.in -name "Owner" -role restaurant_owner -scope <restaurant id>
 ```
 

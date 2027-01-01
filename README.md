@@ -3,7 +3,9 @@
 Food (then groceries) delivery for Kolkata: customer app and website, restaurant dashboard,
 rider app, admin, and Go microservices behind them.
 
-See [docs/architecture.md](docs/architecture.md) for how the pieces fit.
+- [Using the app](docs/using-the-app.md): what works today and how to try it
+- [Deploy to AWS](docs/deploy-aws.md): a worked example for the dev environment
+- [Architecture](docs/architecture.md): how the pieces fit
 
 ## Layout
 
@@ -28,6 +30,7 @@ apps/restaurant/    restaurant dashboard (Next.js, :3000): see its README
 apps/rider/         delivery partner app (Expo, Android first): see its README
 apps/admin/         admin panel (Next.js + Refine, :3001): see its README
 packages/           shared TypeScript: api-client, i18n, customer-core, web-auth, config
+deploy/             server setup, Compose file and deploy script for AWS
 docker-compose.yml  Postgres/PostGIS, Redis, Kafka for local dev
 ```
 
@@ -81,7 +84,8 @@ curl -XPOST localhost:8082/v1/auth/otp/verify  -d '{"phone":"9830012345","code":
 curl -XPOST localhost:8082/v1/auth/signup      -d '{"signup_token":"...","full_name":"Priya Sen","date_of_birth":"1995-08-15"}'
 
 # Staff: create an account, then email + password + authenticator app
-IDCTL_PASSWORD='a long password' go run ./backend/cmd/idctl create-staff -email admin@example.com -name Admin -role admin
+set -a; . ./.env; set +a
+IDCTL_PASSWORD='a long password' go -C backend run ./cmd/idctl create-staff -email admin@example.com -name Admin -role admin
 curl -XPOST localhost:8082/v1/auth/login -d '{"email":"admin@example.com","password":"a long password","app":"admin"}'
 # -> totp_setup_required: POST /v1/auth/totp/setup, scan otpauth_url, POST /v1/auth/totp/confirm
 # Narrower staff roles (#30): staff_ops, staff_support, staff_catalog, staff_finance, staff_marketing
@@ -136,7 +140,7 @@ and `THAKUR20` (20% off up to ₹120 at Thakurbari Kitchen, paid by the restaura
 
 ```sh
 # Create a rider once, log in with OTP using "app":"rider" to get $RT
-go run ./backend/cmd/idctl create-rider -phone 9830099999 -name "Rahul Das" -dob 1998-04-02
+go -C backend run ./cmd/idctl create-rider -phone 9830099999 -name "Rahul Das" -dob 1998-04-02
 # Go online near the restaurant (the rider app repeats this every 15 s)
 curl -XPOST localhost:8084/v1/dispatch/rider/online -H "Authorization: Bearer $RT" -d '{"lat":22.5540,"lng":88.3522}'
 # When the restaurant accepts an order, it shows up here for 30 s

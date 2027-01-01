@@ -1,6 +1,7 @@
 # Every backend binary in one small image; compose picks which one to run.
 # Build from the repo root: docker build -f docker/backend.Dockerfile .
-FROM golang:1.26-alpine AS build
+# Compiles on your own processor, so building for the x86 server is fast on a Mac.
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
 WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
 # The optional "ca" secret is for networks behind a TLS-inspecting proxy:
@@ -9,7 +10,8 @@ RUN --mount=type=secret,id=ca,required=false \
     if [ -f /run/secrets/ca ]; then export SSL_CERT_FILE=/run/secrets/ca; fi; \
     go mod download
 COPY backend/ ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/...
+ARG TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/...
 
 FROM migrate/migrate:v4.18.3 AS migrate
 

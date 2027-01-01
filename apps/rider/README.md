@@ -5,7 +5,7 @@ React Native (Expo SDK 58, expo-router), Android first. English, Bengali, Hindi.
 ## Run on your phone
 
 1. Start the backend (`make up migrate seed`, then the services; see the root README).
-2. Create a rider: `set -a && . ./.env && set +a && go run ./backend/cmd/idctl create-rider -phone 98XXXXXXXX -name "Rider Name" -dob 1998-04-02`.
+2. Create a rider: `set -a && . ./.env && set +a && go -C backend run ./cmd/idctl create-rider -phone 98XXXXXXXX -name "Rider Name" -dob 1998-04-02`.
 3. `cp .env.example .env` here and set the URLs to your computer's LAN IP, e.g. `http://192.168.1.20:8084`.
 4. `pnpm install` at the repo root, then `pnpm --filter @fd/rider start`.
 

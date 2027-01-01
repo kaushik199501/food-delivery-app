@@ -130,7 +130,9 @@ func run(log *slog.Logger) error {
 	}
 	svc.SetGiftSecret(giftSecret)
 	svc.SetWebURL(config.Env("CUSTOMER_WEB_URL", "http://localhost:3002"))
-	svc.SetPosCatalog(catalog, config.Env("APP_ENV", "dev") != "production")
+	// Till webhooks may go to this machine only on a laptop: a public test
+	// server also runs as dev, and must switch it off.
+	svc.SetPosCatalog(catalog, config.Env("APP_ENV", "dev") != "production" && config.Env("POS_LOCAL_WEBHOOKS", "true") == "true")
 	svc.SetPeople(&people.HTTP{BaseURL: config.Env("IDENTITY_INTERNAL_URL", "http://localhost:8082"), InternalKey: internalKey})
 	go svc.RunRisk(ctx)        // fraud checks (#53)
 	go svc.RunPosWebhooks(ctx) // orders to restaurants' tills (#48)
